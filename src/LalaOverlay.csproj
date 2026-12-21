@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>LalaOverlay</AssemblyName>
+    <RootNamespace>LalaOverlay</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>BPSR Lala Overlay</Product>
+    <AssemblyTitle>BPSR Lala Overlay</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>nappo.ico</ApplicationIcon>
+    <DebugType>none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=src</PathMap>
+    <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup><Resource Include="nappo.ico" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="icons\*.png" LogicalName="icons.%(Filename).png" /></ItemGroup>
+  <ItemGroup><PackageReference Include="ZstdSharp.Port" Version="0.8.5" /></ItemGroup>
+</Project>
