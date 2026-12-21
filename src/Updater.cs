@@ -43,6 +43,8 @@ public static class Updater
     /// <summary>Downloads, verifies and swaps the files. If anything fails it leaves everything as it was and throws.</summary>
     public static async Task Install(Release n, string folder)
     {
+        // Asks again: a newer version may have come out since the app looked, and its files would not match the old one.
+        n = await Search() ?? throw new InvalidDataException("no release");
         var zip = await net.GetByteArrayAsync(Origin + (SingleFile ? "LalaOverlay.exe" : Label));
         if (!Convert.ToHexString(SHA256.HashData(zip)).Equals(n.Footprint, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("hash");
         var newFiles = new Dictionary<string, byte[]>();

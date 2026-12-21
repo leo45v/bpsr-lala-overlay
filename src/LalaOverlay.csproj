@@ -4,6 +4,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <RollForward>LatestMajor</RollForward>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <AssemblyName>LalaOverlay</AssemblyName>
@@ -23,6 +24,7 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup><Resource Include="nappo.ico" /></ItemGroup>
+  <ItemGroup><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="icons\*.png" LogicalName="icons.%(Filename).png" /></ItemGroup>
   <ItemGroup><PackageReference Include="ZstdSharp.Port" Version="0.8.5" /></ItemGroup>
 </Project>

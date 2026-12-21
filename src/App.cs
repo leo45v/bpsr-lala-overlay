@@ -488,7 +488,8 @@ public class App : Application
             RegisterHotKey(s.Handle, 1, 6, 0x4D);
             s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == 0x312) { ToggleMove(); ok = true; } return IntPtr.Zero; });
         };
-        panel.Closed += (_, _) => { SavePeople(); capture.Halt(); overlay.Close(); arrow.Close(); smallWindow.Close(); big.Close(); partyWindow.Close(); statsWindow.Close(); };
+        panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; AskClose(); } };
+        panel.Closed += (_, _) => { tray?.Dispose(); SavePeople(); capture.Halt(); overlay.Close(); arrow.Close(); smallWindow.Close(); big.Close(); partyWindow.Close(); statsWindow.Close(); };
         var turn = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         turn.Tick += (_, _) => needle.Step();
         arrow.IsVisibleChanged += (_, _) => { if (arrow.IsVisible) turn.Start(); else { turn.Stop(); needle.LetGo(); } };
@@ -514,7 +515,7 @@ public class App : Application
                 var b = new RenderTargetBitmap((int)(body.ActualWidth + 36) * 2, (int)(body.ActualHeight + 32) * 2, 192, 192, PixelFormats.Pbgra32); b.Render(d);
                 var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b));
                 using (var o = File.Create(a[1])) e.Save(o);
-                panel.Close();
+                Quit();
             };
             t.Start();
         }
@@ -536,8 +537,8 @@ public class App : Application
     {
         if (installing || fresh == null) return;
         installing = true; failure = null; ShowUpdate();
-        try { await Updater.Install(fresh, AppContext.BaseDirectory); Updater.Relaunch(AppContext.BaseDirectory, startArgs); panel.Close(); }
-        catch { installing = false; failure = T("No se pudo actualizar. La versión que tienes sigue funcionando; prueba más tarde.", "The update failed. Your current version still works; try again later."); ShowUpdate(); }
+        try { await Updater.Install(fresh, AppContext.BaseDirectory); Updater.Relaunch(AppContext.BaseDirectory, startArgs); Quit(); }
+        catch (Exception x) { try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} update\n{x}\n\n"); } catch { } installing = false; failure = T("No se pudo actualizar. La versión que tienes sigue funcionando; prueba más tarde.", "The update failed. Your current version still works; try again later."); ShowUpdate(); }
     }
 
     /// <summary>Everything in the window; it is rebuilt when the language changes.</summary>
@@ -621,7 +622,7 @@ public class App : Application
         var chrome = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
         chrome.Children.Add(pill);
         chrome.Children.Add(Chrome("\uE921", false, () => panel.WindowState = WindowState.Minimized));
-        chrome.Children.Add(Chrome("\uE8BB", true, () => panel.Close()));
+        chrome.Children.Add(Chrome("\uE8BB", true, AskClose));
         var topBar = new Border { Height = 36, BorderBrush = Hex("#1F2024"), BorderThickness = new Thickness(0, 0, 0, 1), Child = chrome };
         ShowGameState();
         nav.Children.Add(new TextBlock { Text = "v" + Updater.Current.ToString(3), FontSize = 11, Foreground = Hex("#575B63"), Margin = new Thickness(10, 30, 0, 0) });
@@ -859,6 +860,64 @@ public class App : Application
         Fill(); Changed(false); ShowValues();
         return all;
     }
+
+    // Closing: leave for good, or hide in the tray next to the clock while the panels keep working. The answer can be remembered.
+    static readonly string CloseFile = Path.Combine(SettingsFolder, "cerrar.txt");
+    bool quitting; System.Windows.Forms.NotifyIcon tray;
+    void Quit() { quitting = true; panel.Close(); }
+    void AskClose()
+    {
+        string saved = null; try { saved = File.ReadAllText(CloseFile).Trim(); } catch { }
+        if (saved == "exit") { Quit(); return; }
+        if (saved == "tray") { ToTray(); return; }
+        var w = new Window { Owner = panel, WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = panel.FontFamily };
+        var all = new StackPanel { Width = 400 };
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+        head.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(9), Background = Hex(Styles.AccentDark), Margin = new Thickness(0, 0, 14, 0), Child = new TextBlock { Text = "\uE7E8", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 17, Foreground = Hex(Styles.Accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+        head.Children.Add(new TextBlock { Text = T("¿Cerrar Lala Overlay?", "Close Lala Overlay?"), FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center });
+        all.Children.Add(head);
+        all.Children.Add(new TextBlock { Text = T("Minimizada en la bandeja, los paneles y los avisos siguen funcionando mientras juegas.", "Minimized to the tray, the panels and alerts keep working while you play."), FontSize = 13, Foreground = Hex("#C4C8CF"), TextWrapping = TextWrapping.Wrap, LineHeight = 19 });
+        var never = new CheckBox { Content = T("No volver a preguntar", "Don't ask again"), Foreground = Hex(Styles.Soft), FontSize = 12.5, Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        all.Children.Add(never);
+        Border Button(string text, bool main, Action click)
+        {
+            var b = new Border { CornerRadius = new CornerRadius(7), Padding = new Thickness(14, 8, 14, 8), Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand, Background = main ? Hex(Styles.Accent) : Brushes.Transparent, Child = new TextBlock { Text = text, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(main ? Styles.OnAccent : Styles.Ink) } };
+            b.MouseEnter += (_, _) => b.Background = Hex(main ? Styles.AccentOver : "#24262B"); b.MouseLeave += (_, _) => b.Background = main ? Hex(Styles.Accent) : Brushes.Transparent;
+            b.MouseLeftButtonUp += (_, _) => click(); return b;
+        }
+        void Choose(string what)
+        {
+            if (never.IsChecked == true) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CloseFile, what); } catch { }
+            w.Close(); if (what == "exit") Quit(); else ToTray();
+        }
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+        buttons.Children.Add(Button(T("Salir", "Exit"), false, () => Choose("exit")));
+        buttons.Children.Add(Button(T("Minimizar a la bandeja", "Minimize to tray"), true, () => Choose("tray")));
+        all.Children.Add(buttons);
+        var x = new TextBlock { Text = "\uE8BB", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand, Padding = new Thickness(6), Margin = new Thickness(0, -10, -12, 0) };
+        x.MouseLeftButtonUp += (_, _) => w.Close();
+        var grid = new Grid(); grid.Children.Add(all); grid.Children.Add(x);
+        w.Content = new Border { Child = grid, Background = Hex("#18191C"), BorderBrush = Hex("#2E3036"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(24, 22, 24, 20), Margin = new Thickness(16),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = .55, Color = Colors.Black } };
+        w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
+        w.ShowDialog();
+    }
+    /// <summary>Hides the window; an icon by the clock brings it back or closes the app.</summary>
+    void ToTray()
+    {
+        if (tray == null)
+        {
+            tray = new System.Windows.Forms.NotifyIcon { Text = AppTitle };
+            try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { }
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add(T("Abrir", "Open"), null, (_, _) => FromTray());
+            menu.Items.Add(T("Salir", "Exit"), null, (_, _) => Dispatcher.Invoke(Quit));
+            tray.ContextMenuStrip = menu;
+            tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) FromTray(); };
+        }
+        tray.Visible = true; panel.Hide();
+    }
+    void FromTray() => Dispatcher.Invoke(() => { panel.Show(); panel.WindowState = WindowState.Normal; panel.Activate(); if (tray != null) tray.Visible = false; });
 
     static bool IsInside(DependencyObject d, DependencyObject parent) { for (; d != null; d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d == parent) return true; return false; }
     System.Windows.Shapes.Ellipse titleDot; TextBlock titleState;
@@ -1258,7 +1317,7 @@ public class App : Application
 
     void RestartAsAdmin()
     {
-        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath, "--no-npcap") { UseShellExecute = true, Verb = "runas" }); panel.Close(); }
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath, "--no-npcap") { UseShellExecute = true, Verb = "runas" }); Quit(); }
         catch { } // the user said no
     }
 
