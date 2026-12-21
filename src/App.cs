@@ -264,7 +264,8 @@ public class Overlay : Window
     readonly Border frame; readonly TextBlock tag; readonly Func<string> named;
     bool moving;
     readonly List<Border> grips = new();
-    [DllImport("user32.dll")] static extern bool GetCursorPos(out (int X, int Y) p);
+    struct CursorAt { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out CursorAt p);
     // Resizing from a corner: the opposite corner stays where it is.
     bool sizing, fromLeft, fromTop; double startZoom, startW, startH, anchorX, anchorY; Point startMouse;
     Point Mouse() { GetCursorPos(out var p); var d = VisualTreeHelper.GetDpi(this); return new Point(p.X / d.DpiScaleX, p.Y / d.DpiScaleY); }
@@ -341,7 +342,7 @@ public class Overlay : Window
     public void BringToFront() { var h = new WindowInteropHelper(this).Handle; if (h != IntPtr.Zero) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
 }
 
-public class App : Application
+public partial class App : Application
 {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -378,16 +379,20 @@ public class App : Application
     static readonly string LookFile = Path.Combine(SettingsFolder, "apariencia.txt");
     static readonly string EditorFile = Path.Combine(SettingsFolder, "paneles.txt");
     bool showMap = true, showComing = true, showCurrent = true, snap = true; double opacity = 1;
-    void SaveEditor() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(EditorFile, string.Join(";", new[] { opacity, showMap ? 1 : 0, showComing ? 1 : 0, showCurrent ? 1 : 0, snap ? 1 : 0, showStats ? 1 : 0, statsWindow.Left, statsWindow.Top, statsWindow.Zoom }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { } }
+    void SaveEditor() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(EditorFile, string.Join(";", new[] { opacity, showMap ? 1 : 0, showComing ? 1 : 0, showCurrent ? 1 : 0, snap ? 1 : 0, showStats ? 1 : 0, statsWindow.Left, statsWindow.Top, statsWindow.Zoom, 1, 0, 0, 1, 1, 0, 0, 1, showTrackAlerts ? 1 : 0, alertWindow.Left, alertWindow.Top, alertWindow.Zoom }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { } }
     void LoadEditor()
     {
         try { var x = File.ReadAllText(EditorFile).Split(';').Select(q => double.Parse(q, CultureInfo.InvariantCulture)).ToArray(); opacity = Math.Clamp(x[0], .3, 1); showMap = x[1] != 0; showComing = x[2] != 0; showCurrent = x[3] != 0; snap = x[4] != 0;
-            if (x.Length > 8) { showStats = x[5] != 0; double l = SystemParameters.VirtualScreenLeft, t = SystemParameters.VirtualScreenTop; if (x[6] > l - 100 && x[6] < l + SystemParameters.VirtualScreenWidth - 80 && x[7] > t - 50 && x[7] < t + SystemParameters.VirtualScreenHeight - 80) { statsWindow.Left = x[6]; statsWindow.Top = x[7]; } statsWindow.Zoom = x[8]; } } catch { }
+            void Place(Overlay w, int i) { double l = SystemParameters.VirtualScreenLeft, t = SystemParameters.VirtualScreenTop; if (x[i] > l - 100 && x[i] < l + SystemParameters.VirtualScreenWidth - 80 && x[i + 1] > t - 50 && x[i + 1] < t + SystemParameters.VirtualScreenHeight - 80) { w.Left = x[i]; w.Top = x[i + 1]; } w.Zoom = x[i + 2]; }
+            if (x.Length > 8) { showStats = x[5] != 0; Place(statsWindow, 6); }
+            if (x.Length > 20) { showTrackAlerts = x[17] != 0; Place(alertWindow, 18); } } catch { }
         if (!showTimers) { showComing = showCurrent = false; showTimers = true; } // the old single switch
         ApplyOpacity();
     }
-    void ApplyOpacity() { foreach (var w in new Window[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow }) w.Opacity = opacity; }
+    void ApplyOpacity() { foreach (var w in Panels) w.Opacity = opacity; }
+    Overlay[] Panels => new[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow, alertWindow }.Concat(barWins.Select(b => b.W)).ToArray();
     readonly StatsPanel statsPanel = new(); Overlay statsWindow; bool showStats;
+    readonly TrackAlerts trackAlerts = new(); Overlay alertWindow; bool showTrackAlerts = true;
 
     [STAThread]
     public static void Main(string[] a)
@@ -462,8 +467,22 @@ public class App : Application
         double screenWidth = SystemParameters.PrimaryScreenWidth, screenHeight = SystemParameters.PrimaryScreenHeight;
         smallWindow = new Overlay(coming, "Lala timers (overlay)", SaveTimers, () => T("Lo que viene", "Coming up")) { Left = screenWidth - 325, Top = Math.Min(575, screenHeight - 230), Zoom = 1 };
         big = new Overlay(current, "Lala large timers (overlay)", SaveTimers, () => T("Lo que está por salir", "About to happen")) { Left = screenWidth / 2 - 194, Top = screenHeight * .1, Zoom = 1 };
+        LoadMyStats();
         statsWindow = new Overlay(statsPanel, "Lala stats (overlay)", SaveEditor, () => T("Stats del personaje", "Character stats")) { Left = 20, Top = screenHeight * .1, Zoom = 1 };
         Stats.Load();
+        alertWindow = new Overlay(trackAlerts, "Lala tracking alerts (overlay)", SaveEditor, () => T("Avisos de rastreo", "Tracking alerts")) { Left = screenWidth / 2 - 210, Top = screenHeight * .2, Zoom = 1 };
+        Tracking.Load(); world.Tracking = Tracking.On;
+        if (Array.IndexOf(a, "--icons-from") is >= 0 and var ic && ic + 1 < a.Length) IconStore.Origin = a[ic + 1]; // test: icons from a folder
+        if (a.Contains("--track-sample")) // test pictures: some picks in memory only, nothing is saved
+        {
+            Tracking.On = true; Tracking.LastClass = 1; editBar = Array.IndexOf(a, "--tab") is >= 0 and var tb && tb + 1 < a.Length ? int.Parse(a[tb + 1]) : 0; if (a.Contains("--adding")) editItem = 0;
+            Tracking.Item B(int id, string n, string ic, int warn = 0, bool gain = false, bool loss = false) => new() { Kind = 'B', Id = id, Name = n, Icon = ic, WarnBefore = warn, OnGain = gain, OnLoss = loss };
+            Tracking.Item S(int id, string n, string ic, int ch = 1, bool ready = false) => new() { Kind = 'S', Id = id, Name = n, Icon = ic, Charges = ch, OnReady = ready };
+            var b1 = new Tracking.Bar { Name = "Barra 1", Size = 44 }; b1.Items.AddRange(new[] { S(1705, "Overdrive", "stormblade/skill/weapon_tdl-01_skill_101_1_924013895986459687.png", 5, true), S(1719, "Scythe Wheel", "stormblade/skill/weapon_tdl-01_kx04_7614798060604092699.png"), S(1715, "Moonstrike", "stormblade/skill/weapon_tdl-01_tg02_-857792875300157552.png", 1, true), B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png", 5, true) });
+            var b2 = new Tracking.Bar { Name = "Buffs", Tracks = 1, Bars = true, Size = 30 }; b2.Items.AddRange(new[] { B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png", 5, true), B(2200231, "Thundercut Final Strike Mark", "buff/taidao150_-7716163340458354964.png", 0, false, true), B(510072, "Haste", "", 3) });
+            var b3 = new Tracking.Bar { Name = "Party", Tracks = 3, Size = 34, Visible = false }; b3.Items.AddRange(new[] { B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png"), B(2200231, "Thundercut Final Strike Mark", "buff/taidao150_-7716163340458354964.png") });
+            Tracking.Profiles[1] = new() { Presets = new() { new() { Name = "Preajuste 1", Bars = new() { b1, b2, b3 } }, new() { Name = "Raid" } } };
+        }
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
         LoadPositions(); LoadTimers(); LoadParty(); LoadEditor(); Mechanics.Load();
         try { world.People = File.ReadAllText(PeopleFile); } catch { }
@@ -488,15 +507,15 @@ public class App : Application
             RegisterHotKey(s.Handle, 1, 6, 0x4D);
             s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == 0x312) { ToggleMove(); ok = true; } return IntPtr.Zero; });
         };
-        panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; AskClose(); } };
-        panel.Closed += (_, _) => { tray?.Dispose(); SavePeople(); capture.Halt(); overlay.Close(); arrow.Close(); smallWindow.Close(); big.Close(); partyWindow.Close(); statsWindow.Close(); };
+        panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; Dispatcher.BeginInvoke(AskClose); } };
+        panel.Closed += (_, _) => { SaveMyStats(); tray?.Dispose(); SavePeople(); capture.Halt(); foreach (var w in Panels) w.Close(); };
         var turn = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         turn.Tick += (_, _) => needle.Step();
         arrow.IsVisibleChanged += (_, _) => { if (arrow.IsVisible) turn.Start(); else { turn.Stop(); needle.LetGo(); } };
         var clock = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         int n = 0;
         // With nothing on screen it looks 10 times a second instead of 30, so it takes less from the game.
-        clock.Tick += (_, _) => { bool idle = !moving && !overlay.IsVisible && !arrow.IsVisible && !smallWindow.IsVisible && !big.IsVisible && !partyWindow.IsVisible && !statsWindow.IsVisible; if (idle && n % 3 != 0) { n++; return; } Pulse(n++); };
+        clock.Tick += (_, _) => { bool idle = !moving && Panels.All(w => !w.IsVisible); if (idle && n % 3 != 0) { n++; return; } Pulse(n++); };
         clock.Start();
         Pulse(0);
         // Checks for a new version on startup and every 6 hours.
@@ -577,6 +596,7 @@ public class App : Application
             (T("Editor de paneles", "Panel editor"), "\uE7F4", BuildEditor()),
             (T("Jefes y mecánicas", "Bosses and mechanics"), "\uE7FC", BuildMechanics()),
             (T("Stats del personaje", "Character stats"), "\uE9D2", BuildStats()),
+            (T("Buffs y enfriamientos", "Buffs and cooldowns"), "\uE916", BuildTracking()),
             (T("Tamaño de avisos", "Alert size"), "\uE8D3", sizes),
             (T("Apariencia", "Appearance"), "\uE790", BuildLook()),
         };
@@ -593,7 +613,7 @@ public class App : Application
         {
             page = i; holder.Content = pages[i].Page; scroller.ScrollToTop();
             for (int k = 0; k < tabs.Count; k++) { tabs[k].Background = k == i ? Hex(Styles.AccentDark) : Brushes.Transparent; tabs[k].BorderBrush = k == i ? Hex(Styles.Accent) : Brushes.Transparent; }
-            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3);
+            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4);
         }
         for (int i = 0; i < pages.Length; i++)
         {
@@ -652,7 +672,7 @@ public class App : Application
         void Pick(string c)
         {
             if (c.Equals(Styles.Chosen, StringComparison.OrdinalIgnoreCase)) return;
-            Styles.Chosen = c; Styles.Apply(this); foreach (var w in new[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow }) w.Recolor();
+            Styles.Chosen = c; Styles.Apply(this); foreach (var w in Panels) w.Recolor();
             try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(LookFile, c); } catch { }
             Dispatcher.BeginInvoke(() => { panel.Content = BuildBody(); Pulse(0); });
         }
@@ -690,6 +710,32 @@ public class App : Application
     }
 
     Action<bool> statsShown;
+    // Each character's last stats, so the panel has them right away next time.
+    static readonly string MyStatsFile = Path.Combine(SettingsFolder, "mis-stats.txt");
+    Dictionary<long, Dictionary<int, long>> knownStats = new(); int statsSaved;
+    void LoadMyStats()
+    {
+        try
+        {
+            foreach (var l in File.ReadAllLines(MyStatsFile))
+            {
+                var p = l.Split(' '); if (p.Length < 2 || !long.TryParse(p[0], out long u)) continue;
+                var d = new Dictionary<int, long>();
+                foreach (var x in p.Skip(1)) { var q = x.Split('='); if (q.Length == 2 && int.TryParse(q[0], out int i) && long.TryParse(q[1], out long v) && Stats.IsStat(i)) d[i] = v; }
+                if (d.Count > 0) knownStats[u] = d;
+            }
+        }
+        catch { }
+        world.Remember(knownStats.ToDictionary(k => k.Key, k => new Dictionary<int, long>(k.Value)));
+    }
+    void SaveMyStats()
+    {
+        var (v, ver) = world.MyStats; long me = world.Me;
+        if (ver == statsSaved || me == 0 || v.Count == 0) return;
+        statsSaved = ver; knownStats.Remove(me); knownStats[me] = v;
+        while (knownStats.Count > 20) knownStats.Remove(knownStats.Keys.First());
+        try { Directory.CreateDirectory(SettingsFolder); File.WriteAllLines(MyStatsFile, knownStats.Select(k => k.Key + " " + string.Join(" ", k.Value.Select(x => $"{x.Key}={x.Value}")))); } catch { }
+    }
     /// <summary>
     /// The stats page: the rows of the stats panel, which can be dragged by the handle or moved with the arrows,
     /// recolored and hidden, and the other stats of the game to add. A live picture of the panel sits on the right.
@@ -870,6 +916,10 @@ public class App : Application
         string saved = null; try { saved = File.ReadAllText(CloseFile).Trim(); } catch { }
         if (saved == "exit") { Quit(); return; }
         if (saved == "tray") { ToTray(); return; }
+        // Closed from the taskbar while minimized or in the tray: bring the window back, or the question would be hidden with it.
+        if (!panel.IsVisible) panel.Show();
+        if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal;
+        panel.Activate();
         var w = new Window { Owner = panel, WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = panel.FontFamily };
         var all = new StackPanel { Width = 400 };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
@@ -971,6 +1021,7 @@ public class App : Application
             }
             case 3: { var q = new PartyPanel(); q.Set(PartyPanel.Sample); e = q; break; }
             case 5: { var q = new StatsPanel { Sample = true }; q.Set(StatsPanel.SampleValues, -1); e = q; break; }
+            case 8: { var q = new TrackAlerts(); q.ShowSample(true); e = q; break; }
             default: { var q = new Needle(); q.Set(-35, 24, null); for (int s = 0; s < 40; s++) q.Step(); e = q; break; }
         }
         e.Measure(new Size(e.Width, e.Height)); e.Arrange(new Rect(0, 0, e.Width, e.Height)); e.UpdateLayout();
@@ -1011,11 +1062,15 @@ public class App : Application
             (T("Lista del grupo", "Party list"), partyWindow, () => showParty, x => { showParty = x; SaveParty(); }, SaveParty),
             (T("Flecha", "Arrow"), arrow, () => showArrow, x => { showArrow = x; SavePositions(); }, () => { arrowMoved = true; SavePositions(); }),
             (T("Stats del personaje", "Character stats"), statsWindow, () => showStats, x => { showStats = x; SaveEditor(); }, SaveEditor),
-        };
+            (T("Avisos de rastreo", "Tracking alerts"), alertWindow, () => showTrackAlerts, x => { showTrackAlerts = x; SaveEditor(); }, SaveEditor),
+        }.ToList();
+        // The bars of the class you play, each its own panel.
+        SyncBars(); var playing = PlayingBars;
+        for (int bk = 0; bk < playing.Count && bk < barWins.Count; bk++) { int bi = bk; var tb = playing[bi]; panels.Add((tb.Name, barWins[bi].W, () => tb.Visible, x => { tb.Visible = x; Tracking.Save(); }, () => SaveBar(bi))); }
         var boxes = new List<Action>(); Action afterResize = null;
-        for (int pi = 0; pi < panels.Length; pi++)
+        for (int pi = 0; pi < panels.Count; pi++)
         {
-            var p = panels[pi]; var look = Preview(pi);
+            var p = panels[pi]; var look = pi < 6 ? Preview(pi) : pi == 6 ? Preview(8) : BarLook(playing[pi - 7]);
             var chip = new Border { Background = Hex("#D9101318"), CornerRadius = new CornerRadius(3), Padding = new Thickness(4, 0, 4, 1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2),
                 Child = new TextBlock { Text = p.Name, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), TextTrimming = TextTrimming.CharacterEllipsis } };
             // The corner: drag it to make the panel bigger or smaller.
@@ -1073,7 +1128,7 @@ public class App : Application
         var card = new Border { Background = Hex(Styles.Card), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 14, 16, 14), Child = list, Margin = new Thickness(20, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         var cardTop = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         cardTop.Children.Add(new TextBlock { Text = T("En pantalla", "On screen"), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
-        cardTop.Children.Add(new TextBlock { Text = T($"{panels.Length} paneles", $"{panels.Length} panels"), FontSize = 12, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        cardTop.Children.Add(new TextBlock { Text = T($"{panels.Count} paneles", $"{panels.Count} panels"), FontSize = 12, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
         list.Children.Add(cardTop);
         var refreshers = new List<Action>(); afterResize = () => refreshers.ForEach(f => f());
         foreach (var p in panels)
@@ -1226,7 +1281,7 @@ public class App : Application
         if (mapOn && !overlay.IsVisible) overlay.Show(); else if (!mapOn && overlay.IsVisible) overlay.Hide();
         var g = moving ? -35 : v?.Turn();
         // All alerts go in their panels: only the arrow stays in the center.
-        bool preview = moving || page == 4 && panel.IsActive;
+        bool preview = moving || page == 5 && panel.IsActive;
         var all = !(visible || preview) || !showTimers ? null : preview ? TimerPanel.Sample : Mechanics.Filter(v?.Room, v?.Bars);
         double seg = Environment.TickCount64 / 1000.0;
         foreach (var (q, w) in new[] { (coming, smallWindow), (current, big) })
@@ -1238,6 +1293,7 @@ public class App : Application
             if (any && !w.IsVisible) w.Show(); else if (!any && w.IsVisible) { q.Set(new(), seg); w.Hide(); }
             if (any && n % 60 == 0) w.BringToFront();
         }
+        if (n % 300 == 0) SaveMyStats();
         bool statsOn = moving || showStats && world.Reading && GameInFront();
         if (statsOn)
         {
@@ -1247,6 +1303,8 @@ public class App : Application
         else statsDrawn = -1;
         if (statsOn && !statsWindow.IsVisible) statsWindow.Show(); else if (!statsOn && statsWindow.IsVisible) statsWindow.Hide();
         if (statsOn && n % 60 == 0) statsWindow.BringToFront();
+        PulseTracking(n);
+        TrimWhenAway(n);
         var who = !(showParty || moving) || !visible ? null : moving ? PartyPanel.Sample : Mechanics.Filter(v?.Room, v?.Party);
         bool anyone = who is { Count: > 0 };
         if (anyone) party.Set(who);
@@ -1304,13 +1362,30 @@ public class App : Application
         if (!(Math.Abs(arrow.Top - y) < 1)) arrow.Top = y;
     }
 
+    [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
+    bool trimmed;
+    /// <summary>
+    /// While the settings window is closed or minimized, once: the memory only it used goes back to Windows.
+    /// The panels over the game keep what they use; what comes back later is read again from disk, little by little.
+    /// </summary>
+    void TrimWhenAway(int n)
+    {
+        bool away = MainWindow == null || !MainWindow.IsVisible || MainWindow.WindowState == WindowState.Minimized;
+        if (!away || moving) { trimmed = false; return; }
+        if (trimmed || n % 300 != 150) return; // about 10 s after it was left
+        trimmed = true;
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        try { SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, -1, -1); } catch { }
+    }
+
     static bool GameInFront() { GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
     static uint lastPid; static bool lastIsGame;
 
     void ToggleMove()
     {
         moving = !moving;
-        overlay.ToggleMove(moving); arrow.ToggleMove(moving); smallWindow.ToggleMove(moving); big.ToggleMove(moving); partyWindow.ToggleMove(moving); statsWindow.ToggleMove(moving);
+        foreach (var w in Panels) w.ToggleMove(moving);
         moveButton.Content = moving ? T("Listo, fijar", "Done, lock") : T("Editar sobre el juego", "Edit over the game");
         Pulse(0);
     }
@@ -1483,9 +1558,20 @@ static class Replay
         var parties = new StringWriter(); int partySecond = -1;
         var offKeys = Array.IndexOf(a, "--off") is >= 0 and var o0 && o0 + 1 < a.Length ? a[o0 + 1].Split(',') : null; // test: mechanics turned off
         if (offKeys != null) Mechanics.TurnOff(offKeys);
+        // test: --track 1714,1715 writes each second your buffs and those skills' cooldowns, as the panels would show them
+        var tracked = Array.IndexOf(a, "--track") is >= 0 and var tr && tr + 1 < a.Length ? a[tr + 1].Split(',').Select(int.Parse).ToArray() : null;
+        var track = new StringWriter(); int trackSecond = -1; var buffs = new List<(int Id, int Stacks, double Ends, double Total)>();
+        m.Tracking = tracked != null;
         void Observe(double t)
         {
             m.Clock = () => t;
+            if (tracked != null && t0 != 0 && (int)(t - t0) != trackSecond)
+            {
+                trackSecond = (int)(t - t0); m.MyBuffs(buffs); var st = m.MyStats.Values;
+                double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
+                track.WriteLine($"{trackSecond} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
+                string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, 2, t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
+            }
             if (m.Look() is { } f && f.Turn() is { } gi) turns.WriteLine($"{t - t0:0.00};{f.Room};{gi:0.0};{f.DistanceLeft:0.0};{f.Facing:0};{f.Search};{f.Climb:0.0};{f.Cooldown:0.0};{f.Step}");
             k++;
             if (t0 == 0) t0 = t;
@@ -1536,6 +1622,7 @@ static class Replay
         }
         s.WriteLine($"packets {k}, captions without arrow {aloneCount}, reading {m.Reading}, {w.ElapsedMilliseconds} ms, {m.Summary()}");
         File.WriteAllText(Path.Combine(a.Length > 2 ? a[2] : ".", "replay.txt"), s.ToString());
-        if (a.Length > 2 && m.MyStats is { Version: > 0 } ms) File.WriteAllText(Path.Combine(a[2], "stats.txt"), string.Join("\n", ms.Values.OrderBy(x => x.Key).Select(x => $"{x.Key} {Stats.Of(x.Key).En} {Stats.Format(Stats.Of(x.Key), x.Value)}")));
+        if (tracked != null && a.Length > 2) File.WriteAllText(Path.Combine(a[2], "track.txt"), track.ToString());
+        if (a.Length > 2 && m.MyStats is { Version: > 0 } ms) File.WriteAllText(Path.Combine(a[2], "stats.txt"), string.Join("\n", ms.Values.Where(x => Stats.IsStat(x.Key)).OrderBy(x => x.Key).Select(x => $"{x.Key} {Stats.Of(x.Key).En} {Stats.Format(Stats.Of(x.Key), x.Value)}")));
     }
 }

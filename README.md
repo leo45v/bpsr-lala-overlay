@@ -28,6 +28,10 @@ The program is not signed with a commercial certificate, so Windows may show a w
 - Shield Silver Nappo: when to block.
 - Final fight: timer bars, bombs, clone arrows, slashes and hide and seek.
 
+- Raid Twilight's Edge: alerts for Lampsis (Polar Night, Hard, Nightmare and Midnight Sun).
+- Buffs and cooldowns: bars per class with your buffs, your skill cooldowns or your party's buffs, and on-screen alerts with no voice. Off by default; when off it reads nothing.
+- Character stats panel.
+
 Press `Ctrl+Shift+M` to move and resize the map, the arrow and the alerts.
 The full instructions are in [README.txt](README.txt).
 
@@ -42,4 +46,8 @@ It is an unofficial third-party tool; use it at your own discretion.
 dotnet build src -c Release
 ```
 
-Some icons come from Resonance Logs.
+## Credits and license
+
+Skill and buff names, icons, class emblems and colors, and the cooldown formula come from
+[resonance-logs-cn](https://github.com/fudiyangjin/resonance-logs-cn), licensed under AGPL-3.0.
+This project is therefore licensed under the [GNU Affero General Public License v3.0](LICENSE).

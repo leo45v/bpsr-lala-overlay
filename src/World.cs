@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); }
+    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -189,7 +189,7 @@ public partial class World
 
     void OnEnterScene(ReadOnlySpan<byte> d)
     {
-        sentAt = double.MinValue;
+        sentAt = double.MinValue; skew = double.NaN;
         entities.Clear(); lost = null; scene = null; ResetRaid();
         var r = new Pb(d);
         while (r.Next())
@@ -215,8 +215,99 @@ public partial class World
 
     // Your own stats, kept across maps: the game sends them all when you appear and then only the ones that change.
     readonly Dictionary<int, long> myStats = new(); readonly List<(int, long)> readStats = new(); int statsVersion;
-    public (Dictionary<int, long> Values, int Version) MyStats { get { lock (gate) return (statsVersion == 0 ? new() : new(myStats), statsVersion); } }
-    public int StatsVersion { get { lock (gate) return statsVersion; } }
+    public (Dictionary<int, long> Values, int Version) MyStats { get { lock (gate) { FillStats(); return (statsVersion == 0 ? new() : new(myStats), statsVersion); } } }
+    public int StatsVersion { get { lock (gate) { FillStats(); return statsVersion; } } }
+    public long Me { get { lock (gate) return me; } }
+    public int MyClass { get { lock (gate) return classId != 0 ? classId : me != 0 && entities.TryGetValue(me, out var p) ? p.ClassId : 0; } }
+
+    // Buff and cooldown tracking: only read while it is turned on, so turned off it costs nothing.
+    bool tracking;
+    public bool Tracking
+    {
+        get => tracking;
+        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); foreach (var e in entities.Values) e.Timing = null; } } }
+    }
+    public const int FlatCooldown = 11750;
+    int buffsVersion;
+    public int BuffsVersion { get { lock (gate) return buffsVersion; } }
+    // The game's clock against ours, from when buffs are put on: the smallest gap seen, which is the closest to the real one.
+    double skew = double.NaN;
+    void Skew(long serverMs) { if (serverMs <= 0) return; double s = Clock() * 1000 - serverMs; if (double.IsNaN(skew) || s < skew || s - skew > 5000) skew = s; }
+    /// <summary>A moment of the game's clock, in our clock (seconds).</summary>
+    double Local(long serverMs) => (serverMs + (double.IsNaN(skew) ? Clock() * 1000 - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : skew)) / 1000;
+    /// <summary>Your buffs now: id, stacks and when they end in our clock (0 = they do not run out).</summary>
+    public void MyBuffs(List<(int Id, int Stacks, double Ends, double Total)> into)
+    {
+        into.Clear();
+        lock (gate)
+        {
+            if (me == 0 || !entities.TryGetValue(me, out var p)) return;
+            foreach (var (i, id) in p.Buffs)
+            {
+                double ends = 0, total = 0;
+                if (p.Timing != null && p.Timing.TryGetValue(i, out var t) && t.Duration > 0 && t.Created > 0) { ends = Local(t.Created + t.Duration); total = t.Duration / 1000.0; }
+                into.Add((id, p.Stacks.GetValueOrDefault(i, 1), ends, total));
+            }
+        }
+    }
+    /// <summary>The buffs of the players around you (your party, in dungeons and raids), with their name and class.</summary>
+    public void PartyBuffs(List<(string Who, int Class, int Id, int Stacks, double Ends, double Total)> into)
+    {
+        into.Clear();
+        lock (gate)
+        {
+            if (me == 0 || !entities.TryGetValue(me, out var p)) return;
+            foreach (var e in Teammates(p))
+            {
+                if (e.State == Dead) continue;
+                foreach (var (i, id) in e.Buffs)
+                {
+                    double ends = 0, total = 0;
+                    if (e.Timing != null && e.Timing.TryGetValue(i, out var t) && t.Duration > 0 && t.Created > 0) { ends = Local(t.Created + t.Duration); total = t.Duration / 1000.0; }
+                    into.Add((e.Label, e.ClassId, id, e.Stacks.GetValueOrDefault(i, 1), ends, total));
+                }
+            }
+        }
+    }
+    double fightAt = double.MinValue;
+    /// <summary>Seconds since you last hit something or got hit.</summary>
+    public double SinceFight { get { lock (gate) return Clock() - fightAt; } }
+    void NoteFight(long target, ReadOnlySpan<byte> d)
+    {
+        if (target == me) { fightAt = Clock(); return; }
+        var r = new Pb(d);
+        while (r.Next())
+        {
+            if (r.Field != 2) continue;
+            var q = new Pb(r.Payload);
+            while (q.Next()) if (q.Field == 11 && q.Num == me) { fightAt = Clock(); return; }
+        }
+    }
+    /// <summary>A skill's cooldown as the game sent it last: how long without reductions, the kind (1 = charges), how much had passed and when it came.</summary>
+    public readonly record struct Cooldown(int Duration, int Kind, int Passed, double At);
+    readonly Dictionary<int, Cooldown> cooldowns = new();
+    int cooldownsVersion;
+    public int CooldownsVersion { get { lock (gate) return cooldownsVersion; } }
+    public bool TryCooldown(int skill, out Cooldown c) { lock (gate) return cooldowns.TryGetValue(skill, out c); }
+    void OnCooldown(ReadOnlySpan<byte> d)
+    {
+        int level = 0, duration = 0, kind = 0, passed = 0;
+        var r = new Pb(d);
+        while (r.Next()) if (r.Field == 1) level = (int)r.Num; else if (r.Field == 3) duration = (int)r.Num; else if (r.Field == 4) kind = (int)r.Num; else if (r.Field == 5) passed = (int)r.Num;
+        if (level <= 0) return;
+        cooldowns[level / 100] = new(duration, kind, passed, Clock()); cooldownsVersion++;
+    }
+    // The last stats seen of each character, kept by the app: the game only sends them all when entering a map,
+    // so these fill in until then. Whatever the game sends replaces them.
+    Dictionary<long, Dictionary<int, long>> remembered; long seededFor;
+    public void Remember(Dictionary<long, Dictionary<int, long>> r) { lock (gate) remembered = r; }
+    void FillStats()
+    {
+        if (me == 0 || seededFor == me || remembered == null || !remembered.TryGetValue(me, out var old)) return;
+        seededFor = me; bool any = false;
+        foreach (var (i, v) in old) if (myStats.TryAdd(i, v)) any = true;
+        if (any) statsVersion++;
+    }
     void KeepStats(long u) { if (u == 0 || u != me || readStats.Count == 0) return; foreach (var (i, v) in readStats) if (!myStats.TryGetValue(i, out var o) || o != v) { myStats[i] = v; statsVersion++; } }
 
     void ReadAttributes(Entity e, ReadOnlySpan<byte> d)
@@ -235,7 +326,7 @@ public partial class World
             else if (id == 220) { e.ClassId = (int)Pb.Varint(v); }
             else if (id == 50) { double q = Pb.Varint(v) / 100.0; if (Math.Abs(q) < 1000) { e.Facing = q; e.FacedAt = Clock(); } }
             else if (id == 11) e.State = (int)Pb.Varint(v);
-            else if (Stats.IsStat(id)) readStats.Add((id, Pb.Varint(v)));
+            else if (Stats.IsStat(id) || id == FlatCooldown) readStats.Add((id, Pb.Varint(v)));
             else if (id == 52)
             {
                 double x = 0, y = 0, z = 0;
@@ -270,10 +361,10 @@ public partial class World
 
     void Buff(Entity e, ReadOnlySpan<byte> d, long instance = 0)
     {
-        int id = 0, stacks = 1;
+        int id = 0, stacks = 1, duration = 0; long created = 0;
         var r = new Pb(d);
-        while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num;
-        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); }
+        while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num; else if (r.Field == 6) created = r.Num; else if (r.Field == 11) duration = (int)r.Num;
+        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; } }
         if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
 
@@ -281,7 +372,7 @@ public partial class World
     {
         ReadOnlySpan<byte> c = default;
         var r = new Pb(d);
-        while (r.Next()) if (r.Field == 5 && r.Num != 0) me = r.Num; else if (r.Field == 1) c = r.Payload;
+        while (r.Next()) if (r.Field == 5 && r.Num != 0) me = r.Num; else if (r.Field == 1) c = r.Payload; else if (r.Field == 3 && tracking) OnCooldown(r.Payload);
         ChangedAt(c, 1);
     }
 
@@ -294,6 +385,7 @@ public partial class World
         if (own == 1) { if (u != 0) me = u; else u = me; }
         if (u == 0) return;
         if (dm.Length > 0 && IsPlayer(u)) OnDamage(u, dm);
+        if (dm.Length > 0 && tracking) NoteFight(u, dm);
         if (at.Length > 0)
         {
             var self = Get(u); self.Using = 0;
@@ -356,10 +448,13 @@ public partial class World
                     else if (k == 19)
                     {
                         var c = new Pb(v);
-                        while (c.Next()) if (c.Field == 1) { if (e.Buffs.TryGetValue(instance, out int kept) && e.Stacks.GetValueOrDefault(instance) != (int)c.Num) e.Applied[kept] = Clock(); e.Stacks[instance] = (int)c.Num; }
+                        while (c.Next())
+                            if (c.Field == 1) { if (e.Buffs.TryGetValue(instance, out int kept) && e.Stacks.GetValueOrDefault(instance) != (int)c.Num) e.Applied[kept] = Clock(); e.Stacks[instance] = (int)c.Num; buffsVersion++; }
+                            else if (tracking && c.Field == 2 && e.Timing != null && e.Timing.TryGetValue(instance, out var o)) { e.Timing[instance] = (o.Created, (int)c.Num); buffsVersion++; }
+                            else if (tracking && c.Field == 3 && e.Timing != null && e.Timing.TryGetValue(instance, out var o2)) { e.Timing[instance] = (c.Num, o2.Duration); buffsVersion++; }
                     }
                 }
-            if (kind == 2) { e.Buffs.Remove(instance); e.Stacks.Remove(instance); }
+            if (kind == 2) { e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); buffsVersion++; }
         }
     }
 

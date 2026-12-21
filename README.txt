@@ -56,6 +56,18 @@ PELEA FINAL
 
 "Tamaño de los avisos", en la ventana, cambia las barras, la letra y los iconos.
 
+BUFFS Y ENFRIAMIENTOS
+En la ventana, "Buffs y enfriamientos". Viene apagado; actívalo arriba a la
+derecha.
+- Cada clase tiene sus barras, y se usan solas las de la clase que juegas.
+  Puedes tener varios preajustes por clase (por ejemplo mazmorra y raid).
+- Cada barra muestra enfriamientos, buffs, ambos, o los buffs de tu party.
+  Se ve como íconos o como barras, del tamaño y la forma que quieras.
+- Avisos en pantalla sin voz: al ganar o perder un buff, unos segundos antes
+  de que acabe, o cuando una skill está lista.
+- Puedes mostrarlas siempre, solo en peleas, o en peleas y mientras una
+  skill vuelve. "Ubicar barras en pantalla" las deja mover sobre el juego.
+
 SI NO DETECTA EL JUEGO
 - Cambia de mapa dentro del juego.
 - Si usas VPN o reductor de ping, elige otra opción en "Red del juego".
@@ -122,6 +134,18 @@ FINAL FIGHT
   face: one may come out of that object.
 
 "Alert size", in the window, changes the bars, the text and the icons.
+
+BUFFS AND COOLDOWNS
+In the window, "Buffs and cooldowns". It starts off; turn it on at the top
+right.
+- Each class has its own bars; the ones of the class you play are used.
+  A class can have several presets (for example dungeon and raid).
+- Each bar shows cooldowns, buffs, both, or your party's buffs, as icons or
+  as bars, in the size and shape you like.
+- On-screen alerts with no voice: when a buff is gained or lost, a few
+  seconds before it ends, or when a skill is ready.
+- Show them always, only in fights, or in fights and while a skill comes
+  back. "Place bars on screen" lets you move them over the game.
 
 IF IT DOES NOT DETECT THE GAME
 - Change maps in the game.

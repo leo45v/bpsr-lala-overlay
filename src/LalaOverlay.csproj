@@ -13,6 +13,10 @@
     <SelfContained>false</SelfContained>
     <PublishSingleFile>false</PublishSingleFile>
     <Version>1.0.0</Version>
+    <!-- Less memory: one small garbage collector that compacts more and keeps a small young generation. -->
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>BPSR Lala Overlay</Product>
     <AssemblyTitle>BPSR Lala Overlay</AssemblyTitle>
@@ -26,5 +30,11 @@
   <ItemGroup><Resource Include="nappo.ico" /></ItemGroup>
   <ItemGroup><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="icons\*.png" LogicalName="icons.%(Filename).png" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Rastreo.dat" LogicalName="Rastreo.dat" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="clases\*.png" LogicalName="clases.%(Filename).png" /></ItemGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0Size" Value="4194304" />
+  </ItemGroup>
   <ItemGroup><PackageReference Include="ZstdSharp.Port" Version="0.8.5" /></ItemGroup>
 </Project>

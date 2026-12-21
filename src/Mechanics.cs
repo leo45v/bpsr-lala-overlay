@@ -35,18 +35,8 @@ public static class Mechanics
                 new("polar.dark", "Oscuridad y esferas de luz", "Darkness and light spheres", "La oscuridad que sube cada segundo fuera de las esferas de luz, y tus cargas.", "The darkness that grows every second outside the light spheres, and your stacks.", new[] { "Empieza la oscuridad", "Darkness starts", "Busca una esfera de luz", "Find a light sphere", "Esferas en el centro", "Spheres at the center", "Dark Corrosion" }),
                 new("polar.all", "Daño a todos", "Hits everyone", "El golpe que llega a toda la raid.", "The hit on the whole raid.", Everyone),
             }),
-            new("lampsis", "Lampsis (Hard y Nightmare)", "Lampsis (Hard and Nightmare)", r => r == "Lampsis", new Mech[]
-            {
-                new("lampsis.pizza", "Pizzas", "Pizzas", "Quién lleva pizza, si está cerca del grupo y dónde estás a salvo.", "Who carries a pizza, whether it is too close to the group and where you are safe.", new[] { "Pizza en ti", "Pizza on you", "Giant Light Scissors", "Muy cerca del grupo", "Too close to the group" }, new[] { IconKind.Cone }),
-                new("lampsis.spear", "Lanza", "Spear", "A quién apunta la lanza gigante.", "Who the giant spear is aimed at.", new[] { "Giant Light Spear" }, new[] { IconKind.Spear }),
-                new("lampsis.swords", "Espadas (cargas de luz)", "Swords (light stacks)", "Cargas de Light Accumulation: explotan a 15, al acabarse o al saltar.", "Light Accumulation stacks: they blow at 15, when they run out or on a jump.", new[] { "Light Accumulation", "¡VAS A EXPLOTAR", "YOU ARE ABOUT TO BLOW", "¡EXPLOTAN", "BLOW UP", "Explotan espadas", "Swords about to blow" }, new[] { IconKind.Slashes }),
-                new("lampsis.strike", "Golpe al tank", "Tank strike", "El golpe al frente del jefe: quién lo recibe y si nadie está al frente.", "The hit in front of the boss: who takes it and whether nobody is there.", new[] { "Golpe al tank", "Tank strike", "¡NADIE AL FRENTE", "NOBODY IN FRONT", "¡ESPADAS EN LA RAID", "SWORDS ON THE RAID", "Ráfaga del tank", "Tank follow-up", "Cleave", "Vulnerable: cambien", "Vulnerable: swap" }, TankRows: true),
-                new("lampsis.orbs", "Orbes (Consecutive Explosion)", "Orbs (Consecutive Explosion)", "Qué orbe explota, quién lo come y quién no debe repetir.", "Which orb goes off, who soaks it and who must not soak again.", new[] { "Orbe ", "Orb ", "Consecutive Explosion" }, new[] { IconKind.Bomb }),
-                new("lampsis.clone", "Clones que persiguen", "Chasing clones", "A quién sigue un clon.", "Who a clone is chasing.", new[] { "Te persigue una figura", "A light figure is chasing" }, new[] { IconKind.Figure }),
-                new("lampsis.lightbound", "Figuras de luz (Lightbound)", "Light figures (Lightbound)", "Las figuras que cierran el círculo; en Hard solo matan a los marcados.", "The figures closing in; in Hard they only kill marked players.", new[] { "Lightbound", "¡Todos juntos", "Everyone stack" }),
-                new("lampsis.wheel", "Rueda de runas", "Rune wheel", "En qué anillo debe estar cada uno cuando el jefe se pone escudo.", "Which ring each player must stand on when the boss shields.", new[] { "Anillo ", "Ring: " }, WheelRows: true),
-                new("lampsis.all", "Daño a todos", "Hits everyone", "El golpe que llega a toda la raid.", "The hit on the whole raid.", Everyone),
-            }),
+            new("lampsis", "Lampsis: Nightmare", "Lampsis: Nightmare", r => r == "Lampsis", LampsisMechs("lampsis")),
+            new("lampsishard", "Lampsis: Hard", "Lampsis: Hard", r => r == "Lampsis (Hard)", LampsisMechs("lampsishard")),
             new("midnight", "Lampsis: Midnight Sun", "Lampsis: Midnight Sun", r => r == "Lampsis: Midnight Sun", new Mech[]
             {
                 new("midnight.pulse", "Adds y pulso", "Adds and pulse", "Los 3 adds: mientras vivan, un pulso golpea a toda la raid cada segundo.", "The 3 adds: while they live, a pulse hits the whole raid every second.", new[] { "Adds:", "¡PULSO", "PULSE" }),
@@ -69,6 +59,21 @@ public static class Mechanics
             }),
         }),
     };
+
+
+    /// <summary>The same mechanics in Hard and in Nightmare, each with its own switches.</summary>
+    static Mech[] LampsisMechs(string k) => new Mech[]
+        {
+            new(k + ".pizza", "Pizzas", "Pizzas", "Quién lleva pizza, si está cerca del grupo y dónde estás a salvo.", "Who carries a pizza, whether it is too close to the group and where you are safe.", new[] { "Pizza en ti", "Pizza on you", "Giant Light Scissors", "Muy cerca del grupo", "Too close to the group" }, new[] { IconKind.Cone }),
+            new(k + ".spear", "Lanza", "Spear", "A quién apunta la lanza gigante.", "Who the giant spear is aimed at.", new[] { "Giant Light Spear" }, new[] { IconKind.Spear }),
+            new(k + ".swords", "Espadas (cargas de luz)", "Swords (light stacks)", "Cargas de Light Accumulation: explotan a 15, al acabarse o al saltar.", "Light Accumulation stacks: they blow at 15, when they run out or on a jump.", new[] { "Light Accumulation", "¡VAS A EXPLOTAR", "YOU ARE ABOUT TO BLOW", "¡EXPLOTAN", "BLOW UP", "Explotan espadas", "Swords about to blow" }, new[] { IconKind.Slashes }),
+            new(k + ".strike", "Golpe al tank", "Tank strike", "El golpe al frente del jefe: quién lo recibe y si nadie está al frente.", "The hit in front of the boss: who takes it and whether nobody is there.", new[] { "Golpe al tank", "Tank strike", "¡NADIE AL FRENTE", "NOBODY IN FRONT", "¡ESPADAS EN LA RAID", "SWORDS ON THE RAID", "Ráfaga del tank", "Tank follow-up", "Cleave", "Vulnerable: cambien", "Vulnerable: swap" }, TankRows: true),
+            new(k + ".orbs", "Orbes (Consecutive Explosion)", "Orbs (Consecutive Explosion)", "Qué orbe explota, quién lo come y quién no debe repetir.", "Which orb goes off, who soaks it and who must not soak again.", new[] { "Orbe ", "Orb ", "Consecutive Explosion" }, new[] { IconKind.Bomb }),
+            new(k + ".clone", "Clones que persiguen", "Chasing clones", "A quién sigue un clon.", "Who a clone is chasing.", new[] { "Te persigue una figura", "A light figure is chasing" }, new[] { IconKind.Figure }),
+            new(k + ".lightbound", "Figuras de luz (Lightbound)", "Light figures (Lightbound)", "Las figuras que cierran el círculo; en Hard solo matan a los marcados.", "The figures closing in; in Hard they only kill marked players.", new[] { "Lightbound", "¡Todos juntos", "Everyone stack" }),
+            new(k + ".wheel", "Rueda de runas", "Rune wheel", "En qué anillo debe estar cada uno cuando el jefe se pone escudo.", "Which ring each player must stand on when the boss shields.", new[] { "Anillo ", "Ring: " }, WheelRows: true),
+            new(k + ".all", "Daño a todos", "Hits everyone", "El golpe que llega a toda la raid.", "The hit on the whole raid.", Everyone),
+        };
 
     static readonly HashSet<string> off = new();
     static readonly string File_ = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", "mecanicas.txt");

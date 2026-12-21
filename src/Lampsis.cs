@@ -300,7 +300,7 @@ public partial class World
         // The map closes in with the figures, so the center can be seen well.
         double side = close_in is { } edge ? Math.Clamp(Math.Min(edge + 3, 14), Math.Min(42, Math.Sqrt(p.X * p.X + p.Z * p.Z) + 3), 42) : Math.Clamp(Math.Max(Math.Abs(p.X), Math.Abs(p.Z)) + 6, 26, 42);
         if (orbs.Count > 0) side = Math.Clamp(Math.Sqrt(p.X * p.X + p.Z * p.Z) + 4, 8, side); // close up on the orbs while they go off
-        return new("Lampsis", 0, 0, (p.X, p.Z), ms, goal, null, side, Bars: bars, Zones: zones, Lanes: lanes, AtRisk: risk, Party: Fallen().Concat(PartyOf(p)).Concat(wheel).ToList());
+        return new(n.Id == 103400 ? "Lampsis (Hard)" : "Lampsis", 0, 0, (p.X, p.Z), ms, goal, null, side, Bars: bars, Zones: zones, Lanes: lanes, AtRisk: risk, Party: Fallen().Concat(PartyOf(p)).Concat(wheel).ToList());
     }
 
     // Rune wheel: the boss shows one of two runes and three rings have to be turned to match it. An odd number of players on
