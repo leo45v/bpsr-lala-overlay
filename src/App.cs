@@ -451,6 +451,12 @@ public class App : Application
     void Execute(string[] a)
     {
         ShutdownMode = ShutdownMode.OnMainWindowClose; startArgs = a;
+        // A mistake in the window must not close the app: it is written down and the app goes on.
+        DispatcherUnhandledException += (_, e) =>
+        {
+            try { Directory.CreateDirectory(SettingsFolder); File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current}\n{e.Exception}\n\n"); } catch { }
+            e.Handled = true; editorDragging = false;
+        };
         arrow = new Overlay(needle, "Lala arrow (overlay)", () => { arrowMoved = true; SavePositions(); }, () => T("Flecha", "Arrow"));
         overlay = new Overlay(map, "Lala map (overlay)", SavePositions, () => T("Mapa", "Map")) { Left = SystemParameters.PrimaryScreenWidth - 340, Top = 260, Zoom = 1 };
         double screenWidth = SystemParameters.PrimaryScreenWidth, screenHeight = SystemParameters.PrimaryScreenHeight;
@@ -785,7 +791,7 @@ public class App : Application
             {
                 if (dragged != row) return;
                 double y = e.GetPosition(list).Y - grabY;
-                int at = Math.Clamp((int)Math.Round(y / RowHeight), 0, Stats.Shown.Count - 1), now = list.Children.IndexOf(row);
+                int at = Math.Max(0, Math.Min((int)Math.Round(y / RowHeight), Stats.Shown.Count - 1)), now = list.Children.IndexOf(row);
                 if (at != now) { list.Children.RemoveAt(now); list.Children.Insert(at, row); var x = Stats.Shown[now]; Stats.Shown.RemoveAt(now); Stats.Shown.Insert(at, x); Changed(false); }
                 row.RenderTransform = new TranslateTransform(0, Math.Clamp(y - at * RowHeight, -RowHeight / 2, RowHeight / 2));
             };
@@ -973,7 +979,7 @@ public class App : Application
             {
                 if (!dragging) return;
                 var q = e.GetPosition(canvas); double x = q.X - grab.X, y = q.Y - grab.Y;
-                x = Math.Clamp(x, 0, CanvasWidth - box.Width); y = Math.Clamp(y, 0, ch - box.Height);
+                x = Math.Max(0, Math.Min(x, CanvasWidth - box.Width)); y = Math.Max(0, Math.Min(y, ch - box.Height));
                 Canvas.SetLeft(box, x); Canvas.SetTop(box, y);
                 p.W.Left = vl + x / k; p.W.Top = vt + y / k;
             };
@@ -982,7 +988,7 @@ public class App : Application
                 if (!dragging) return; dragging = false; editorDragging = false; box.ReleaseMouseCapture(); Panel.SetZIndex(box, 0);
                 if (snap)
                 {
-                    double x = Math.Clamp(Math.Round(Canvas.GetLeft(box) / step) * step, 0, CanvasWidth - box.Width), y = Math.Clamp(Math.Round(Canvas.GetTop(box) / step) * step, 0, ch - box.Height);
+                    double x = Math.Max(0, Math.Min(Math.Round(Canvas.GetLeft(box) / step) * step, CanvasWidth - box.Width)), y = Math.Max(0, Math.Min(Math.Round(Canvas.GetTop(box) / step) * step, ch - box.Height));
                     p.W.Left = vl + x / k; p.W.Top = vt + y / k;
                 }
                 Place(); p.Save();
