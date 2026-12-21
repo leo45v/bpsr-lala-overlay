@@ -5,11 +5,11 @@ namespace LalaOverlay;
 public enum MarkerKind { Door, Guide, Maybe, Footprint, FoundFootprint, Bomb, Nappo, Cloud, EmptySpot, Flower, Crystal, Good, Bad, Neutral }
 public record Marker(MarkerKind MarkerKind, double X, double Z, string Caption, bool Highlighted, bool Flagged = false, bool Decoy = false);
 /// <summary>Area of the bomb a player carries. Live = about to explode; otherwise their turn has not come yet.</summary>
-public record Zone(double X, double Z, double R, bool Mine, bool Live);
+public record Zone(double X, double Z, double R, bool Mine, bool Live, bool Good = false, double? Gap = null, double HalfGap = 0);
 /// <summary>Strip that something deadly will cross: from a point, along an angle.</summary>
 public record Lane(double X, double Z, double Angle, double Reach, double HalfWidth, Tone Tone);
 public enum BlockCue { No, Hold, Now, GetReady, UseCd, Safe }
-public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, List<Marker> Markers, (double X, double Z)? Goal, List<(double X, double Z)> Route = null, double HalfSize = 32, double? Facing = null, double Climb = 0, string Alert = null, double Cooldown = 0, List<(double X, double Z)> Jumps = null, string Step = null, (double X, double Z, double R)? Danger = null, List<TimerBar> Bars = null, List<Zone> Zones = null, bool AtRisk = false, BlockCue BlockCue = BlockCue.No, string Progress = null, List<Lane> Lanes = null, List<(double X, double Z, double Angle)> Arrows = null, double Closing = 0)
+public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, List<Marker> Markers, (double X, double Z)? Goal, List<(double X, double Z)> Route = null, double HalfSize = 32, double? Facing = null, double Climb = 0, string Alert = null, double Cooldown = 0, List<(double X, double Z)> Jumps = null, string Step = null, (double X, double Z, double R)? Danger = null, List<TimerBar> Bars = null, List<Zone> Zones = null, bool AtRisk = false, BlockCue BlockCue = BlockCue.No, string Progress = null, List<Lane> Lanes = null, List<(double X, double Z, double Angle)> Arrows = null, double Closing = 0, List<PartyRow> Party = null)
 {
     /// <summary>Range of Search, measured in game: up to 2.48 m it always revealed and from 2.50 m on it never did.</summary>
     const double SearchRange = 2.45;
@@ -49,7 +49,7 @@ public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, 
 }
 
 /// <summary>Tracks the surroundings in the Nappo dungeon and decides what gets drawn.</summary>
-public class World
+public partial class World
 {
     public static bool IsDungeon(int? e) => e is 1722 or 1723; // Illusion-Shroud Illusory Moonveil Wilds, Hard and Master
     const double HalfSize = 32;
@@ -68,7 +68,7 @@ public class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(); }
+    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -123,7 +123,17 @@ public class World
 
     public void Forget() { lock (gate) { sentAt = double.MinValue; entities.Clear(); lost = null; scene = null; me = 0; classId = 0; Reading = false; } }
 
-    Entity Get(long u) { if (!entities.TryGetValue(u, out var e)) entities[u] = e = new Entity(); return e; }
+    Entity Get(long u) { if (!entities.TryGetValue(u, out var e)) { entities[u] = e = new Entity(); if (IsPlayer(u)) Recall(u, e); } return e; }
+
+    // The game only sends names and classes when a player appears, so they are kept for when the app is opened in the middle of a fight.
+    readonly Dictionary<long, int> classes = new();
+    void Recall(long u, Entity e) { if (e.Label == "") e.Label = names.GetValueOrDefault(u, ""); if (e.ClassId == 0) e.ClassId = classes.GetValueOrDefault(u); }
+    /// <summary>Known players, one per line: id, class and name.</summary>
+    public string People
+    {
+        get { lock (gate) return string.Join("\n", names.TakeLast(400).Select(n => $"{n.Key}\t{classes.GetValueOrDefault(n.Key)}\t{n.Value}")); }
+        set { lock (gate) foreach (var x in value.Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))) if (x.Length == 3 && long.TryParse(x[0], out long u) && int.TryParse(x[1], out int c) && x[2] != "") { names[u] = x[2]; if (c > 0) classes[u] = c; } }
+    }
 
     public void HandleMessage(uint method, ReadOnlySpan<byte> d)
     {
@@ -180,7 +190,7 @@ public class World
     void OnEnterScene(ReadOnlySpan<byte> d)
     {
         sentAt = double.MinValue;
-        entities.Clear(); lost = null; scene = null;
+        entities.Clear(); lost = null; scene = null; ResetRaid();
         var r = new Pb(d);
         while (r.Next())
             if (r.Field == 1)
@@ -188,7 +198,7 @@ public class World
                 var c = new Pb(r.Payload);
                 while (c.Next()) if (c.Field == 2) { ReadAttribute(c.Payload, out int id, out var v); if (id == 0x155) scene = (int)Pb.Varint(v); }
             }
-            else if (r.Field == 2) { long u = OnAppear(r.Payload); if (u != 0) me = u; }
+            else if (r.Field == 2) { long u = OnAppear(r.Payload); if (u != 0) { me = u; KeepStats(u); } }
     }
 
     void OnLeave(long u)
@@ -203,8 +213,15 @@ public class World
         while (r.Next()) if (r.Field == 1) id = (int)r.Num; else if (r.Field == 2) v = r.Payload;
     }
 
+    // Your own stats, kept across maps: the game sends them all when you appear and then only the ones that change.
+    readonly Dictionary<int, long> myStats = new(); readonly List<(int, long)> readStats = new(); int statsVersion;
+    public (Dictionary<int, long> Values, int Version) MyStats { get { lock (gate) return (statsVersion == 0 ? new() : new(myStats), statsVersion); } }
+    public int StatsVersion { get { lock (gate) return statsVersion; } }
+    void KeepStats(long u) { if (u == 0 || u != me || readStats.Count == 0) return; foreach (var (i, v) in readStats) if (!myStats.TryGetValue(i, out var o) || o != v) { myStats[i] = v; statsVersion++; } }
+
     void ReadAttributes(Entity e, ReadOnlySpan<byte> d)
     {
+        readStats.Clear();
         var r = new Pb(d);
         while (r.Next())
         {
@@ -218,6 +235,7 @@ public class World
             else if (id == 220) { e.ClassId = (int)Pb.Varint(v); }
             else if (id == 50) { double q = Pb.Varint(v) / 100.0; if (Math.Abs(q) < 1000) { e.Facing = q; e.FacedAt = Clock(); } }
             else if (id == 11) e.State = (int)Pb.Varint(v);
+            else if (Stats.IsStat(id)) readStats.Add((id, Pb.Varint(v)));
             else if (id == 52)
             {
                 double x = 0, y = 0, z = 0;
@@ -238,20 +256,25 @@ public class World
         if (u == 0) return 0;
         var e = entities[u] = new Entity { BornAt = Clock() };
         ReadAttributes(e, at);
-        if (IsPlayer(u)) { if (e.Label != "") names[u] = e.Label; else e.Label = names.GetValueOrDefault(u, ClassNames.GetValueOrDefault(e.ClassId, "")); }
+        KeepStats(u);
+        if (IsPlayer(u)) { if (e.ClassId > 0) classes[u] = e.ClassId; if (e.Label != "") names[u] = e.Label; else e.Label = names.GetValueOrDefault(u, ClassNames.GetValueOrDefault(e.ClassId, "")); }
         if (IsNappo(e.Id)) lost = null;
         if (e.Id == Boss.Id) boss = new();
+        if (e.Id == PolarNight || IsLampsis(e.Id)) ResetRaid();
+        if (e.Id == Boss3) foreach (var x in entities.Values) x.SinCount = 0; // a new attempt
+        if (e.Using != 0) OnRaidSkill(u, e);
         var b = new Pb(bf);
         while (b.Next()) if (b.Field == 2) Buff(e, b.Payload);
         return u;
     }
 
-    static void Buff(Entity e, ReadOnlySpan<byte> d, long instance = 0)
+    void Buff(Entity e, ReadOnlySpan<byte> d, long instance = 0)
     {
-        int id = 0;
+        int id = 0, stacks = 1;
         var r = new Pb(d);
-        while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num;
-        if (id != 0) e.Buffs[instance] = id;
+        while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num;
+        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); }
+        if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
 
     void OnOwnUpdate(ReadOnlySpan<byte> d)
@@ -265,16 +288,18 @@ public class World
     void ChangedAt(ReadOnlySpan<byte> d, int own)
     {
         long u = 0;
-        ReadOnlySpan<byte> at = default, bf = default;
+        ReadOnlySpan<byte> at = default, bf = default, dm = default;
         var r = new Pb(d);
-        while (r.Next()) if (r.Field == 1) u = r.Num; else if (r.Field == 2) at = r.Payload; else if (r.Field == 10) bf = r.Payload;
+        while (r.Next()) if (r.Field == 1) u = r.Num; else if (r.Field == 2) at = r.Payload; else if (r.Field == 7) dm = r.Payload; else if (r.Field == 10) bf = r.Payload;
         if (own == 1) { if (u != 0) me = u; else u = me; }
         if (u == 0) return;
+        if (dm.Length > 0 && IsPlayer(u)) OnDamage(u, dm);
         if (at.Length > 0)
         {
             var self = Get(u); self.Using = 0;
             var (ax, ay, az, am) = (self.X, self.Y, self.Z, self.Facing);
             ReadAttributes(self, at);
+            KeepStats(u);
             if (u == me && (self.X != ax || self.Z != az || self.Y != ay || self.Facing != am))
             {
                 if (IsEcho(self, ax, az)) (self.X, self.Y, self.Z, self.Facing) = (ax, ay, az, am);
@@ -286,6 +311,7 @@ public class World
                 else if (Math.Abs(self.X - ax) + Math.Abs(self.Z - az) > .05) self.RanAt = Clock();
             }
             if (self.Id == Boss.Id && self.Using != 0) boss.OnSkill(self.Using, Clock());
+            if (self.Using != 0) OnRaidSkill(u, self);
             if (own == 1 && self.Using == SearchSkill) searchedAt = Clock();
         }
         if (bf.Length == 0) return;
@@ -318,6 +344,7 @@ public class World
                             if (entities.TryGetValue(origin, out var clone) && clone.HasPosition) { e.AimedFrom.RemoveAll(q => Clock() - q.T > 8); e.AimedFrom.Add((clone.X, clone.Z, Clock())); }
                         }
                         if (what == Boss.Bomb) e.Bomb = Clock(); else if (what == Boss.Burned) e.Burned = Clock();
+                        if (what == Corrosion) { var o = new Pb(v); while (o.Next()) if (o.Field == 7) holes.Remove(o.Num); } // that hole already went off
                         if (what == Seed) e.Flowers = 1;
                         else if (what == CrystalHit) e.Hits++;
                     }
@@ -326,8 +353,13 @@ public class World
                         var c = new Pb(v);
                         while (c.Next()) if (c.Field == 1) e.Flowers = (int)c.Num;
                     }
+                    else if (k == 19)
+                    {
+                        var c = new Pb(v);
+                        while (c.Next()) if (c.Field == 1) { if (e.Buffs.TryGetValue(instance, out int kept) && e.Stacks.GetValueOrDefault(instance) != (int)c.Num) e.Applied[kept] = Clock(); e.Stacks[instance] = (int)c.Num; }
+                    }
                 }
-            if (kind == 2) e.Buffs.Remove(instance);
+            if (kind == 2) { e.Buffs.Remove(instance); e.Stacks.Remove(instance); }
         }
     }
 
@@ -356,10 +388,14 @@ public class World
     {
         lock (gate)
         {
-            if (scene is int s && !IsDungeon(s)) return null;
+            if (scene is int s && !IsDungeon(s) && !IsRaid(s)) return null;
             entities.TryGetValue(me, out var p);
             if (p is { ClassId: > 0 }) classId = p.ClassId;
             bool hasMe = p is { HasPosition: true };
+            if (LookPolarNight(p, hasMe) is { } polarNight) return polarNight;
+            if (LookBoss3(p, hasMe) is { } boss3) return boss3;
+            if (LookLampsis(p, hasMe) is { } lampsis) return lampsis;
+            if (IsRaid(scene)) return null;
             if (LookDisguise(p, hasMe) is { } disguise) return disguise;
             if (LookGift(p, hasMe) is { } gift) return gift;
             if (LookBoss(p, hasMe) is { } fight) return fight;
