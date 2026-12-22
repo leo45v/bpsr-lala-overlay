@@ -11,7 +11,7 @@ public partial class World
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter(); var m = meter; meter.Ended = f => { if (SaveFights) { long who = me; Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { if (SaveFights) { long who = me; Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
     }
 
     /// <summary>Runs <paramref name="look"/> on the meter while nothing else can change it.</summary>

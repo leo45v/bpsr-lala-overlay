@@ -523,11 +523,17 @@ public partial class App : Application
         clock.Tick += (_, _) => { bool idle = !moving && Panels.All(w => !w.IsVisible); if (idle && n % 3 != 0) { n++; return; } Pulse(n++); };
         clock.Start();
         Pulse(0);
-        // Checks for a new version on startup and every 6 hours.
-        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
-        updateTimer.Tick += async (_, _) => { fresh ??= await Updater.Search(); };
+        // Checks for a new version on startup and every 30 minutes.
+        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+        updateTimer.Tick += async (_, _) => { if (fresh != null) return; fresh = await Updater.Search(); if (fresh != null) { ShowUpdate(); NotifyUpdate(); } };
         updateTimer.Start();
-        panel.Loaded += async (_, _) => fresh = await Updater.Search();
+        // On opening, a new version installs itself right away (outside dungeons and raids): nobody has to notice the notice.
+        panel.Loaded += async (_, _) =>
+        {
+            fresh = await Updater.Search(); ShowUpdate();
+            if (fresh != null && !World.IsDungeon(world.Scene) && !World.IsRaid(world.Scene) && !a.Contains("--no-auto-update")) ApplyUpdate();
+            else if (fresh != null) NotifyUpdate();
+        };
         if (a.Length > 1 && a[0] == "--photo") // test: picture of the window, taken off screen
         {
             panel.WindowStartupLocation = WindowStartupLocation.Manual; panel.Left = panel.Top = -9000; panel.ShowActivated = false; panel.ShowInTaskbar = false;
@@ -556,6 +562,23 @@ public partial class App : Application
         updateText.Text = installing ? T("Actualizando...", "Updating...") : failure ?? (T("Hay una versión nueva", "A new version is available") + $" ({fresh.Version})" + (inside ? T(". Podrás instalarla al salir de la mazmorra.", ". You can install it after leaving the dungeon.") : ""));
         updateButton.IsEnabled = !installing && !inside; updateButton.Opacity = updateButton.IsEnabled ? 1 : .45;
     }
+
+    /// <summary>A new version while the app is open: a notice next to the clock (also when the window is hidden), and the button in the window.</summary>
+    void NotifyUpdate()
+    {
+        if (fresh == null) return;
+        try
+        {
+            bool made = tray == null;
+            if (made) { tray = new System.Windows.Forms.NotifyIcon { Text = AppTitle }; try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { } }
+            bool was = tray.Visible; tray.Visible = true;
+            tray.BalloonTipClicked -= OpenForUpdate; tray.BalloonTipClicked += OpenForUpdate;
+            tray.ShowBalloonTip(8000, AppTitle, T($"Hay una versión nueva ({fresh.Version}). Haz clic para actualizar.", $"A new version is available ({fresh.Version}). Click to update."), System.Windows.Forms.ToolTipIcon.Info);
+            if (made || !was) { var hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) }; hide.Tick += (_, _) => { hide.Stop(); if (panel.IsVisible && tray != null) tray.Visible = false; }; hide.Start(); }
+        }
+        catch { } // a notice that cannot be shown: the button in the window is still there
+    }
+    void OpenForUpdate(object _, EventArgs __) => Dispatcher.Invoke(() => { FromTray(); ApplyUpdate(); });
 
     async void ApplyUpdate()
     {

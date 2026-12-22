@@ -299,7 +299,8 @@ public sealed class MeterPanel : FrameworkElement
                 if (row.Deaths > 0) { Put(d, "\u2620", fs, B("#EE6B6B"), rx - 24, box.Y, box.Height, Symbols); Put(d, row.Deaths.ToString(), fs - 1, B("#EE6B6B"), rx - 10, box.Y, box.Height, Bold); }
                 rx -= 28;
             }
-            if (MeterLook.ShowPower) { if (row.Power > 0) Put(d, MeterLook.Short(row.Power), fs - 1.5, dim, rx, box.Y, box.Height, Semi, right: true); rx -= 40; }
+            // Power only when the name still has room: in a narrow meter the name matters more.
+            if (MeterLook.ShowPower && rx - 40 - cx >= 64) { if (row.Power > 0) Put(d, MeterLook.Short(row.Power), fs - 1.5, dim, rx, box.Y, box.Height, Semi, right: true); rx -= 40; }
             Put(d, row.Name == "" ? "?" : row.Name, fs, row.Skill ? ink : B(Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60))), cx, box.Y, box.Height, Semi, max: Math.Max(20, rx - cx - 4));
             long u = row.Uuid; if (!row.Skill) spots.Add((box, () => RowClicked?.Invoke(u))); else spots.Add((box, () => SkillClicked?.Invoke((int)u)));
             if (i == n - 1 && View.Rows.Count > n)

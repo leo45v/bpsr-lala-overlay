@@ -70,6 +70,11 @@ public sealed class Meter
 
     // How long without damage dealt by players before a fight is over.
     public const double Pause = 8;
+    /// <summary>While the fight's boss is still there and alive (a phase change, the boss away or untouchable), the fight waits this long instead of <see cref="Pause"/>.</summary>
+    public const double BossPause = 120;
+    /// <summary>Whether a monster is still around and alive; set by the world.</summary>
+    public Func<long, bool> StillThere;
+    bool Over(double t) => t > Now.EndsAt || t - Now.Last > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause);
     public Fight Now;
     /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
     public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
@@ -182,7 +187,7 @@ public sealed class Meter
     /// <summary>The fight that is going on, or a new one.</summary>
     Fight Current(double t, int? scene)
     {
-        if (Now != null && !Now.Ended && (t - Now.Last > Pause || t > Now.EndsAt)) End();
+        if (Now != null && !Now.Ended && (Over(t) || scene != null && Now.Scene != null && scene != Now.Scene)) End(); // another place: another fight
         if (Now == null || Now.Ended) { Now = new Fight { Start = t, Last = t, Scene = scene }; }
         return Now;
     }
@@ -194,7 +199,7 @@ public sealed class Meter
         if (Now.Total(All) > 0) { Ended?.Invoke(Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
         Version++;
     }
-    public void Tick(double t) { if (Now != null && !Now.Ended && (t - Now.Last > Pause || t > Now.EndsAt)) End(); }
+    public void Tick(double t) { if (Now != null && !Now.Ended && Over(t)) End(); }
     public void Clear() { Now = null; Past.Clear(); Seen.Clear(); Version++; }
 
     /// <summary>One hit, as the game sends it inside a change of the entity hit.</summary>
