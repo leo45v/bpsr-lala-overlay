@@ -81,6 +81,8 @@ public static class MeterLook
 public sealed class MeterView
 {
     public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null);
+    /// <summary>Seconds to kill the boss at the recent pace and to its enrage (-1: not known), and its life when the enrage comes (-1: not known).</summary>
+    public double BossKill = -1, BossEnrage = -1, BossLifeAtEnrage = -1, BossEnrageTotal;
     public string Boss = ""; public double BossLife = -1, Seconds, Dps, LiveDps; public bool Nearby; public long Total; public bool Live, Old, Empty = true, Card;
     public int Fight = -1; // -1 the current one, otherwise its place in the list of past fights
     public readonly List<Row> Rows = new();
@@ -215,8 +217,28 @@ public sealed class MeterPanel : FrameworkElement
             var r = new Rect(8, y, W - 16, BossH - 4);
             d.DrawRoundedRectangle(B("#3A1E22", .75), null, r, 4, 4);
             if (View.BossLife >= 0) d.DrawRoundedRectangle(B("#B3343F", .75), null, new Rect(r.X, r.Y, r.Width * View.BossLife, r.Height), 4, 4);
-            Put(d, View.Boss, 11, ink, r.X + 6, r.Y, r.Height, Semi, max: r.Width - 70);
-            if (View.BossLife >= 0) Put(d, (View.BossLife * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%", 11, ink, r.Right - 6, r.Y, r.Height, Bold, right: true);
+            // Where its life will be when the enrage comes, at the recent pace: a white mark (right of the red, it will not die in time).
+            if (View.BossLife >= 0 && View.BossLifeAtEnrage > 0)
+            {
+                double mx = r.X + r.Width * Math.Clamp(View.BossLifeAtEnrage, 0, 1);
+                d.DrawRectangle(B("#FFFFFF", .95), null, new Rect(mx - 1, r.Y - 1, 2, r.Height + 2));
+            }
+            // Time left to the enrage: a thin white line under the life that shrinks to nothing when it comes.
+            if (View.BossEnrage >= 0 && View.BossEnrageTotal > 0)
+            {
+                double left = Math.Clamp(View.BossEnrage / View.BossEnrageTotal, 0, 1);
+                d.DrawRoundedRectangle(B("#FFFFFF", .12), null, new Rect(r.X, r.Bottom + 1, r.Width, 2.5), 1.2, 1.2);
+                d.DrawRoundedRectangle(B(left < .15 ? "#FF8A8A" : "#E8F1FF", .9), null, new Rect(r.X, r.Bottom + 1, r.Width * left, 2.5), 1.2, 1.2);
+            }
+            double right = r.Right - 6;
+            if (View.BossLife >= 0) { Put(d, (View.BossLife * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%", 11, ink, right, r.Y, r.Height, Bold, right: true); right -= 46; }
+            // Time to kill at the recent pace; red when the enrage comes first.
+            if (View.BossKill >= 0)
+            {
+                bool late = View.BossEnrage >= 0 && View.BossKill > View.BossEnrage;
+                Put(d, "\u23F1 " + MeterLook.Clock(View.BossKill), 10.5, late ? B("#FF8A8A") : ink, right, r.Y, r.Height, Semi, right: true); right -= 50;
+            }
+            Put(d, View.Boss, 11, ink, r.X + 6, r.Y, r.Height, Semi, max: Math.Max(30, right - r.X - 10));
             y += BossH;
         }
 
@@ -381,7 +403,7 @@ public sealed class MeterPanel : FrameworkElement
     /// <summary>Made-up data for the preview in the settings.</summary>
     public static MeterView Sample()
     {
-        var v = new MeterView { Boss = "Lampsis", BossLife = .62, Seconds = 222, Live = true, Empty = false };
+        var v = new MeterView { Boss = "Lampsis", BossLife = .62, BossKill = 140, BossEnrage = 120, BossEnrageTotal = 480, BossLifeAtEnrage = .09, Seconds = 222, Live = true, Empty = false };
         var people = new (string, int, long, long, double)[] { ("Lala", 1, 31250, 0, 0), ("Nappo", 11, 29800, 1, 0), ("Kuro", 2, 28900, 0, 0), ("Mimi", 5, 27100, 0, 9800), ("Toru", 9, 30500, 2, 0), ("Sora", 13, 26400, 0, 4100) };
         double[] dps = { 61300, 55800, 49100, 21800, 18200, 12500 };
         for (int i = 0; i < people.Length; i++) v.Rows.Add(new(i, people[i].Item1, people[i].Item2, people[i].Item3, people[i].Item4, dps[i], people[i].Item5, 0, (long)(dps[i] * 222), i == 0, false, "", i switch

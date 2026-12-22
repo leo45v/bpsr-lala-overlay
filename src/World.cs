@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -323,6 +323,7 @@ public partial class World
             if (id == 10) e.Id = (int)Pb.Varint(v);
             else if (id == 1) { int q0 = 0; int length = (int)Pb.Varint(v, ref q0); if (length > 0 && q0 + length <= v.Length) { var s = System.Text.Encoding.UTF8.GetString(v.Slice(q0, length)); e.Label = BotNames.GetValueOrDefault(s, s); } }
             else if (id == 100) e.Using = (int)Pb.Varint(v);
+            else if (id == 104) e.Combat = Pb.Varint(v) != 0; // in combat: the game sets it on the first hit and clears it when combat is over
             else if (id == 200 && meter != null) { e.Gear = ReadGear(v); if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
             else if (id == 116 && meter != null && RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]);
             else if (id == 116 && meter != null) e.SkillList = ReadSkillList(v);
@@ -373,11 +374,16 @@ public partial class World
         return u;
     }
 
+    /// <summary>The bosses' hard enrage timers (buff → seconds, from the game's buff table).</summary>
+    static readonly Dictionary<int, double> EnrageTimers = new() { [501706] = 360, [501710] = 390, [501712] = 480, [501714] = 180, [995191] = 0 };
+
     void Buff(Entity e, ReadOnlySpan<byte> d, long instance = 0)
     {
         int id = 0, stacks = 1, duration = 0; long created = 0;
         var r = new Pb(d);
         while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num; else if (r.Field == 6) created = r.Num; else if (r.Field == 11) duration = (int)r.Num;
+        // A boss's hard enrage timer ("Power Seal"): when it runs out the boss gets "Power Release".
+        if (EnrageTimers.TryGetValue(id, out double table) && (duration > 0 || table > 0)) { Skew(created); e.EnrageTotal = duration > 0 ? duration / 1000.0 : table; e.EnrageAt = (created > 0 ? Local(created) : Clock()) + e.EnrageTotal; }
         if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; } }
         if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
@@ -405,7 +411,9 @@ public partial class World
         {
             var self = Get(u); self.Using = 0;
             var (ax, ay, az, am) = (self.X, self.Y, self.Z, self.Facing);
+            bool? wasCombat = self.Combat;
             ReadAttributes(self, at);
+            if (u == me && meter != null && wasCombat == true && self.Combat == false) meter.LeftCombat(Clock());
             KeepStats(u);
             if (u == me && (self.X != ax || self.Z != az || self.Y != ay || self.Facing != am))
             {

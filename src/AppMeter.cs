@@ -122,7 +122,12 @@ public partial class App
         int w = MeterLook.Targets;
         v.Seconds = fight.Seconds(w, now);
         if (fight.Saved != null) v.Boss = fight.Saved;
-        else { var b = world.BossOf(m, fight); v.Boss = b.Name ?? ""; v.BossLife = fight.Ended ? -1 : b.Life; }
+        else
+        {
+            var b = world.BossOf(m, fight); v.Boss = b.Name ?? ""; v.BossLife = fight.Ended ? -1 : b.Life;
+            if (!fight.Ended && b.Life >= 0) BossPace(fight, b.Life, b.EnrageAt, now, v);
+            if (!fight.Ended && b.EnrageTotal > 0) v.BossEnrageTotal = b.EnrageTotal;
+        }
         var people = fight.People.Values.Where(p => (p.Damage[w] > 0 || p.Heal > 0) && (MeterLook.Whose == 2 || MeterLook.Whose == 1 && p.Mate || p.Uuid == me || p.Uuid == -1)).OrderByDescending(p => p.Damage[w]).ToList();
         long total = people.Sum(p => p.Damage[w]);
         v.Total = total; v.Dps = total / v.Seconds;
@@ -142,6 +147,23 @@ public partial class App
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
             v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs));
+        }
+    }
+
+    // The boss's life over the last seconds of this fight: its pace gives the time to kill and where the enrage will catch it.
+    readonly List<(double T, double Life)> bossTrail = new(); Meter.Fight trailOf;
+    void BossPace(Meter.Fight fight, double life, double enrageAt, double now, MeterView v)
+    {
+        if (trailOf != fight) { trailOf = fight; bossTrail.Clear(); }
+        if (bossTrail.Count == 0 || now - bossTrail[^1].T >= .5) bossTrail.Add((now, life));
+        while (bossTrail.Count > 2 && now - bossTrail[0].T > 30) bossTrail.RemoveAt(0);
+        var (t0, l0) = bossTrail[0];
+        double pace = now - t0 >= 3 ? (l0 - life) / (now - t0) : 0; // life lost per second
+        if (pace > 0) v.BossKill = life / pace;
+        if (!double.IsNaN(enrageAt) && enrageAt > now)
+        {
+            v.BossEnrage = enrageAt - now;
+            if (pace > 0) v.BossLifeAtEnrage = life - pace * v.BossEnrage; // above 0: alive when the enrage comes
         }
     }
 

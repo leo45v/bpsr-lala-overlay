@@ -64,17 +64,33 @@ public sealed class Meter
         public readonly Dictionary<long, Fighter> People = new();
         public readonly Dictionary<long, (int Id, int Kind, long Damage)> Targets = new();
         public long BossUuid; public bool Ended; public double EndsAt = double.MaxValue; public string Saved;
-        public double Seconds(int which, double now) { double a = which == All ? Start : From[which]; if (double.IsNaN(a)) return 1; double b = Ended || which != All ? (which == All ? Last : To[which]) : Math.Max(Last, now); return Math.Max(1, b - a); }
+        /// <summary>Seconds of pauses (more than <see cref="Pause"/> without anyone's damage, like a boss phase): they do not count, so the DPS does not fall in them.</summary>
+        public double Idle;
+        /// <summary>When the game said you left combat (no one hit after it: the fight is over 1.5 s after the last hit).</summary>
+        public double OutAt = double.NegativeInfinity;
+        public double Seconds(int which, double now)
+        {
+            double a = which == All ? Start : From[which]; if (double.IsNaN(a)) return 1;
+            // Live, a few seconds without anyone's damage freeze the clock at the last hit (out of combat, a pause), so the DPS does not fall; it runs again with the next hit.
+            double b = Ended || which != All ? (which == All ? Last : To[which]) : (now - Last > Freeze ? Last : Math.Max(Last, now));
+            return Math.Max(1, b - a - (which == All || b >= Last ? Idle : 0));
+        }
         public long Total(int which) { long s = 0; foreach (var f in People.Values) s += f.Damage[which]; return s; }
     }
 
     // How long without damage dealt by players before a fight is over.
     public const double Pause = 8;
+    /// <summary>Seconds without damage after which the live clock stops.</summary>
+    public const double Freeze = 3;
     /// <summary>While the fight's boss is still there and alive (a phase change, the boss away or untouchable), the fight waits this long instead of <see cref="Pause"/>.</summary>
     public const double BossPause = 120;
     /// <summary>Whether a monster is still around and alive; set by the world.</summary>
     public Func<long, bool> StillThere;
-    bool Over(double t) => t > Now.EndsAt || t - Now.Last > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause);
+    /// <summary>Whether you are in combat, as the game says (it stays on through a boss phase); set by the world.</summary>
+    public Func<bool> InCombat;
+    /// <summary>The game says you are out of combat: the fight ends now instead of after the pause, unless others are still hitting.</summary>
+    public void LeftCombat(double t) { if (Now != null && !Now.Ended) Now.OutAt = t; }
+    bool Over(double t) => t > Now.EndsAt || Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5 || t - Now.Last > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause);
     public Fight Now;
     /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
     public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
@@ -266,7 +282,7 @@ public sealed class Meter
         }
         if (fromPlayer && !h.TargetIsPlayer)
         {
-            var fight = Current(t, scene); fight.Last = t;
+            var fight = Current(t, scene); if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
             int kind = KindOf(h.TargetId);
             var g = Person(fight, h.Attacker, who);
             if (double.IsNaN(g.First)) g.First = t; else if (t - g.Last <= 3) g.Active += t - g.Last;

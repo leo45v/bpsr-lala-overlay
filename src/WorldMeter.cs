@@ -11,7 +11,7 @@ public partial class World
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter { StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { if (SaveFights) { long who = me; Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { if (SaveFights) { long who = me; Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
     }
 
     /// <summary>Runs <paramref name="look"/> on the meter while nothing else can change it.</summary>
@@ -141,12 +141,13 @@ public partial class World
     }
 
     /// <summary>The boss of the fight: its name and how much life it has left (0 to 1), if it is still around.</summary>
-    public (string Name, double Life, long MaxHp) BossOf(Meter m, Meter.Fight f)
+    /// <summary>The fight's boss: name, life (0..1, -1 unknown), max HP, and when its hard enrage comes (NaN: not known).</summary>
+    public (string Name, double Life, long MaxHp, double EnrageAt, double EnrageTotal) BossOf(Meter m, Meter.Fight f)
     {
-        if (f.BossUuid == 0) return default;
+        if (f.BossUuid == 0) return (null, -1, 0, double.NaN, 0);
         var tg = f.Targets[f.BossUuid];
         string name = m.MonsterName(tg.Id);
-        if (entities.TryGetValue(f.BossUuid, out var e) && e.MaxHp > 0) return (name, Math.Clamp((double)e.Hp / e.MaxHp, 0, 1), e.MaxHp);
-        return (name, -1, 0);
+        if (entities.TryGetValue(f.BossUuid, out var e) && e.MaxHp > 0) return (name, Math.Clamp((double)e.Hp / e.MaxHp, 0, 1), e.MaxHp, e.EnrageAt, e.EnrageTotal);
+        return (name, -1, 0, double.NaN, 0);
     }
 }
