@@ -109,6 +109,9 @@ public static class Protocol
     const ulong GameService = 0x63335342;
     /// <summary>What the game sends to the server; only the player's own movement is read from it.</summary>
     public const uint OutgoingService = 0x0626ad66, Movement = 0x20005;
+    /// <summary>The team messages (joining, leaving, moving between groups) and your own profile, which repeats the team.</summary>
+    const ulong TeamService = 966773353, ProfileService = 625772963;
+    public const uint TeamMethods = 0x100000, ProfileMethod = 0x200000;
     public delegate void OnMessage(uint method, ReadOnlySpan<byte> data);
 
     static byte[] Decompress(ReadOnlySpan<byte> d)
@@ -134,6 +137,8 @@ public static class Protocol
                 ulong service = BinaryPrimitives.ReadUInt64BigEndian(d);
                 uint method = BinaryPrimitives.ReadUInt32BigEndian(d[12..]);
                 if ((uint)service == OutgoingService) { if (method != Movement) continue; }
+                else if (service == TeamService) { if (method is not (1 or 3 or 4 or 0xd or 0x12 or 0x1d)) continue; method |= TeamMethods; }
+                else if (service == ProfileService) { if (method != 1) continue; method = ProfileMethod; }
                 else if (service != GameService || method is not (3 or 6 or 0x15 or 0x2d or 0x2e)) continue; // the only things used (0x15: your full character, once on entering)
                 d = d[16..];
                 arrives(method, z ? Decompress(d) : d);

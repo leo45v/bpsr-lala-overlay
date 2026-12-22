@@ -21,6 +21,10 @@ public sealed class Meter
         public long Heal, Hits, Crits, Lucky, Max, Taken;
         /// <summary>Damage of the critical and lucky hits, the strongest critical and normal hit, the weakest hit.</summary>
         public long CritDamage, LuckyDamage, MaxCrit, MaxNormal, Min = long.MaxValue;
+        /// <summary>Extra blows given by luck (they are not counted as hits of their own).</summary>
+        public long Extra;
+        /// <summary>Hits that were critical and lucky at once.</summary>
+        public long Both;
         /// <summary>Its strongest hits (at most 5): second of the fight, amount, critical, lucky.</summary>
         public readonly List<(double At, long Value, bool Crit, bool Lucky)> Top = new(5);
         internal void Note(double at, long v, bool crit, bool lucky)
@@ -32,8 +36,36 @@ public sealed class Meter
         }
     }
 
+    /// <summary>One hit of your character: second of the fight, skill, amount, and how it was. Extra: the blow luck adds to another hit.</summary>
+    public readonly record struct HitMark(float At, int Skill, uint Value, byte Flags)
+    {
+        public bool Crit => (Flags & 1) != 0; public bool Lucky => (Flags & 2) != 0; public bool Extra => (Flags & 4) != 0; public bool Buff => (Flags & 8) != 0;
+    }
+    public const int MostHits = 40000, MostHitsOthers = 15000, RecentFights = 3;
+
     public sealed class Fighter
     {
+        /// <summary>Your own character.</summary>
+        public bool Own;
+        /// <summary>Each hit: of your own character, and of others only for the classes in <see cref="Charges.Knows"/>; in memory only while the fight is recent.</summary>
+        public readonly List<HitMark> Log = new();
+        /// <summary>The counters that make a skill of yours come out: each change.</summary>
+        public readonly List<Charges.Change> Charged = new();
+        /// <summary>Hits of the skills that come out by a counter, once for each time they landed, however many enemies they reached.</summary>
+        public readonly List<(float At, int Skill)> Landed = new();
+        /// <summary>The skills pressed, whether they hit or not: kept for the same players as the hits.</summary>
+        public readonly List<(float At, int Skill)> Pressed = new();
+        readonly Dictionary<int, List<(double At, HashSet<long> On)>> landing = new();
+        /// <summary>Another enemy reached at the same moment is the same landing; the same enemy again is a new one.</summary>
+        internal void Land(int skill, long target, double at)
+        {
+            if (!landing.TryGetValue(skill, out var open)) landing[skill] = open = new();
+            open.RemoveAll(o => at - o.At > .3);
+            foreach (var o in open) if (o.On.Add(target)) return;
+            open.Add((at, new() { target })); if (Landed.Count < MostHits) Landed.Add(((float)at, skill));
+        }
+        /// <summary>Hits that were critical and lucky at once (-1: a saved fight that did not keep it).</summary>
+        public long Both;
         public long Uuid; public string Name = ""; public int Class; public long Power, Season; public bool Mate;
         public readonly long[] Damage = new long[3];
         public long Heal, Hits, Crits, Lucky, LuckyDamage, Misses, Max, Kills;
@@ -43,26 +75,88 @@ public sealed class Meter
         public readonly List<(float T, int Skill)> Casts = new();
         /// <summary>Damage dealt in each second of the fight, for the graph.</summary>
         public readonly List<long> PerSecond = new();
+        /// <summary>Healing done and damage taken in each second.</summary>
+        public readonly List<long> HealPer = new(), TakenPer = new();
+        /// <summary>Seconds of the fight when this player got up again.</summary>
+        public readonly List<double> Revived = new();
         /// <summary>The imagines seen: when they were last used, their tier (0 unknown), when they are ready again and their damage.</summary>
         public readonly Dictionary<int, Imagine> Imagines = new();
+        /// <summary>The raid group (1 to 4, 0 unknown).</summary>
+        public int Group;
+        /// <summary>Why this player fell, each time: the last hits (and heals) before it.</summary>
+        public readonly List<Fall> Falls = new();
+        /// <summary>The last things that changed this player's life, newest last; only the last seconds are kept.</summary>
+        internal readonly Queue<Blow> Recent = new();
+        /// <summary>Each buff: seconds on, times it was put on, and stacks added up over time (divide by the seconds for the average).</summary>
+        public readonly Dictionary<int, BuffTime> Buffs = new();
+        /// <summary>Seconds this player's buffs were looked at (alive and in sight): what the share of each buff is measured against.</summary>
+        public double Watched; int look;
+        internal void Look(List<(int Id, int Stacks)> now, double dt)
+        {
+            Watched += dt; look++;
+            foreach (var (id, stacks) in now)
+            {
+                if (!Buffs.TryGetValue(id, out var b)) { if (Buffs.Count >= 400) continue; Buffs[id] = b = new BuffTime(); }
+                if (b.Look == look) { b.Stacks += stacks * dt; continue; } // the same buff twice (from two players): the time counts once
+                if (b.Look != look - 1) b.Times++;
+                b.Look = look; b.Seconds += dt; b.Stacks += Math.Max(1, stacks) * dt; b.Most = Math.Max(b.Most, stacks);
+            }
+        }
+        internal void Struck(in Blow b) { Recent.Enqueue(b); while (Recent.Count > 14 || Recent.Count > 0 && b.At - Recent.Peek().At > 12) Recent.Dequeue(); }
         readonly Dictionary<int, double> lastOf = new();
         internal Skill Of(Dictionary<int, Skill> where, int id, bool buff) { if (!where.TryGetValue(id, out var s)) where[id] = s = new Skill { Id = id, Buff = buff }; return s; }
         /// <summary>A new use of a skill: its first hit after a short pause. Kept for the rotation.</summary>
         internal void Used(int skill, double t, double start)
         {
-            if (!lastOf.TryGetValue(skill, out double last) || t - last > 1.2) { if (Casts.Count < 800) Casts.Add(((float)(t - start), skill)); }
+            if (!lastOf.TryGetValue(skill, out double last) || t - last > 1.2) { if (Casts.Count < 2000) Casts.Add(((float)(t - start), skill)); }
             lastOf[skill] = t;
         }
     }
 
+    /// <summary>One change in a player's life: when (second of the fight), the skill, who did it (monster id, 0 unknown), how much and the life before it (0..1, -1 unknown).</summary>
+    public readonly record struct Blow(double At, int Skill, bool Buff, int By, long Amount, bool Heal, double Life);
+    public sealed class Fall { public double At; public Blow[] Blows = Array.Empty<Blow>(); }
+    public sealed class BuffTime { public double Seconds, Stacks; public int Times, Most; internal int Look = -9; }
     public sealed class Imagine { public int Id, Tier = -1; public double Used = double.MinValue, LastHit = double.MinValue, Ready; public long Damage; public bool Exact; }
 
+    /// <summary>A debuff on the boss: when it was on, who kept it there (and how much), how long it lasts and its most stacks.</summary>
+    public sealed class BossMark { public int Id, Most = 1; public double Total; public readonly List<(float From, float To)> On = new(); public readonly Dictionary<(string Name, int Class), int> By = new(); }
+    public sealed class FoeSkill { public int Id, By; public bool Buff; public long Hits, Damage; public readonly List<float> Times = new(); internal double Last = double.NegativeInfinity; }
+    /// <summary>Attempts on a boss in one visit: how many, how many failed and how many ended with it dead.</summary>
+    public sealed class Try { public int Pulls, Wipes, Kills; public double BestLife = 1; public DateTime Last; }
+    /// <summary>Attempts by place and boss.</summary>
+    public readonly Dictionary<string, Try> Tries = new();
+    public Try TryOf(int scene, string boss, DateTime now, bool make)
+    {
+        string key = scene + "|" + boss;
+        if (Tries.TryGetValue(key, out var t) && (now - t.Last).TotalHours < 3) return t;
+        if (!make) return null;
+        return Tries[key] = new Try { Last = now };
+    }
+    /// <summary>Counts one attempt that ended (also used with the saved ones, when the app opens in the middle of a raid).</summary>
+    public void CountTry(int scene, string boss, bool killed, double life, DateTime when)
+    {
+        if (boss == "") return;
+        var t = TryOf(scene, boss, when, true); t.Pulls++; if (killed) t.Kills++; else t.Wipes++;
+        if (life >= 0) t.BestLife = Math.Min(t.BestLife, life); if (when > t.Last) t.Last = when;
+    }
     public sealed class Fight
     {
         public double Start, Last; public DateTime When = DateTime.Now; public int? Scene;
         public readonly double[] From = { double.NaN, double.NaN, double.NaN }, To = new double[3];
         public readonly Dictionary<long, Fighter> People = new();
         public readonly Dictionary<long, (int Id, int Kind, long Damage)> Targets = new();
+        /// <summary>The team was a raid (more than one group).</summary>
+        public bool Raid;
+        /// <summary>The boss's life (0..1) each <see cref="Step"/> seconds, -1 where it was not seen; and the skills monsters hit players with: whose, how many hits, and when each use began.</summary>
+        public readonly List<float> BossCurve = new();
+        public readonly Dictionary<int, FoeSkill> Foes = new();
+        /// <summary>Who the boss was on and since when; its casts (when, how long, which); its break bar (0..1, 0 broken, -1 it has none) each <see cref="Step"/> seconds.</summary>
+        public readonly List<(float T, string Name, int Class)> Aims = new();
+        public readonly List<(float T, float Long, int Skill)> BossCasts = new();
+        public readonly List<float> BreakCurve = new();
+        /// <summary>What your group put on the boss, only when it is chosen (see <see cref="World.MarkBoss"/>).</summary>
+        public readonly Dictionary<int, BossMark> Marks = new();
         public long BossUuid; public bool Ended; public double EndsAt = double.MaxValue; public string Saved;
         /// <summary>Seconds of pauses (more than <see cref="Pause"/> without anyone's damage, like a boss phase): they do not count, so the DPS does not fall in them.</summary>
         public double Idle;
@@ -88,6 +182,8 @@ public sealed class Meter
     public static double Pause = 8;
     /// <summary>What keeps you in combat: 0 the game says so (and anyone's damage), 1 your own hits, 2 anyone's hits in the group.</summary>
     public static int CombatBy;
+    /// <summary>A player's life and full life, and which monster an entity is; set by the world.</summary>
+    public Func<long, (long Hp, long Max)> LifeOf; public Func<long, int> MonsterOf;
     /// <summary>Whether a player is you; set by the world.</summary>
     public Func<long, bool> IsMe;
     /// <summary>Seconds without damage after which the live clock stops.</summary>
@@ -206,6 +302,8 @@ public sealed class Meter
         foreach (var iid in Imagines.Keys) ImagineOf[iid] = iid;
     }
 
+    /// <summary>The class a basic or expertise skill belongs to, by its number (0: not one of those).</summary>
+    public static int ClassOfSkill(int id) => id is < 1200 or > 2499 ? 0 : (id / 100) switch { 17 => 1, 12 => 2, 16 => 3, 14 => 4, 15 => 5, 19 => 9, 22 => 11, 24 => 12, 23 => 13, _ => 0 };
     public string SkillName(int id, bool buff) => buff ? BuffNames.GetValueOrDefault(id) ?? SkillNames.GetValueOrDefault(id).Name ?? $"#{id}" : SkillNames.GetValueOrDefault(id).Name ?? BuffNames.GetValueOrDefault(id) ?? $"#{id}";
     /// <summary>Skill → the imagine it belongs to (negative: a passive of the imagine, damage only).</summary>
     public readonly Dictionary<int, int> ImagineOf = new();
@@ -225,10 +323,14 @@ public sealed class Meter
     {
         if (Now == null || Now.Ended) return;
         Now.Ended = true;
-        if (Now.Total(All) > 0) { Ended?.Invoke(Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
+        if (Now.Total(All) > 0) { Ended?.Invoke(Now); if (Now.BossUuid != 0) CountTry(Now.Scene ?? 0, MonsterName(Now.Targets[Now.BossUuid].Id), Now.BossKilled, Now.BossLife, DateTime.Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
+        // The hits of other players take memory: kept only for the last fights.
+        if (Past.Count > RecentFights) foreach (var p in Past[RecentFights].People.Values) if (!p.Own && p.Log.Count + p.Charged.Count + p.Landed.Count + p.Pressed.Count > 0) { p.Log.Clear(); p.Log.TrimExcess(); p.Charged.Clear(); p.Charged.TrimExcess(); p.Landed.Clear(); p.Landed.TrimExcess(); p.Pressed.Clear(); p.Pressed.TrimExcess(); }
         Version++;
     }
-    public void Tick(double t) { Clock = t; Dummy.Tick(t, Pause); if (Now != null && !Now.Ended && Over(t)) End(); }
+    Dummy.Test closed;
+    /// <summary>The clock. A dummy test that has just ended also ends its fight, so its detail is saved at once; what you hit after it is another fight.</summary>
+    public void Tick(double t) { Clock = t; Dummy.Tick(t, Pause); if (!ReferenceEquals(Dummy.Ended, closed)) { closed = Dummy.Ended; End(); } if (Now != null && !Now.Ended && Over(t)) End(); }
     /// <summary>The last time the meter was looked at or ticked.</summary>
     public double Clock;
     /// <summary>Training dummy tests (your own damage on dummies).</summary>
@@ -280,6 +382,20 @@ public sealed class Meter
         }
     }
 
+    /// <summary>A player used a skill, seen before it hits.</summary>
+    public void Press(long who, int skill, double t)
+    {
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || !p.Own && !Charges.Knows(p.Class) || p.Pressed.Count >= MostHitsOthers) return;
+        p.Pressed.Add(((float)(t - Now.Start), skill));
+    }
+
+    /// <summary>One of a player's buffs changed its stacks: kept when it is a counter that makes a skill come out.</summary>
+    public void Charge(long me, int buff, int was, int now, double t)
+    {
+        if (Now == null || Now.Ended || Charges.Read(buff, was, now) is not { } c || !Now.People.TryGetValue(me, out var p) || p.Charged.Count >= MostHits) return;
+        p.Charged.Add(new((float)(t - Now.Start), c.Rule, c.Up));
+    }
+
     /// <summary>Counts one hit. <paramref name="who"/> gives name, class, power and whether a player is in your group.</summary>
     public void Add(in Hit h, double t, int? scene, Func<long, Fighter, bool> who, int imagine = 0, int tier = 0)
     {
@@ -296,17 +412,19 @@ public sealed class Meter
             if (Now == null || Now.Ended) return; // healing alone does not start a fight
             var f = Person(Now, h.Attacker, who);
             f.Heal += h.Value; var s = f.Of(f.Skills, h.Skill, h.Buff); s.Heal += h.Value; if (!h.LuckyOnly) { s.Hits++; if (h.Crit) s.Crits++; if (h.Lucky) s.Lucky++; } s.Max = Math.Max(s.Max, h.Value);
-            f.Used(h.Skill, t, Now.Start);
-            if (h.TargetIsPlayer) Person(Now, h.Target, who).Healed += h.Value;
+            f.Used(h.Skill, t, Now.Start); Put(f.HealPer, t - Now.Start, h.Value);
+            if (h.TargetIsPlayer) { var hp = Person(Now, h.Target, who); hp.Healed += h.Value; if (h.Value > 0) hp.Struck(new(t - Now.Start, h.Skill, h.Buff, 0, h.Value, true, Life(h.Target))); }
             Version++; return;
         }
         if (fromPlayer && !h.TargetIsPlayer)
         {
             var fight = Current(t, scene); if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
-            if (IsMe?.Invoke(h.Attacker) == true)
+            bool mine = IsMe?.Invoke(h.Attacker) == true;
+            if (mine)
             {
                 fight.LastMine = t;
-                if ((Dummy.Armed || Dummy.Running) && IsDummy(h.TargetId)) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t);
+                // The game says what a monster is only when it comes into view: if the app was opened next to the dummy, it is not known, and with a test waiting it can only be the dummy.
+                if ((Dummy.Armed || Dummy.Running) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64)) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly);
             }
             int kind = KindOf(h.TargetId);
             var g = Person(fight, h.Attacker, who);
@@ -320,8 +438,11 @@ public sealed class Meter
                 if (w > 0) { if (double.IsNaN(fight.From[w])) fight.From[w] = t; fight.To[w] = t; }
             }
             if (h.Miss) g.Misses++;
-            if (!h.LuckyOnly) { g.Hits++; s.Hits++; if (h.Crit) { g.Crits++; s.Crits++; } if (h.Lucky) { g.Lucky++; s.Lucky++; } }
-            else g.LuckyDamage += h.Value;
+            if (!h.LuckyOnly) { g.Hits++; s.Hits++; if (h.Crit) { g.Crits++; s.Crits++; } if (h.Lucky) { g.Lucky++; s.Lucky++; if (h.Crit) { g.Both++; s.Both++; } } }
+            else { g.LuckyDamage += h.Value; s.Extra++; }
+            if (mine) g.Own = true; bool kept = mine || Charges.Knows(g.Class) || g.Class == 0 && Charges.Knows(ClassOfSkill(h.Skill));
+            if (kept && !h.LuckyOnly && !h.Buff && Charges.Lands(h.Skill)) g.Land(h.Skill, h.Target, t - fight.Start);
+            if (kept && g.Log.Count < (mine ? MostHits : MostHitsOthers)) g.Log.Add(new((float)(t - fight.Start), h.Skill, (uint)Math.Clamp(h.Value, 0, uint.MaxValue), (byte)((h.Crit ? 1 : 0) | (h.Lucky && !h.LuckyOnly ? 2 : 0) | (h.LuckyOnly ? 4 : 0) | (h.Buff ? 8 : 0))));
             s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
             g.Max = Math.Max(g.Max, h.Value); s.Max = Math.Max(s.Max, h.Value);
             if (h.Killed) { g.Kills++; if (kind == 2) { fight.EndsAt = t + 1.5; fight.Fallen.Add(h.Target); } } // the boss fell: what comes after is another fight
@@ -348,10 +469,32 @@ public sealed class Meter
             long amount = h.HasLoss ? h.HpLoss + h.ShieldLoss : h.Value;
             f.Taken += amount; f.TakenHits++; f.TakenMax = Math.Max(f.TakenMax, amount); f.Shield += h.ShieldLoss;
             if (h.Crit) f.TakenCrits++; if (h.Blocked) f.Blocks++;
-            f.Of(f.Wounds, h.Skill, h.Buff).Taken += amount;
-            if (h.Killed) f.Deaths++;
+            var wound = f.Of(f.Wounds, h.Skill, h.Buff); wound.Taken += amount; wound.Hits++; wound.Max = Math.Max(wound.Max, amount);
+            Put(f.TakenPer, t - Now.Start, amount);
+            if (amount > 0 || h.Killed)
+            {
+                if (!Now.Foes.TryGetValue(h.Skill, out var foe)) Now.Foes[h.Skill] = foe = new FoeSkill { Id = h.Skill, Buff = h.Buff, By = MonsterOf?.Invoke(h.Attacker) ?? 0 };
+                foe.Hits++; foe.Damage += amount; if (t - foe.Last > 1 && foe.Times.Count < 1500) foe.Times.Add((float)(t - Now.Start)); foe.Last = t;
+            }
+            if (amount > 0 || h.Killed) f.Struck(new(t - Now.Start, h.Skill, h.Buff, MonsterOf?.Invoke(h.Attacker) is int by and > 0 ? by : MonsterOf?.Invoke(h.Source) ?? 0, amount, false, Life(h.Target)));
+            if (h.Killed) Fell(h.Target, t);
             Version++;
         }
+    }
+    static void Put(List<long> list, double at, long v) { int s = (int)at; if (s < 0 || s >= 3600) return; while (list.Count <= s) list.Add(0); list[s] += v; }
+    /// <summary>A player got up again.</summary>
+    public void Rose(long u, double t) { if (Now != null && !Now.Ended && Now.People.TryGetValue(u, out var f) && f.Revived.Count < 60) f.Revived.Add(t - Now.Start); }
+    double Life(long u) => LifeOf?.Invoke(u) is { Max: > 0 } l ? Math.Clamp((double)l.Hp / l.Max, 0, 1) : -1;
+
+    /// <summary>A player fell: the hit said so, or the game shows them down (some mechanics kill without a hit). The same fall counts once.</summary>
+    public void Fell(long u, double t)
+    {
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(u, out var f)) return;
+        double at = t - Now.Start;
+        if (f.Falls.Count > 0 && at - f.Falls[^1].At < 3) return;
+        f.Deaths++;
+        if (f.Falls.Count < 30) f.Falls.Add(new Fall { At = at, Blows = f.Recent.ToArray() });
+        f.Recent.Clear(); Version++;
     }
 
     static Fighter Person(Fight f, long u, Func<long, Fighter, bool> who)
@@ -379,6 +522,8 @@ static class MeterReport
             foreach (var p in f.People.Values.OrderByDescending(p => p.Damage[0]))
             {
                 s.AppendLine($"  {p.Name,-14} c{p.Class,-2} pow {p.Power,7} mate {(p.Mate ? 1 : 0)} dmg {p.Damage[0],13:N0} dps {p.Damage[0] / d,10:N0} {(total > 0 ? 100.0 * p.Damage[0] / total : 0),5:0.0}% heal {p.Heal,11:N0} taken {p.Taken,11:N0} hits {p.Hits,5} crit {(p.Hits > 0 ? 100.0 * p.Crits / p.Hits : 0):0}% lucky {(p.Hits > 0 ? 100.0 * p.Lucky / p.Hits : 0):0}% max {p.Max:N0} active {(p.Active / d * 100):0}% deaths {p.Deaths} casts {p.Casts.Count}");
+                foreach (var x in p.Falls) s.AppendLine($"      FELL {x.At:0.0}s: " + string.Join(" > ", x.Blows.Select(b => $"{b.At:0.0} {(b.Heal ? "+" : "-")}{b.Amount} {m.SkillName(b.Skill, b.Buff)}{(b.By > 0 ? " by " + m.MonsterName(b.By) : "")} [{b.Life * 100:0}%]")));
+                s.AppendLine($"      group {p.Group} watched {p.Watched:0.0}s buffs " + string.Join(" ", p.Buffs.OrderByDescending(b => b.Value.Seconds).Take(12).Select(b => $"{b.Key}:{(p.Watched > 0 ? 100 * b.Value.Seconds / p.Watched : 0):0}%x{b.Value.Times}")));
                 foreach (var k in p.Skills.Values.Where(k => k.Damage[0] > 0).OrderByDescending(k => k.Damage[0]).Take(5))
                     s.AppendLine($"      {m.SkillName(k.Id, k.Buff),-30} {k.Damage[0],13:N0} hits {k.Hits} crit {(k.Hits > 0 ? 100.0 * k.Crits / k.Hits : 0):0}%{(m.SkillIcon(k.Id) != "" ? " [icon]" : "")}");
             }

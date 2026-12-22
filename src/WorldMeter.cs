@@ -11,7 +11,15 @@ public partial class World
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter { IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.BossLife = f.BossKilled ? 0 : f.BossUuid != 0 && entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1; if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+    }
+
+    /// <summary>The life a boss was left with. After a wipe it is back to full (or gone) by the time the fight is closed, so the last one seen before that counts.</summary>
+    static double LifeLeft(Meter.Fight f, double now)
+    {
+        if (now >= 0 && now < .995) return now;
+        for (int i = f.BossCurve.Count - 1; i >= 0; i--) if (f.BossCurve[i] >= 0 && f.BossCurve[i] < .995) return f.BossCurve[i];
+        return now;
     }
 
     /// <summary>Runs <paramref name="look"/> on the meter while nothing else can change it.</summary>
@@ -66,6 +74,7 @@ public partial class World
 
     void UsedSkill(long u, Entity e)
     {
+        meter.Press(u, e.Using, Clock());
         if (meter.ImagineOf.TryGetValue(e.Using, out int img) && img > 0) meter.Cast(u, img, e.Remodel, Clock());
     }
 
@@ -124,6 +133,30 @@ public partial class World
         if (hits.Count > 64) { hits.Clear(); hits.TrimExcess(); }
     }
 
+    // Buffs of the players in the fight, looked at a few times a second: how long each one was on them.
+    double sampledAt; readonly List<(int Id, int Stacks)> sampled = new();
+    void SampleBuffs()
+    {
+        double t = Clock(), dt = t - sampledAt; if (dt < .25 && dt >= 0) return;
+        sampledAt = t; var f = meter.Now;
+        if (f == null || f.Ended || dt > 2 || dt < 0) return;
+        int sec = (int)(t - f.Start);
+        // The boss goes on while nobody can hit it (a change of phase): what it does is noted in the pauses too.
+        if (f.BossUuid != 0 && entities.TryGetValue(f.BossUuid, out var boss)) SampleBoss(f, boss, sec);
+        if (t - f.Last > Meter.Freeze) return;
+        if (f.BossUuid != 0 && sec < 3600 && f.BossCurve.Count <= sec)
+        {
+            float life = entities.TryGetValue(f.BossUuid, out var b) && b.MaxHp > 0 ? (float)Math.Clamp((double)b.Hp / b.MaxHp, 0, 1) : -1;
+            while (f.BossCurve.Count < sec) f.BossCurve.Add(-1); f.BossCurve.Add(life);
+        }
+        foreach (var p in f.People.Values)
+        {
+            if (!entities.TryGetValue(p.Uuid, out var e) || e.State == Dead) continue;
+            sampled.Clear(); foreach (var (i, id) in e.Buffs) sampled.Add((id, e.Stacks.GetValueOrDefault(i, 1)));
+            p.Look(sampled, dt);
+        }
+    }
+
     bool Who(long u, Meter.Fighter f)
     {
         if (entities.TryGetValue(u, out var e))
@@ -135,6 +168,8 @@ public partial class World
         }
         if (f.Name == "") f.Name = names.GetValueOrDefault(u, "");
         if (f.Class == 0) f.Class = classes.GetValueOrDefault(u);
+        if (team.GroupOf(u) is > 0 and var g) f.Group = g;
+        if (team.Has(u)) f.Mate = true;
         if (u == me) { f.Mate = true; if (f.Class == 0) f.Class = classId; }
         else if (me != 0 && entities.TryGetValue(me, out var p) && e != null && e.HasPosition && p.HasPosition && Math.Abs(e.X - p.X) < 90 && Math.Abs(e.Z - p.Z) < 90) f.Mate = true;
         return true;

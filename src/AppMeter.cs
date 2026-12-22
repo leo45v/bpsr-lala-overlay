@@ -23,9 +23,9 @@ public partial class App
     IEnumerable<Overlay> MeterWindows => new[] { meterWin }.Where(w => w != null);
 
     /// <summary>Turns the meter on or off. Off, its windows close and what it kept goes.</summary>
-    void SetMeter(bool on)
+    void SetMeter(bool on, bool window = true)
     {
-        MeterLook.On = on; MeterLook.Save(); world.MeterOn = on;
+        MeterLook.On = on; if (on) MeterLook.Shown = window; MeterLook.Save(); world.MeterOn = on; ApplyExtras();
         if (!on)
         {
             meterClock?.Stop(); meterClock = null;
@@ -59,8 +59,14 @@ public partial class App
         meterPanel.BackClicked = () => { picked = null; opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.ResetClicked = () => { world.ChangeMeter(m => m.Clear()); picked = null; opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.SettingsClicked = () => { panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; panel.Activate(); openPage?.Invoke(MeterPage); };
+        meterPanel.Resized = () => { if (page == MeterPage) meterShown?.Invoke(true); };
         meterClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(MeterLook.RefreshMs[MeterLook.Refresh]) };
-        meterClock.Tick += (_, _) => DrawMeter(false);
+        meterClock.Tick += (_, _) =>
+        {
+            if (meterWin.IsVisible) { DrawMeter(false); return; }
+            // The meter is out of sight (another window in front, or hidden), but the detail is a window of its own: it goes on.
+            if (detailOf != 0 && detailWin is { IsVisible: true } w && w.WindowState != WindowState.Minimized && ++detailEvery % Math.Max(1, 1000 / MeterLook.RefreshMs[MeterLook.Refresh]) == 0) ShowDetail();
+        };
         var pingClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
         pingClock.Tick += (_, _) => { if (meterWin == null) pingClock.Stop(); else PingServer(); };
         pingClock.Start();
@@ -100,7 +106,9 @@ public partial class App
     {
         if (!MeterLook.On) return;
         MakeMeterWindows();
-        bool show = moving || world.Reading && GameInFront();
+        // Clicking on the detail or on a player's window takes the front from the game, not the meter from the screen.
+        bool onDetail = !overlaysHidden && (detailWin is { IsActive: true } || playerWin is { IsActive: true });
+        bool show = (moving || world.Reading && (GameInFront() || onDetail)) && (MeterLook.Shown || opened != null);
         var v = meterPanel.View;
         if (show && !moving && v.Card && MeterLook.Between == 1) show = false; // between fights: hidden
         if (show && !meterWin.IsVisible) { DrawMeter(true); meterWin.Show(); } else if (!show && meterWin.IsVisible) meterWin.Hide();
@@ -133,7 +141,11 @@ public partial class App
     void Fill(Meter m, MeterView v)
     {
         double now = world.Now;
-        long me = world.Me;
+        long me = world.Me; v.Raid = world.InRaidTeam;
+        // A dummy test: waiting, going on, or just ended.
+        if (m.Dummy.Now is { } test) v.Test = new(1, test.Name, test.Seconds, test.Damage, test.Dps, test.Goal, test.Limit, test.Target);
+        else if (m.Dummy.Waiting is { } wait) v.Test = new(0, wait.Name, 0, 0, 0, wait.Goal, wait.Limit, wait.Target);
+        else if (m.Dummy.Ended is { } end && m.Clock - m.Dummy.EndedAt < 20) v.Test = new(2, end.Name, end.Seconds, end.Damage, end.Dps, end.Goal, end.Limit, end.Target);
         foreach (var (f, i) in m.Past.Select((f, i) => (f, i)))
         {
             string boss = f.Saved ?? (f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "");
@@ -145,6 +157,7 @@ public partial class App
         if (fight == null) { if (MeterLook.KeepPlayers) Nearby(m, v); return; }
         if ((picked != null || opened != null) && m.Now != null && !m.Now.Ended && m.Now != fight) v.LiveDps = m.Now.Total(Meter.All) / m.Now.Seconds(Meter.All, now);
         v.Fight = opened != null ? -2 : picked != null ? Math.Max(0, m.Past.IndexOf(picked)) : -1;
+        v.Raid = fight.Ended ? fight.Raid : v.Raid; if (v.Raid && !fight.People.Values.Any(p => p.Uuid != me && p.Uuid != -1)) v.Raid = false;
         v.Empty = false; v.Live = !fight.Ended;
         // After a fight, it stays for the time chosen; then the card of the session (or nothing).
         if (picked == null && opened == null && fight.Ended && now - fight.Last > MeterLook.KeepSeconds[MeterLook.Keep]) { if (MeterLook.KeepPlayers) Nearby(m, v); else { v.Card = true; Profile(m, v); } return; }
@@ -157,7 +170,10 @@ public partial class App
             var b = world.BossOf(m, fight); v.Boss = b.Name ?? ""; v.BossLife = fight.Ended ? -1 : b.Life;
             if (!fight.Ended && b.Life >= 0) BossPace(fight, b.Life, b.EnrageAt, now, v);
             if (!fight.Ended && b.EnrageTotal > 0) v.BossEnrageTotal = b.EnrageTotal;
+            v.Doing = world.BossDoing(fight); if (v.Doing is { Cast: not 0 } doing) v.CastName = CastTitle(m, doing.Cast);
         }
+        FillExtras(m, fight, v);
+        CountPulls(m, fight, v); EndRecap(m, fight, v);
         var people = fight.People.Values.Where(p => (p.Damage[w] > 0 || p.Heal > 0) && (MeterLook.Whose == 2 || MeterLook.Whose == 1 && p.Mate || p.Uuid == me || p.Uuid == -1)).OrderByDescending(p => p.Damage[w]).ToList();
         long total = people.Sum(p => p.Damage[w]);
         v.Total = total; v.Dps = total / v.Seconds;
@@ -176,8 +192,72 @@ public partial class App
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
-            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs));
+            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v)));
         }
+    }
+
+    /// <summary>The name of a boss skill; many have none in the game's tables.</summary>
+    static string CastTitle(Meter m, int skill) { string s = m.SkillName(skill, false); return s.StartsWith('#') ? T("Habilidad sin nombre", "Unnamed skill") : s; }
+
+    /// <summary>Which attempt on this boss it is, in raids (or everywhere, if chosen so).</summary>
+    void CountPulls(Meter m, Meter.Fight f, MeterView v)
+    {
+        if (MeterLook.Pulls == 0 || MeterLook.Pulls == 1 && !v.Raid || f.BossUuid == 0 || opened != null || picked != null) return;
+        var t = m.TryOf(f.Scene ?? 0, v.Boss, DateTime.Now, false);
+        v.Won = f.BossKilled; v.Pull = (t?.Pulls ?? 0) + (f.Ended ? 0 : 1); v.Wipes = t?.Wipes ?? 0; v.Kills = t?.Kills ?? 0;
+    }
+
+    /// <summary>The app opened again in the middle of a raid: the pulls of the last hours count too.</summary>
+    void CountSavedPulls()
+    {
+        try
+        {
+            var saved = MeterHistory.List(80).Where(e => e.Boss != "" && e.Killed >= 0 && (DateTime.Now - e.When).TotalHours < 3).OrderBy(e => e.When).ToList();
+            if (saved.Count > 0) world.ChangeMeter(m => { if (m.Tries.Count == 0) foreach (var e in saved) m.CountTry(e.Scene, e.Boss, e.Killed == 1, e.Life, e.When); });
+        }
+        catch { }
+    }
+    static Dictionary<int, string> mechanicNames; // the boss mechanics that hit as buffs: only read when a fight with falls ends
+    Meter.Fight recapOf; readonly List<(string, string)> recap = new();
+    /// <summary>When a boss fight ends: dead or not, your DPS against the attempt before, and who fell to what.</summary>
+    void EndRecap(Meter m, Meter.Fight f, MeterView v)
+    {
+        if (!MeterLook.ShowRecap || !f.Ended || f.BossUuid == 0 || opened != null) return;
+        if (recapOf != f)
+        {
+            recapOf = f; recap.Clear();
+            string boss = m.MonsterName(f.Targets[f.BossUuid].Id); double secs = f.Seconds(Meter.All, f.Last);
+            string head = f.BossKilled ? T($"✓ Jefe muerto en {MeterLook.Clock(secs)}", $"✓ Boss killed in {MeterLook.Clock(secs)}") : f.BossLife >= 0 ? T($"✕ Wipe con el jefe al {f.BossLife * 100:0.#}%", $"✕ Wipe with the boss at {f.BossLife * 100:0.#}%") : "✕ Wipe";
+            // The same boss just before this one: your DPS then and now.
+            int at = m.Past.IndexOf(f); var before = at < 0 ? null : m.Past.Skip(at + 1).FirstOrDefault(x => x.BossUuid != 0 && x.Scene == f.Scene && m.MonsterName(x.Targets[x.BossUuid].Id) == boss);
+            if (before != null && f.People.TryGetValue(world.Me, out var mine) && before.People.TryGetValue(world.Me, out var was) && was.Damage[0] > 0 && mine.Damage[0] > 0)
+            {
+                double a = was.Damage[0] / before.Seconds(Meter.All, before.Last), b = mine.Damage[0] / secs, ch = (b - a) / a * 100;
+                head += T($"  ·  tu DPS {(ch >= 0 ? "+" : "")}{ch:0}% vs. el pull anterior", $"  ·  your DPS {(ch >= 0 ? "+" : "")}{ch:0}% vs. the last pull");
+            }
+            recap.Add((head, f.BossKilled ? "#43D17A" : "#FF8A7A"));
+            var falls = f.People.Values.SelectMany(p => p.Falls.Select(x => (p, x))).OrderBy(x => x.x.At).ToList();
+            foreach (var (p, x) in falls.Take(3)) recap.Add(($"☠ {MeterLook.Clock(x.At)}  {(p.Name == "" ? "?" : p.Name)}  ·  {Killer(m, x)}", Styles.Ink));
+            if (falls.Count > 3) recap.Add((T($"y {falls.Count - 3} muertes más: míralas en el historial", $"and {falls.Count - 3} more deaths: see them in the history"), Styles.Soft));
+            foreach (var line in BadRecap(m, f, boss)) recap.Add((line, "#F2A030"));
+        }
+        v.Recap.AddRange(recap);
+    }
+
+    /// <summary>The name of what hit a player; mechanics come as buffs, whose names are in the other catalog.</summary>
+    static string HitName(Meter m, int id, bool buff)
+    {
+        string s = m == null ? "#" : m.SkillName(id, buff); if (!s.StartsWith('#')) return s;
+        mechanicNames ??= Catalog.Read().BuffNames.Where(b => b.Key >= 100000 && b.Value != "" && b.Value.All(c => c < 0x250)).ToDictionary(b => b.Key, b => b.Value.Split(" (")[0].Split(" _")[0]);
+        return mechanicNames.TryGetValue(id, out var n) ? n : T("Ataque", "Attack");
+    }
+    /// <summary>What a player fell to: the last hit, its amount and whose it was.</summary>
+    internal static string Killer(Meter m, Meter.Fall x)
+    {
+        var last = x.Blows.LastOrDefault(b => !b.Heal);
+        if (last.Skill == 0) return T("mecánica del jefe", "boss mechanic");
+        string by = last.By > 0 ? m.MonsterName(last.By) : "";
+        return HitName(m, last.Skill, last.Buff) + (last.Amount > 0 ? $" {MeterLook.Short(last.Amount)}" : "") + (by != "" ? $" ({by})" : "");
     }
 
     // The boss's life over the last seconds of this fight: its pace gives the time to kill and where the enrage will catch it.
@@ -200,8 +280,9 @@ public partial class App
     /// <summary>A player's detail in the fight, in its own normal window (not an overlay): resizes, scrolls, and follows the fight while open.</summary>
     void ShowDetail()
     {
+        FollowTest();
         if (detailOf == 0) { detailWin?.Close(); return; }
-        var d = world.ReadMeter(m => Details(m, detailOf));
+        var d = world.ReadMeter(m => Details(m, detailOf)) ?? (detailOf == TestDetail && !MeterLook.On ? Details(histNames ?? new Meter(), detailOf) : null); // a saved test opens with the meter off too
         if (d == null) { detailOf = 0; detailWin?.Close(); return; }
         AddMyStats(d);
         if (detailWin == null)
@@ -211,7 +292,7 @@ public partial class App
             if (!double.IsNaN(MeterLook.DetailLeft)) { w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = MeterLook.DetailLeft; w.Top = MeterLook.DetailTop; }
             w.LocationChanged += (_, _) => { MeterLook.DetailLeft = w.Left; MeterLook.DetailTop = w.Top; };
             meterDetail.Closed = w.Close;
-            w.Closed += (_, _) => { MeterLook.Save(); detailWin = null; meterDetail = null; detailOf = 0; };
+            w.Closed += (_, _) => { MeterLook.Save(); detailWin = null; meterDetail = null; detailOf = 0; testFight = null; testFrozen = false; };
             detailWin = w;
         }
         meterDetail.Set(d);
@@ -234,27 +315,50 @@ public partial class App
         return w;
     }
 
+    const long TestDetail = -7; Meter.Fight testFight; string testName = ""; Dummy.Test frozenTest; bool testFrozen;
+    /// <summary>Your detail open during a dummy test stays as the test ended, even if you go on hitting; with the next test it follows the fight again.</summary>
+    void FollowTest()
+    {
+        if (detailWin == null || opened != null || picked != null) return;
+        if (testFrozen && detailOf == TestDetail) { if (world.ReadMeter(m => m.Dummy.Running)) { testFrozen = false; testFight = null; detailOf = world.Me; } return; }
+        if (detailOf != world.Me || detailOf == 0) return;
+        var (f, x) = world.ReadMeter(m => m.Dummy.Ended is { } e && !ReferenceEquals(e, frozenTest) && m.Clock - m.Dummy.EndedAt < 5 && !m.Dummy.Running
+            ? (m.Past.Prepend(m.Now).Where(q => q != null).Take(3).Select(q => TestFight.Cut(q, q.People.GetValueOrDefault(world.Me), e)).FirstOrDefault(c => c != null), e) : (null, null));
+        if (x == null) return;
+        frozenTest = x; if (f == null) return;
+        testFight = f; testName = x.Name; testFrozen = true; detailOf = TestDetail;
+    }
     DetailData Details(Meter m, long u)
     {
-        var fight = opened ?? picked ?? m.Now;
+        bool test = u == TestDetail; if (test && testFight == null) return null;
+        var fight = test ? testFight : opened ?? picked ?? m.Now; if (test) u = -1; // a dummy test has its own detail: the meter goes on with its fight
         if (fight == null || !fight.People.TryGetValue(u, out var p)) return Seen(m, u);
-        double now = world.Now; int w = MeterLook.Targets; double secs = fight.Seconds(w, now);
+        double now = world.Now; int w = test ? 0 : MeterLook.Targets; double secs = fight.Seconds(w, now);
         long total = fight.People.Values.Sum(x => x.Damage[w]);
         var d = new DetailData
         {
             Uuid = u, Name = p.Name, Class = p.Class, Power = p.Power, Season = p.Season, Deaths = p.Deaths, Damage = p.Damage[w], Heal = p.Heal, Taken = p.Taken, Me = u == world.Me || u == -1, Seconds = secs,
             Dps = p.Damage[w] / secs, Share = (double)p.Damage[w] / Math.Max(1, total), Active = Math.Clamp(p.Active / fight.Seconds(Meter.All, now), 0, 1),
-            Hits = p.Hits, Crits = p.Crits, Lucky = p.Lucky, LuckyDamage = p.LuckyDamage, Misses = p.Misses, Max = p.Max, Kills = p.Kills,
+            Hits = p.Hits, Crits = p.Crits, Lucky = p.Lucky, Both = fight.Saved != null && p.Both == 0 && p.Log.Count == 0 && Math.Min(p.Crits, p.Lucky) > 50 ? -1 : p.Both, LuckyDamage = p.LuckyDamage, Misses = p.Misses, Max = p.Max, Kills = p.Kills,
             TakenHits = p.TakenHits, TakenMax = p.TakenMax, TakenCrits = p.TakenCrits, Blocks = p.Blocks, Shield = p.Shield, Healed = p.Healed,
             Rank = 1 + fight.People.Values.Count(x => x.Damage[w] > p.Damage[w]),
         };
+        if (test) d.Test = testName;
         foreach (var k in p.Skills.Values.Where(k => k.Damage[w] > 0 || k.Heal > 0).OrderByDescending(k => k.Damage[w]).ThenByDescending(k => k.Heal))
         {
             d.Skills.Add((k.Id, m.SkillName(k.Id, k.Buff), m.SkillIcon(k.Id), k.Damage[w], k.Heal, k.Hits, k.Crits, k.Lucky, k.Max));
-            d.SkillMore[k.Id] = (k.CritDamage, k.LuckyDamage, k.MaxCrit, k.MaxNormal, k.Min, k.Top.ToArray());
+            d.SkillMore[k.Id] = (k.CritDamage, k.LuckyDamage, k.MaxCrit, k.MaxNormal, k.Min, k.Top.ToArray()); if (k.Extra > 0) d.Strikes[k.Id] = k.Extra; if (fight.Saved == null || p.Log.Count > 0) d.SkillBoth[k.Id] = k.Both;
         }
         foreach (var k in p.Wounds.Values.OrderByDescending(k => k.Taken).Take(8)) d.Wounds.Add((m.SkillName(k.Id, k.Buff), k.Taken));
         foreach (var (t, s) in p.Casts) d.Casts.Add((m.Imagines.TryGetValue(s, out var im) ? im.Icon : m.SkillIcon(s), m.SkillName(s, false), t));
+        d.Names = m; d.Falls = p.Falls.ToArray();
+        // Only since the first time it was seen coming out: opened in the middle of a fight, the counter is not known until the game shows it again.
+        float since = p.Charged.FirstOrDefault(Charges.Shows, new(float.MaxValue, 0, 0)).At - .05f;
+        if (p.Landed.Count > 0) d.Landed = p.Landed.Where(x => x.At >= since).GroupBy(x => x.Skill).ToDictionary(g => g.Key, g => (long)g.Count());
+        if (p.Log.Count > 0) d.Log = () => world.ReadMeter(_ => p.Log.ToArray()) ?? p.Log.ToArray(); if (p.Charged.Count > 0) d.Charged = () => { var (c, l) = world.ReadMeter(_ => (p.Charged.ToArray(), p.Log.ToArray())); return Charges.Sum(c ?? p.Charged.ToArray(), l ?? p.Log.ToArray()); }; // copied only when its tab is open
+        d.Buffs = new Meter.Fighter { Watched = p.Watched }; foreach (var (id, b) in p.Buffs) d.Buffs.Buffs[id] = new Meter.BuffTime { Seconds = b.Seconds, Stacks = b.Stacks, Times = b.Times, Most = b.Most };
+        if (p.Charged.Count > 0 && p.Landed.Count > 0) d.Eaten = at => { var (c, l) = world.ReadMeter(_ => (p.Charged.ToArray(), p.Landed.ToArray())); return Charges.Eaten(c ?? p.Charged.ToArray(), l ?? p.Landed.ToArray(), at); };
+        if (p.Log.Count > 0) d.Echo = () => { var (l, k) = world.ReadMeter(_ => (p.Log.ToArray(), p.Pressed.ToArray())); return Echoes.Sum(l ?? p.Log.ToArray(), k ?? p.Pressed.ToArray()); };
         var seenBy = m.Seen.GetValueOrDefault(u);
         var ids = p.Imagines.Keys.Concat(seenBy?.Keys ?? Enumerable.Empty<int>()).Distinct().Where(m.Imagines.ContainsKey);
         foreach (var id in ids)
@@ -262,7 +366,14 @@ public partial class App
             var hit = p.Imagines.GetValueOrDefault(id); var s = seenBy?.GetValueOrDefault(id);
             d.Imagines.Add((m.Imagines[id].Icon, m.Imagines[id].Name, s?.Tier >= 0 ? s.Tier : hit?.Tier ?? -1, hit?.Damage ?? 0, s == null ? 0 : Math.Clamp(s.Ready - now, 0, 300)));
         }
-        d.Series = p.PerSecond.Select(x => (double)x).ToArray();
+        // A saved fight has the damage every 2 s: back to one number a second, exact with your own hits, shared out for the others.
+        int step = Math.Max(1, fight.Step);
+        if (step == 1) d.Series = p.PerSecond.Select(x => (double)x).ToArray();
+        else
+        {
+            d.Series = p.PerSecond.SelectMany(x => Enumerable.Repeat((double)x / step, step)).ToArray();
+            if (p.Log.Count > 0 && p.Log.Count < Meter.MostHits && p.Log.Sum(h => (double)h.Value) >= p.Damage[0] * .98) { Array.Clear(d.Series); foreach (var h in p.Log) d.Series[Math.Clamp((int)h.At, 0, d.Series.Length - 1)] += h.Value; }
+        }
         AddGear(m, u, d);
         return d;
     }
@@ -379,19 +490,22 @@ public partial class App
         titles.Children.Add(new TextBlock { Text = T("Medidor de daño", "Damage meter"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
         titles.Children.Add(new TextBlock { Text = T("DPS, daño, curación y daño recibido de cada jugador, pelea por pelea, con sus imagines. Apagado no lee nada ni ocupa memoria.", "DPS, damage, healing and damage taken of each player, fight by fight, with their imagines. Off, it reads nothing and takes no memory."), FontSize = 12.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 20, 0) });
         page.Children.Add(Spread(titles, Switch(MeterLook.On, on => { SetMeter(on); again(); })));
+        if (MeterLook.On && !MeterLook.Shown) page.Children.Add(Spread(Txt(T("La ventana está oculta: sigue contando para el historial, la vida del grupo y los avisos.", "The window is hidden: it still counts for the history, the party life and the alerts."), 12, "#F2C230"), MakeButton(T("Mostrar", "Show"), (_, _) => { MeterLook.Shown = true; MeterLook.Save(); again(); })));
 
         var cols = new Grid { Margin = new Thickness(0, 18, 0, 0) };
         cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(460) }); cols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) }); cols.ColumnDefinitions.Add(new ColumnDefinition());
         // The preview, with made-up players.
         var left = new StackPanel();
         left.Children.Add(Caption(T("Vista previa", "Preview")));
-        var sample = new MeterPanel { View = MeterPanel.Sample(), Opacity = MeterLook.Opacity, LayoutTransform = new ScaleTransform(1, 1) }; sample.Refresh();
+        left.Children.Add(Segmented(new[] { T("En grupo", "In a party"), T("En raid", "In a raid") }, previewRaid ? 1 : 0, i => { previewRaid = i == 1; again(); }));
+        left.Children.Add(new Border { Height = 8 });
+        var sample = new MeterPanel { View = previewRaid ? MeterPanel.RaidSample() : MeterPanel.Sample(), Opacity = MeterLook.Opacity, LayoutTransform = new ScaleTransform(1, 1) }; sample.Refresh();
         left.Children.Add(new Border { Child = new Viewbox { Child = sample, StretchDirection = StretchDirection.DownOnly, MaxWidth = 432 }, Background = new LinearGradientBrush(Styles.Parse("#2B3A4A"), Styles.Parse("#3D4A35"), 45), CornerRadius = new CornerRadius(10), Padding = new Thickness(14), HorizontalAlignment = HorizontalAlignment.Left });
-        left.Children.Add(new TextBlock { Text = T("Datos de ejemplo. En el juego: clic en un jugador para ver sus detalles, clic derecho para venir aquí; arrastra desde arriba para moverlo.", "Sample data. In the game: click a player for details, right-click to come here; drag from the top to move it."), FontSize = 11.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 0, 0) });
+        left.Children.Add(new TextBlock { Text = T("Datos de ejemplo. En el juego: clic en un jugador para ver sus detalles, clic derecho para venir aquí; arrastra desde arriba para moverlo, y desde el borde derecho o el de abajo para cambiar su tamaño.", "Sample data. In the game: click a player for details, right-click to come here; drag from the top to move it, and from the right or bottom edge to resize it."), FontSize = 11.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 0, 0) });
         cols.Children.Add(left);
 
         var right = new StackPanel(); Grid.SetColumn(right, 2);
-        string[] tabs = { T("Conteo", "Counting"), T("Columnas", "Columns"), T("Filas", "Rows"), T("Cabecera y pie", "Header and footer"), T("Entre combates", "Between fights"), T("Estilo", "Style"), T("Historial", "History"), T("Jugadores", "Players") };
+        string[] tabs = { T("Conteo", "Counting"), T("Columnas", "Columns"), T("Filas", "Rows"), T("Cabecera y pie", "Header and footer"), T("Entre combates", "Between fights"), T("Estilo", "Style"), T("Historial", "History"), T("Jugadores", "Players"), T("Vida y avisos", "Life and alerts"), T("Análisis", "Analysis") };
         var tabRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
         for (int i = 0; i < tabs.Length; i++)
         {
@@ -441,17 +555,43 @@ public partial class App
                 box.Children.Add(Line(T("Borrar al cambiar de zona", "Clear when changing zone"), Flag(MeterLook.ClearOnZone, x => MeterLook.ClearOnZone = x), T("Lo de la sesión; las peleas guardadas en disco quedan.", "What is in the session; fights saved on disk stay.")));
                 break;
             case 1:
-                foreach (var (n, get, set) in new (string, Func<bool>, Action<bool>)[] { ("Ability Score", () => MeterLook.ShowPower, x => MeterLook.ShowPower = x), (T("Muertes", "Deaths"), () => MeterLook.ShowDeaths, x => MeterLook.ShowDeaths = x), (T("Imagines y su enfriamiento", "Imagines and their cooldown"), () => MeterLook.ShowImagines, x => MeterLook.ShowImagines = x), ("DPS", () => MeterLook.ShowDps, x => MeterLook.ShowDps = x), (T("Curación por segundo", "Healing per second"), () => MeterLook.ShowHps, x => MeterLook.ShowHps = x), (T("Porcentaje", "Share"), () => MeterLook.ShowShare, x => MeterLook.ShowShare = x), (T("Daño total", "Total damage"), () => MeterLook.ShowTotal, x => MeterLook.ShowTotal = x) })
-                    box.Children.Add(Line(n, Flag(get(), set)));
+                box.Children.Add(new TextBlock { Text = T("Usa las flechas para cambiar el orden. Si el medidor es angosto, las menos importantes se ocultan solas.", "Use the arrows to change the order. In a narrow meter, the least important ones hide on their own."), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
+                var columns = new Dictionary<string, (string, Func<bool>, Action<bool>)> { ["power"] = ("Ability Score", () => MeterLook.ShowPower, x => MeterLook.ShowPower = x), ["deaths"] = (T("Muertes", "Deaths"), () => MeterLook.ShowDeaths, x => MeterLook.ShowDeaths = x), ["crit"] = (T("Crítico", "Crit"), () => MeterLook.ShowCrit, x => MeterLook.ShowCrit = x), ["luck"] = (T("Suerte", "Lucky"), () => MeterLook.ShowLuck, x => MeterLook.ShowLuck = x), ["dps"] = ("DPS", () => MeterLook.ShowDps, x => MeterLook.ShowDps = x), ["hps"] = (T("Curación por segundo", "Healing per second"), () => MeterLook.ShowHps, x => MeterLook.ShowHps = x), ["share"] = (T("Porcentaje", "Share"), () => MeterLook.ShowShare, x => MeterLook.ShowShare = x), ["total"] = (T("Daño total", "Total damage"), () => MeterLook.ShowTotal, x => MeterLook.ShowTotal = x) };
+                for (int i = 0; i < MeterLook.Order.Count; i++)
+                {
+                    int at = i; var (n, get, set) = columns[MeterLook.Order[i]];
+                    UIElement Arrow(string glyph, int to, string tip)
+                    {
+                        bool can = to >= 0 && to < MeterLook.Order.Count;
+                        var a = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Hex(can ? Styles.Soft : "#3A3D44"), Padding = new Thickness(6, 5, 6, 5), Cursor = can ? Cursors.Hand : null, VerticalAlignment = VerticalAlignment.Center, ToolTip = can ? tip : null };
+                        if (can) a.MouseLeftButtonUp += (_, _) => { var k = MeterLook.Order[at]; MeterLook.Order.RemoveAt(at); MeterLook.Order.Insert(to, k); Saved(); };
+                        return a;
+                    }
+                    var side = new StackPanel { Orientation = Orientation.Horizontal };
+                    side.Children.Add(Arrow("\uE70E", at - 1, T("Más a la izquierda", "Further left"))); side.Children.Add(Arrow("\uE70D", at + 1, T("Más a la derecha", "Further right"))); side.Children.Add(new Border { Width = 8 }); side.Children.Add(Flag(get(), set));
+                    box.Children.Add(Line(n, side));
+                }
+                box.Children.Add(new Border { Height = 1, Background = Hex(Styles.Line), Margin = new Thickness(0, 4, 0, 4) });
+                box.Children.Add(Line(T("Imagines y su enfriamiento", "Imagines and their cooldown"), Flag(MeterLook.ShowImagines, x => MeterLook.ShowImagines = x)));
+                box.Children.Add(Line(T("Puesto (1, 2, 3…) en raid", "Rank (1, 2, 3…) in raids"), Flag(MeterLook.ShowRank, x => MeterLook.ShowRank = x)));
                 break;
             case 2:
                 box.Children.Add(Line(T("Filas", "Rows"), Slide(3, 24, MeterLook.Rows, v => $"{v:0}", v => MeterLook.Rows = (int)v)));
                 box.Children.Add(Line(T("Alto de fila", "Row height"), Slide(18, 40, MeterLook.RowHeight, v => $"{v:0} px", v => MeterLook.RowHeight = v)));
+                box.Children.Add(Line(T("Alto de fila en raid", "Row height in raids"), Slide(14, 40, MeterLook.RaidRowHeight, v => $"{v:0} px", v => MeterLook.RaidRowHeight = v)));
+                box.Children.Add(Line(T("Tamaño de letra", "Text size"), Slide(70, 150, MeterLook.TextSize * 100, v => $"{v:0}%", v => MeterLook.TextSize = v / 100)));
+                box.Children.Add(Line(T("En raid, mostrar a todos", "In raids, show everybody"), Flag(MeterLook.RaidAll, x => MeterLook.RaidAll = x), T("Los 20 a la vez, sin importar el número de filas.", "All 20 at once, whatever the number of rows.")));
                 box.Children.Add(Line(T("Ícono de clase", "Class icon"), Flag(MeterLook.ShowIcon, x => MeterLook.ShowIcon = x)));
                 break;
             case 3:
                 box.Children.Add(Line(T("Tiempo de pelea", "Fight time"), Flag(MeterLook.ShowTimer, x => MeterLook.ShowTimer = x)));
                 box.Children.Add(Line(T("Jefe y su vida", "Boss and its life"), Flag(MeterLook.ShowBoss, x => MeterLook.ShowBoss = x)));
+                box.Children.Add(Line(T("Barra de break del jefe", "Boss break bar"), Flag(MeterLook.ShowBreak, x => MeterLook.ShowBreak = x), T("En algunos jefes de raid es tan grande que casi no baja.", "On some raid bosses it is so big that it hardly moves.")));
+                box.Children.Add(Line(T("A quién apunta el jefe", "Who the boss is on"), Flag(MeterLook.ShowAim, x => MeterLook.ShowAim = x)));
+                box.Children.Add(Line(T("Qué está casteando", "What it is casting"), Flag(MeterLook.ShowCast, x => MeterLook.ShowCast = x), T("Con el tiempo que le queda. En una habilidad nueva, el tiempo aparece desde la segunda vez.", "With the time left. For a new skill, the time shows from the second use on.")));
+                box.Children.Add(Line("Ping", Flag(MeterLook.ShowPing, x => MeterLook.ShowPing = x)));
+                box.Children.Add(Line(T("Contador de pulls", "Pull counter"), Segmented(new[] { T("No", "Off"), T("En raid", "In raids"), T("Siempre", "Always") }, MeterLook.Pulls, i => { MeterLook.Pulls = i; Saved(); }), T("Cuántos pulls van con ese jefe, cuántos wipes y si ya murió.", "How many pulls on that boss, how many wipes and whether it died.")));
+                box.Children.Add(Line(T("Resumen al terminar contra un jefe", "Summary after a boss fight"), Flag(MeterLook.ShowRecap, x => MeterLook.ShowRecap = x), T("Vida que le quedó, tu DPS contra el pull anterior y quién murió con qué.", "Life it had left, your DPS against the last pull and who fell to what.")));
                 box.Children.Add(Line(T("Pie con totales", "Footer with totals"), Flag(MeterLook.ShowFooter, x => MeterLook.ShowFooter = x)));
                 break;
             case 4:
@@ -459,18 +599,46 @@ public partial class App
                 break;
             case 5:
                 box.Children.Add(Line(T("Estilo", "Style"), Segmented(new[] { "Original", T("Sólido", "Solid"), T("Flotante", "Floating"), T("Neón", "Neon") }, MeterLook.Style, i => { MeterLook.Style = i; Saved(); })));
-                box.Children.Add(Line(T("Ancho", "Width"), Slide(300, 800, MeterLook.Width, v => $"{v:0} px", v => MeterLook.Width = Math.Round(v / 10) * 10)));
+                box.Children.Add(Line(previewRaid ? T("Forma en raid", "Arrangement in raids") : T("Forma en grupo", "Arrangement in a party"), Arrangements(Saved), below: true));
+                int shape = previewRaid ? MeterLook.RaidLayout : MeterLook.Layout;
+                box.Children.Add(Line(T("Ancho", "Width"), Slide(shape is MeterPanel.Compact or MeterPanel.BarsOnly ? 180 : 300, 1200, MeterLook.Widths[shape], v => $"{v:0} px", v => MeterLook.Widths[shape] = Math.Round(v / 5) * 5)));
                 box.Children.Add(Line(T("Escala", "Scale"), Slide(50, 200, MeterLook.Scale * 100, v => $"{v:0}%", v => MeterLook.Scale = v / 100)));
                 box.Children.Add(Line(T("Opacidad", "Opacity"), Slide(20, 100, MeterLook.Opacity * 100, v => $"{v:0}%", v => MeterLook.Opacity = v / 100)));
+                box.Children.Add(Line(T("Fondo", "Background"), Slide(0, 115, MeterLook.Back * 100, v => $"{v:0}%", v => MeterLook.Back = v / 100)));
+                box.Children.Add(Line(T("Color de las barras", "Bar color strength"), Slide(20, 200, MeterLook.Bar * 100, v => $"{v:0}%", v => MeterLook.Bar = v / 100)));
+                box.Children.Add(Line(T("Esquinas", "Corners"), Slide(-1, 20, MeterLook.Corner, v => v < 0 ? "Auto" : $"{v:0} px", v => MeterLook.Corner = v)));
                 box.Children.Add(Line(T("Frecuencia de actualización", "Update rate"), Segmented(new[] { "50 ms", "100 ms", "250 ms", "500 ms", "1 s" }, MeterLook.Refresh, i => { MeterLook.Refresh = i; Saved(); }), below: true));
                 box.Children.Add(new TextBlock { Text = T("Más rápido se ve más fluido; más lento usa menos CPU.", "Faster looks smoother; slower uses less CPU."), FontSize = 11, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, -2, 0, 6) });
                 box.Children.Add(Line(T("Bloquear (los clics pasan al juego)", "Lock (clicks go to the game)"), Flag(MeterLook.Locked, x => MeterLook.Locked = x)));
                 break;
             case 6: HistoryTab(box, again); break;
+            case 8: TeamTab(box, (n, c, h, b) => Line(n, c, h, b), Saved); break;
+            case 9: ExtrasTab(box, (n, c, h, b) => Line(n, c, h, b), Saved); break;
             default: PlayersTab(box, again); break;
         }
         page.Children.Add(cols); cols.Children.Add(right);
         return page;
+    }
+
+    bool previewRaid;
+    /// <summary>The arrangements to choose from, each one drawn small with the same made-up fight.</summary>
+    UIElement Arrangements(Action saved)
+    {
+        var wrap = new WrapPanel();
+        string[] names = { T("Lista completa", "Full list"), T("Por grupos", "By groups"), T("Compacto", "Compact"), T("Solo barras", "Bars only"), T("Tabla", "Table"), T("Línea fina", "Thin line") };
+        int now = previewRaid ? MeterLook.RaidLayout : MeterLook.Layout;
+        foreach (int i in previewRaid ? new[] { 0, 1, 4, 5, 2, 3 } : new[] { 0, 4, 5, 2, 3 })
+        {
+            bool on = i == now; int k = i;
+            var look = new MeterPanel { Force = i, View = previewRaid ? MeterPanel.RaidSample() : MeterPanel.Sample(), IsHitTestVisible = false }; look.Refresh();
+            var pic = new Border { Child = new Viewbox { Child = look, Stretch = Stretch.Uniform }, Width = 112, Height = 78, Background = new LinearGradientBrush(Styles.Parse("#2B3A4A"), Styles.Parse("#3D4A35"), 45), CornerRadius = new CornerRadius(5), Padding = new Thickness(5) };
+            var s = new StackPanel(); s.Children.Add(pic); s.Children.Add(new TextBlock { Text = names[i], FontSize = 11.5, Foreground = Hex(on ? Styles.Ink : Styles.Soft), FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 1) });
+            var card = new Border { Child = s, Padding = new Thickness(4), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1.5), BorderBrush = on ? Hex(Styles.Accent) : Hex(Styles.Line), Background = Hex(on ? Styles.AccentDark : "#1A1B1F"), Cursor = Cursors.Hand };
+            System.Windows.Automation.AutomationProperties.SetName(card, names[i]);
+            card.MouseLeftButtonUp += (_, _) => { if (previewRaid) MeterLook.RaidLayout = k; else MeterLook.Layout = k; saved(); };
+            wrap.Children.Add(card);
+        }
+        return wrap;
     }
 
     string playerSearch = "";
@@ -566,15 +734,18 @@ public partial class App
     public static void MeterReplayPhoto(World w, string folder)
     {
         var app = (App)Current ?? new App(); Styles.Apply(app); app.world = w;
-        w.ChangeMeter(m => { int best = 0; for (int i = 0; i < m.Past.Count; i++) if (m.Past[i].Total(0) > m.Past[best].Total(0)) best = i; app.picked = m.Past.Count > 0 ? m.Past[best] : null; });
+        w.ChangeMeter(m => { int best = 0; for (int i = 0; i < m.Past.Count; i++) if (m.Past[i].Total(0) > m.Past[best].Total(0)) best = i; app.picked = m.Past.Count > 0 && !Environment.GetCommandLineArgs().Contains("--live") ? m.Past[best] : null; });
         var v = new MeterView(); w.ReadMeter(m => { app.Fill(m, v); return 0; });
         // Ask for the icons first (they load in the background) and give them a moment.
         DetailData top = v.Rows.Count > 0 ? w.ReadMeter(m => app.Details(m, v.Rows[0].Uuid)) : null;
         foreach (var r in v.Rows) foreach (var im in r.Imagines ?? Array.Empty<(string, string, double, int)>()) IconStore.Get(im.Item1);
         if (top != null) foreach (var k in top.Skills) IconStore.Get(k.Item3);
         for (int i = 0; i < 40; i++) { System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background); System.Threading.Thread.Sleep(100); }
+        var fall = w.ReadMeter(m => m.Past.SelectMany(f => f.People.Values).SelectMany(q => q.Falls).Where(x => x.Blows.Count(b => !b.Heal) > 2).Select(x => DeathNotice(m, x, double.MaxValue)).FirstOrDefault());
+        if (fall != null) { var card = new NoticePanel(); card.Add(fall); SavePhoto(card, Path.Combine(folder, "real-muerte.png")); }
         var p = new MeterPanel { View = v }; p.Refresh(); SavePhoto(p, Path.Combine(folder, "real-medidor.png"));
-        if (v.Rows.Count > 0) for (int t = 0; t < 6; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills[0].Id : 0 }; d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
+        for (int i = 1; i < 6; i++) { var q = new MeterPanel { View = v, Force = i }; q.Refresh(); SavePhoto(q, Path.Combine(folder, $"real-forma-{i}.png")); }
+        if (v.Rows.Count > 0) for (int t = 0; t < 8; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills[0].Id : 0 }; d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
         // Your own build, as in the gear window: list with the helmet open, and the board.
         long me = w.Me; var mine = me == 0 ? null : w.ReadMeter(m => { w.KnowNear(); return app.Seen(m, me); });
         if (mine != null)
@@ -607,14 +778,34 @@ public partial class App
         // The icons load from disk in the background: ask for them first and wait a moment.
         foreach (var i in new[] { "resonance_skill/skill_aoyi_skill_icon_100.png", "resonance_skill/skill_aoyi_skill_icon_018.png", "resonance_skill/skill_aoyi_skill_icon_026.png", "resonance_skill/skill_aoyi_skill_icon_099.png", "dutyskill/skill_aoyi_skill_icon_017.png" }) IconStore.Get(i);
         System.Threading.Thread.Sleep(1500); IconStore.Release();
+        // The end of a raid pull, with the count of attempts.
+        for (int s = 0; s < 3; s++)
+        {
+            MeterLook.RaidLayout = new[] { 0, 2, 3 }[s]; var end = new MeterPanel { View = MeterPanel.RaidSample() }; var ev = end.View; ev.Live = false; ev.Old = true; ev.Pull = 5; ev.Wipes = 4; ev.BossLife = -1; ev.BossKill = -1; ev.BossEnrage = -1;
+            ev.Recap.AddRange(new[] { ("✕ Wipe con el jefe al 23%  ·  tu DPS +6% vs. el pull anterior", "#FF8A7A"), ("☠ 1:21  Rin  ·  Light Spear Explosion 138K (Lampsis)", Styles.Ink), ("☠ 3:02  Taro  ·  Gold Stone Sprout 455K (Lampsis)", Styles.Ink) });
+            end.Refresh(); Save(end, $"fin-{s}.png");
+        }
+        MeterLook.RaidLayout = 0;
         for (int s = 0; s < 4; s++) { MeterLook.Style = s; var p = new MeterPanel { View = MeterPanel.Sample() }; p.Refresh(); Save(p, $"medidor-{looks[s]}.png"); }
         MeterLook.Style = 0;
+        // Each arrangement, with a party and with a raid.
+        string[] arrangements = { "lista", "grupos", "compacto", "barras", "tabla", "linea" };
+        for (int s = 0; s < 6; s++)
+        {
+            MeterLook.Layout = MeterLook.RaidLayout = s;
+            var one = new MeterPanel { View = MeterPanel.Sample() }; one.Refresh(); Save(one, $"forma-{s}-{arrangements[s]}-5.png");
+            var raid = new MeterPanel { View = MeterPanel.RaidSample() }; raid.Refresh(); Save(raid, $"forma-{s}-{arrangements[s]}-raid.png");
+        }
+        MeterLook.Layout = MeterLook.RaidLayout = 0;
         {
             var near = new MeterPanel { View = new MeterView { Nearby = true, Empty = false } };
             foreach (var (n, cl, pw, gs, t) in new[] { ("Aria", 1, 75848L, 349L, 5), ("Kai", 7, 71864L, 345L, 5), ("Nova", 1, 75477L, 347L, 4), ("Rin", 9, 35164L, 320L, 2) })
                 near.View.Rows.Add(new(1, n, cl, pw, 0, 0, 0, 0, gs, n == "Aria", false, "", new[] { ("resonance_skill/skill_aoyi_skill_icon_100.png", "Blaze Purge", 0.0, t), ("resonance_skill/skill_aoyi_skill_icon_018.png", "Blazing Axe", 0.0, 5) }));
             near.Refresh(); Save(near, "medidor-cerca.png");
         }
+        for (int s = 0; s < 2; s++) { var lp = new LifePanel(); lp.Set(LifePanel.Sample(s == 1)); if (s == 0) { IconStore.Get(World.HarmOf(881613).Icon); System.Threading.Thread.Sleep(400); } Save(lp, $"vida-{s}.png"); }
+        { var al = new NoticePanel(); al.ShowSample(true); Save(al, "avisos.png"); }
+        { var br = new MeterPanel { View = MeterPanel.Sample() }; br.View.Doing = new("Lala", 1, true, 0, 0, 0, 0, 3); br.Refresh(); Save(br, "medidor-roto.png"); }
         { var past = new MeterPanel { View = MeterPanel.Sample() }; past.View.Fight = 0; past.View.LiveDps = 12_300_000; past.Refresh(); Save(past, "medidor-anterior.png"); }
         { MeterLook.Locked = true; var lk = new MeterPanel { View = MeterPanel.Sample(), NoticeUntil = long.MaxValue }; lk.Refresh(); Save(lk, "medidor-bloqueado.png"); MeterLook.Locked = false; }
         var h = new MeterPanel { View = MeterPanel.Sample() }; h.View.ShowHistory = true; h.View.Fight = -1;

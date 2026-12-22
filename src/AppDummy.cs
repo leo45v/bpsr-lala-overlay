@@ -33,6 +33,15 @@ public partial class App
         return host;
     }
 
+    /// <summary>Opens the full detail of a finished test: from the fight still in memory, or from the saved ones.</summary>
+    bool OpenTest(Dummy.Test x)
+    {
+        var f = world.ReadMeter(m => m.Past.Prepend(m.Now).Where(f => f != null).Select(f => TestFight.Cut(f, f.People.GetValueOrDefault(world.Me), x)).FirstOrDefault(c => c != null)) ?? TestFight.Find(x);
+        if (f == null) return false;
+        testFight = f; testName = x.Name; testFrozen = false; detailOf = TestDetail; ShowDetail(); if (detailWin != null) { detailWin.Title = x.Name; detailWin.Activate(); }
+        return true;
+    }
+
     UIElement DummyContent(Action again)
     {
         var page = new StackPanel { Width = 900, HorizontalAlignment = HorizontalAlignment.Left };
@@ -105,7 +114,13 @@ public partial class App
         dummyClock.Tick += (_, _) => { if (panel == null || !panel.IsVisible || panel.WindowState == WindowState.Minimized) return; Live(); };
         dummyClock.Start();
 
-        // The tests.
+        TestList(page, tests, again);
+        return page;
+    }
+
+    /// <summary>The finished tests, each with its detail, and two of them side by side: in the dummy page and in the history.</summary>
+    void TestList(StackPanel page, List<Dummy.Test> tests, Action again)
+    {
         page.Children.Add(Spread(Caption(T("Pruebas", "Tests"), 18), new TextBlock { Text = T("Marca dos pruebas para compararlas.", "Mark two tests to compare them."), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 18, 2, 6) }));
         if (tests.Count == 0)
         {
@@ -113,7 +128,7 @@ public partial class App
             empty.Children.Add(new TextBlock { Text = T("Aún no hay ninguna prueba guardada.", "No tests saved yet."), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), HorizontalAlignment = HorizontalAlignment.Center });
             empty.Children.Add(new TextBlock { Text = T("Empieza una prueba y golpea un muñeco de entrenamiento. Las pruebas terminadas se guardan aquí para compararlas.", "Start a test and hit a training dummy. Finished tests are saved here to compare them."), FontSize = 12, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
             page.Children.Add(new Border { Child = empty, BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10) });
-            return page;
+            return;
         }
         var list = new StackPanel();
         var head = TestRow(null, T("Prueba", "Test"), T("Objetivo", "Goal"), T("Tiempo", "Time"), T("Daño", "Damage"), "DPS", T("Crítico", "Crit"), true);
@@ -128,7 +143,7 @@ public partial class App
         Grid TestRow(Dummy.Test x, string a, string b, string c, string d, string e, string f, bool header)
         {
             var g = new Grid { Margin = new Thickness(0, 1, 0, 1), Background = Brushes.Transparent };
-            foreach (var w in new[] { 52.0, 0, 110, 80, 100, 100, 70, 34 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
+            foreach (var w in new[] { 52.0, 0, 110, 80, 100, 100, 70, 100, 34 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
             var ink = Hex(header ? Styles.Soft : Styles.Ink);
             if (x != null)
             {
@@ -150,12 +165,15 @@ public partial class App
                 del.MouseLeftButtonUp += (_, _) =>
                 {
                     if (MessageBox.Show(T($"¿Quitar la prueba «{x.Name}»?", $"Remove the test «{x.Name}»?"), "Lala Overlay", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                    world.ReadMeter(m => { m.Dummy.Forget(x); return 0; }); again();
+                    if (!world.ReadMeter(m => { m.Dummy.Forget(x); return true; })) new Dummy().Forget(x); dummyPicked.Remove(x); again();
                 };
-                Grid.SetColumn(del, 7); g.Children.Add(del);
+                Grid.SetColumn(del, 8); g.Children.Add(del);
+                var see = new TextBlock { Text = T("Ver detalle", "See detail"), FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Accent), Background = Brushes.Transparent, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 6, 8, 6), ToolTip = T("Gráfica, golpe por golpe, rotación...", "Graph, hit by hit, rotation...") };
+                see.MouseLeftButtonUp += (_, _) => { if (!OpenTest(x)) { see.Text = T("No guardado", "Not saved"); see.Foreground = Hex(Styles.Soft); see.ToolTip = T("La pelea de esta prueba ya no está en el historial. Marca dos pruebas para verlas por habilidad.", "The fight of this test is not in the history any more. Mark two tests to see them skill by skill."); } };
+                Grid.SetColumn(see, 7); g.Children.Add(see);
                 g.MouseEnter += (_, _) => g.Background = Hex("#1F2125"); g.MouseLeave += (_, _) => g.Background = Brushes.Transparent;
             }
-            else { var line = new Border { Height = 1, Background = Hex(Styles.Line), VerticalAlignment = VerticalAlignment.Bottom }; Grid.SetColumnSpan(line, 8); g.Children.Add(line); }
+            else { var line = new Border { Height = 1, Background = Hex(Styles.Line), VerticalAlignment = VerticalAlignment.Bottom }; Grid.SetColumnSpan(line, 9); g.Children.Add(line); }
             return g;
         }
 
@@ -206,6 +224,5 @@ public partial class App
             page.Children.Add(Caption(T("Comparación", "Comparison"), 18));
             page.Children.Add(Card(cmp, new Thickness(16, 14, 16, 14)));
         }
-        return page;
     }
 }

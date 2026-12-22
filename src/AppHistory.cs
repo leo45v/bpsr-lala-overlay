@@ -17,7 +17,7 @@ public partial class App
     const int HistoryPage = 9;
     Action<bool> historyShown;
     int histTab; HistRun histRun; MeterHistory.Entry histFight; readonly HashSet<string> histOpen = new();
-    Meter histNames; internal static (int Run, bool Fight)? histPick; // names of places, monsters and skills; let go when the page is hidden
+    Meter histNames; internal static (int Run, bool Fight)? histPick; internal static string sharePhoto; // names of places, monsters and skills; let go when the page is hidden
     static readonly string Good = "#43D17A", Bad = "#FF6B5E", Grey = "#6E737C";
 
     sealed class HistRun
@@ -35,7 +35,7 @@ public partial class App
         void Fill() => host.Content = HistoryContent(Fill);
         historyShown = on =>
         {
-            if (!on) { host.Content = null; histNames = null; return; }
+            if (!on) { host.Content = null; histNames = null; pullsRead.Clear(); buffIcons = null; IconStore.Release(); return; }
             histNames ??= new Meter();
             Fill();
         };
@@ -75,16 +75,35 @@ public partial class App
         if (histPick is { } pick) // test pictures: open a run (and its last boss fight, with the top player open)
         {
             histPick = null; var dg = runs.Where(r => r.Dungeon).ToList();
-            if (pick.Run < dg.Count) { histRun = dg[pick.Run]; if (pick.Fight) { histFight = histRun.Fights.LastOrDefault(f => f.Boss != "") ?? histRun.Fights[0]; var top = MeterHistory.Load(histFight)?.People.Values.OrderByDescending(p => p.Damage[0]).FirstOrDefault(); if (top != null) histOpen.Add(top.Uuid + top.Name); } }
+            if (pick.Run < dg.Count) { histRun = dg[pick.Run]; if (pick.Fight) { histFight = histRun.Fights.LastOrDefault(f => f.Boss != "") ?? histRun.Fights[0]; var top = MeterHistory.Load(histFight)?.People.Values.OrderByDescending(p => p.Damage[0]).FirstOrDefault(); if (top != null) histOpen.Add(top.Uuid + top.Name); if (sharePhoto != null) { var sf = MeterHistory.Load(histFight); var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(SharePicture(histFight, sf, sf.People.Values.Where(p => p.Damage[0] > 0 || p.Heal > 0).OrderByDescending(p => p.Damage[0]).ToList(), Day(histFight.When) + "  ·  " + histRun.Place, 1))); using var so = System.IO.File.Create(sharePhoto); enc.Save(so); } } }
         }
         if (histFight != null) { HistFight(page, all, runs, again); return page; }
+        if (histShow != null) // test pictures: the boss with most pulls, or its night
+        {
+            var most = all.Where(IsPull).GroupBy(e => (e.Scene, e.Boss)).OrderByDescending(g => g.Count()).FirstOrDefault();
+            if (most != null) { if (histShow == "progress") histBoss = most.Key; else if (histShow == "night") histNight = NightOf(most.First().When); else histTab = 4; } if (histShow == "dummy") histTab = 5; histShow = null;
+        }
+        if (histBoss != null) { ProgressPage(page, all, again); return page; }
+        if (histNight != null) { NightPage(page, all, again); return page; }
         if (histRun != null) { HistRunPage(page, again); return page; }
 
         page.Children.Add(new TextBlock { Text = T("Historial de combates", "Fight history"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
         page.Children.Add(new TextBlock { Text = T("Tus partidas guardadas: cada mazmorra con sus jefes y sus intentos, y cada combate con su gráfico, el grupo y las habilidades.", "Your saved runs: each dungeon with its bosses and attempts, and each fight with its chart, the group and the skills."), FontSize = 12.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
-        page.Children.Add(Segmented(new[] { T("Partidas de mazmorra", "Dungeon runs"), T("Combates contra jefes", "Boss fights"), T("Todos los combates", "All fights"), T("Mejores marcas", "Best records") }, histTab, i => { histTab = i; again(); }));
+        page.Children.Add(Segmented(new[] { T("Partidas de mazmorra", "Dungeon runs"), T("Combates contra jefes", "Boss fights"), T("Todos los combates", "All fights"), T("Mejores marcas", "Best records"), T("Progreso por jefe", "Boss progress"), T("Muñeco", "Dummy") }, histTab, i => { histTab = i; again(); }));
         var body = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         page.Children.Add(body);
+        if (histTab == 5) // the dummy tests: they are kept apart from the fights (and there with the meter off too)
+        {
+            var tests = world.ReadMeter(m => m.Dummy.Done.ToList()) ?? new Dummy().Done;
+            if (tests.Count > 1)
+            {
+                var best = tests.MaxBy(t => t.Dps); var tiles = new WrapPanel { Margin = new Thickness(2, 0, 0, 0) };
+                void Fact(string name, string value, string color) { var s = new StackPanel { Margin = new Thickness(0, 0, 34, 0) }; s.Children.Add(Txt(name, 11, Styles.Soft)); s.Children.Add(Txt(value, 15, color, true)); tiles.Children.Add(s); }
+                Fact(T("Pruebas", "Tests"), tests.Count.ToString(), Styles.Ink); Fact(T("Mejor DPS", "Best DPS"), $"{MeterLook.Short(best.Dps)}  ·  {best.Name}", Good); Fact(T("Última", "Last"), $"{MeterLook.Short(tests[0].Dps)}  ·  {tests[0].Name}", Styles.Ink);
+                body.Children.Add(tiles);
+            }
+            TestList(body, tests, again); return page;
+        }
         if (all.Count == 0)
         {
             body.Children.Add(Empty(World.SaveFights ? T("Todavía no hay combates guardados. Se guardan solos al terminar cada pelea con el medidor encendido.", "No fights saved yet. They are saved on their own when each fight ends with the meter on.") : T("Guardar las peleas está apagado (Medidor de daño → Historial).", "Saving fights is off (Damage meter → History).")));
@@ -95,6 +114,7 @@ public partial class App
             case 0: RunList(body, runs.Where(r => r.Dungeon).ToList(), again, T("Todavía no hay partidas de mazmorra guardadas. Las peleas guardadas antes de esta versión no tienen la mazmorra: están en «Todos los combates».", "No dungeon runs saved yet. Fights saved before this version have no dungeon: they are in «All fights».")); break;
             case 2: RunList(body, runs, again, ""); break;
             case 1: BossList(body, runs, again); break;
+            case 4: ProgressList(body, all, again); break;
             default: Records(body, runs, again); break;
         }
         return page;
@@ -140,7 +160,9 @@ public partial class App
         if (runs.Count == 0) { body.Children.Add(Empty(none)); return; }
         foreach (var day in runs.Take(150).GroupBy(r => r.From.Date))
         {
-            body.Children.Add(Caption(Day(day.Key), body.Children.Count == 0 ? 0 : 14));
+            var last = day.FirstOrDefault(r => r.Fights.Any(IsPull)); var caption = Caption(Day(day.Key), body.Children.Count == 0 ? 0 : 14);
+            if (last == null) body.Children.Add(caption);
+            else { var link = (TextBlock)Link(T("Resumen de la noche  ›", "Night summary  ›"), () => OpenNight(last.From, again)); link.VerticalAlignment = VerticalAlignment.Bottom; link.Margin = new Thickness(0, 0, 4, 5); body.Children.Add(Spread(caption, link)); }
             foreach (var r in day)
             {
                 var g = new Grid();
@@ -264,109 +286,20 @@ public partial class App
         var title = new StackPanel { Orientation = Orientation.Horizontal };
         title.Children.Add(Txt(r.Place, 20, bold: true));
         if (r.Difficulty != "") { var c = Chip(r.Difficulty, Styles.Accent); c.Margin = new Thickness(10, 3, 0, 0); title.Children.Add(c); }
-        page.Children.Add(title);
+        if (r.Fights.Any(IsPull)) page.Children.Add(Spread(title, MakeButton(T("Resumen de la noche", "Night summary"), (_, _) => OpenNight(r.From, again)))); else page.Children.Add(title);
         page.Children.Add(Txt(Day(r.From) + ", " + r.From.ToString("HH:mm") + " – " + r.To.ToString("HH:mm"), 12.5, Styles.Soft));
         page.Children.Add(new Border { Height = 12 });
         int kills = Bosses(r).Count(b => b.Pulls.Any(p => p.Killed == 1));
         page.Children.Add(Tiles((T("DURACIÓN", "DURATION"), MeterLook.Clock(r.Seconds), null), (T("COMBATES", "FIGHTS"), r.Fights.Count.ToString(), null),
             (T("JEFES MUERTOS", "BOSSES KILLED"), $"{kills} / {Bosses(r).Count()}", kills > 0 ? Good : null), (T("MUERTES", "DEATHS"), r.Fights.Sum(f => f.Deaths).ToString(), null),
             (T("TU DAÑO", "YOUR DAMAGE"), MeterLook.Short(r.MyDamage), null), (T("TU DPS", "YOUR DPS"), r.MyDamage > 0 ? MeterLook.Short(r.MyDamage / r.MySeconds) : "–", Styles.Accent)));
-        // Bosses with their pulls.
+        // Each fight is read from disk once for the whole page, and let go with it.
+        var read = new Dictionary<MeterHistory.Entry, Meter.Fight>(); Meter.Fight Load(MeterHistory.Entry e) => read.TryGetValue(e, out var f) ? f : read[e] = MeterHistory.Load(e);
         var bosses = Bosses(r).ToList();
-        if (bosses.Count > 0)
-        {
-            page.Children.Add(Caption(T("Jefes", "Bosses"), 6));
-            var box = new StackPanel();
-            foreach (var (boss, pulls) in bosses)
-            {
-                var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) }); row.ColumnDefinitions.Add(new ColumnDefinition());
-                var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                name.Children.Add(Txt(boss, 13.5, bold: true));
-                var last = pulls.Last(); var (o, oc) = Outcome(pulls.FirstOrDefault(p => p.Killed == 1) ?? last);
-                name.Children.Add(Txt($"{pulls.Count} pull{(pulls.Count == 1 ? "" : "s")}" + (o != "" && o != "?" ? "  ·  " + o : ""), 11, o == "" || o == "?" ? Styles.Soft : oc));
-                row.Children.Add(name);
-                var squares = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-                for (int i = 0; i < pulls.Count; i++)
-                {
-                    var p = pulls[i]; var (po, pc) = Outcome(p);
-                    var sq = new Border
-                    {
-                        Width = 34, Height = 34, CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand,
-                        Background = new SolidColorBrush(Color.FromArgb(0x33, Styles.Parse(pc).R, Styles.Parse(pc).G, Styles.Parse(pc).B)), BorderBrush = Hex(pc), BorderThickness = new Thickness(1.5),
-                        Child = new TextBlock { Text = (i + 1).ToString(), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                        ToolTip = $"Pull {i + 1} · {MeterLook.Clock(p.Seconds)}" + (po != "" && po != "?" ? " · " + po : "") + $" · {MeterLook.Short(p.Dps)} DPS"
-                    };
-                    sq.MouseLeftButtonUp += (_, _) => { histFight = p; histOpen.Clear(); again(); };
-                    squares.Children.Add(sq);
-                }
-                Grid.SetColumn(squares, 1); row.Children.Add(squares);
-                box.Children.Add(row);
-            }
-            page.Children.Add(Card(box, new Thickness(16, 10, 16, 6)));
-        }
+        RunLine(page, r, again); BossCards(page, bosses, Load, again); RunGroup(page, r, bosses, Load);
         page.Children.Add(Caption(T("Todos los combates", "All fights"), 16));
         foreach (var f in r.Fights.AsEnumerable().Reverse().Select(f => (f, n: f.Boss == "" ? 0 : r.Fights.Where(x => x.Boss == f.Boss).ToList().IndexOf(f) + 1)))
             page.Children.Add(FightRow(f.f, null, f.n, again));
-    }
-
-    void HistFight(StackPanel page, List<MeterHistory.Entry> all, List<HistRun> runs, Action again)
-    {
-        var e = histFight;
-        var run = runs.FirstOrDefault(r => r.Fights.Contains(e));
-        int pull = run == null || e.Boss == "" ? 0 : run.Fights.Where(x => x.Boss == e.Boss).ToList().IndexOf(e) + 1;
-        page.Children.Add(Back(histRun != null ? histRun.Place : T("Historial", "History"), () => { histFight = null; again(); }));
-        var f = MeterHistory.Load(e);
-        if (f == null) { page.Children.Add(Empty(T("No se pudo leer este combate.", "This fight could not be read."))); return; }
-        var title = new StackPanel { Orientation = Orientation.Horizontal };
-        title.Children.Add(Txt((e.Boss == "" ? T("Combate", "Fight") : e.Boss) + (pull > 0 ? $"  ·  pull {pull}" : ""), 20, bold: true));
-        var (o, oc) = Outcome(e);
-        if (o != "" && o != "?") { var c = Chip(o, oc); c.Margin = new Thickness(10, 3, 0, 0); title.Children.Add(c); }
-        page.Children.Add(title);
-        page.Children.Add(Txt(Day(e.When) + ", " + e.When.ToString("HH:mm") + (run != null ? "  ·  " + run.Place + (run.Difficulty != "" ? " " + run.Difficulty : "") : ""), 12.5, Styles.Soft));
-        page.Children.Add(new Border { Height = 12 });
-        var people = f.People.Values.Where(p => p.Damage[0] > 0 || p.Heal > 0).OrderByDescending(p => p.Damage[0]).ToList();
-        double secs = Math.Max(1, e.Seconds); long heal = people.Sum(p => p.Heal), total = Math.Max(1, people.Sum(p => p.Damage[0]));
-        page.Children.Add(Tiles((T("DURACIÓN", "DURATION"), MeterLook.Clock(e.Seconds), null), (T("DPS DEL GRUPO", "GROUP DPS"), MeterLook.Short(e.Total / secs), null),
-            (T("DAÑO TOTAL", "TOTAL DAMAGE"), MeterLook.Short(e.Total), null), (T("CURACIÓN /S", "HEALING /S"), MeterLook.Short(heal / secs), null),
-            (T("MUERTES", "DEATHS"), people.Sum(p => p.Deaths).ToString(), people.Sum(p => p.Deaths) > 0 ? Bad : null), (T("TU DPS", "YOUR DPS"), e.MyDamage > 0 ? MeterLook.Short(MyDps(e)) : "–", Styles.Accent)));
-        // Chart: each player's DPS over the fight (10 s average), when the fight saved it.
-        var lines = people.Where(p => p.PerSecond.Count > 1 && p.Damage[0] > 0).Take(8).ToList();
-        if (lines.Count > 0)
-        {
-            page.Children.Add(Caption(T("DPS durante el combate", "DPS over the fight"), 4));
-            page.Children.Add(Card(Chart(lines, f.Step), new Thickness(14, 12, 14, 10)));
-        }
-        // The group, each one with its skills when opened.
-        page.Children.Add(Caption(T("Grupo", "Group"), 14));
-        var table = new StackPanel();
-        double[] widths = { 30, 0, 90, 90, 70, 60, 90, 60 };
-        Grid Row() { var g = new Grid(); foreach (var w in widths) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) }); return g; }
-        var head = Row(); head.Margin = new Thickness(12, 0, 12, 4);
-        string[] names = { "", T("JUGADOR", "PLAYER"), "DPS", T("DAÑO", "DAMAGE"), "%", T("CRÍT.", "CRIT"), T("CURACIÓN", "HEALING"), T("MUERTES", "DEATHS") };
-        for (int i = 1; i < names.Length; i++) { var t = Txt(names[i], 10.5, Styles.Soft, true, i == 1 ? TextAlignment.Left : TextAlignment.Right); Grid.SetColumn(t, i); head.Children.Add(t); }
-        table.Children.Add(head);
-        foreach (var p in people)
-        {
-            var g = Row(); bool me = p.Uuid == -1; string key = p.Uuid + p.Name;
-            var color = MeterPanel.ColorOf(p.Class);
-            var em = App.Emblem(p.Class, new SolidColorBrush(color), 18); g.Children.Add(em);
-            var n = Txt(p.Name + (me ? T("  (tú)", "  (you)") : ""), 13, me ? Styles.Accent : null, me); n.Margin = new Thickness(4, 0, 0, 0); Grid.SetColumn(n, 1); g.Children.Add(n);
-            string[] vals = { MeterLook.Short(p.Damage[0] / secs), MeterLook.Short(p.Damage[0]), $"{100.0 * p.Damage[0] / total:0.0}%", p.Hits > 0 ? $"{100.0 * p.Crits / p.Hits:0}%" : "–", p.Heal > 0 ? MeterLook.Short(p.Heal) : "–", p.Deaths > 0 ? p.Deaths.ToString() : "–" };
-            for (int i = 0; i < vals.Length; i++) { var t = Txt(vals[i], 12.5, i == 0 ? null : i == 5 && p.Deaths > 0 ? Bad : Styles.Soft, i == 0, TextAlignment.Right); Grid.SetColumn(t, i + 2); g.Children.Add(t); }
-            // A bar under the row with the share of damage, in the class color.
-            var outer = new StackPanel(); outer.Children.Add(g);
-            outer.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(34, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(2, 790.0 * p.Damage[0] / Math.Max(1, people[0].Damage[0])), Background = new SolidColorBrush(Color.FromArgb(0xB0, color.R, color.G, color.B)) });
-            if (histOpen.Contains(key)) outer.Children.Add(SkillTable(p, secs));
-            table.Children.Add(Clickable(outer, () => { if (!histOpen.Remove(key)) histOpen.Add(key); again(); }, T("Ver sus habilidades", "View their skills")));
-        }
-        page.Children.Add(table);
-        if (MeterLook.On)
-        {
-            var open = MakeButton(T("Abrir en el medidor", "Open in the meter"), (_, _) => { opened = MeterHistory.Load(e); detailOf = 0; ShowDetail(); MakeMeterWindows(); DrawMeter(true); meterWin.Show(); });
-            open.HorizontalAlignment = HorizontalAlignment.Left; open.Margin = new Thickness(0, 10, 0, 0);
-            page.Children.Add(open);
-        }
     }
 
     UIElement SkillTable(Meter.Fighter p, double secs)
@@ -388,50 +321,5 @@ public partial class App
         }
         if (box.Children.Count == 1) box.Children.Add(Txt(T("Sin habilidades guardadas.", "No skills saved."), 11.5, Styles.Soft));
         return box;
-    }
-
-    /// <summary>Lines of DPS for each player (10 s average), time along the bottom.</summary>
-    static UIElement Chart(List<Meter.Fighter> people, int step)
-    {
-        const double W = 840, H = 190, L = 52, B = 20;
-        var c = new Canvas { Width = W, Height = H + B + 26, Margin = new Thickness(0, 8, 0, 0) };
-        int n = people.Max(p => p.PerSecond.Count); int win = Math.Max(1, 10 / Math.Max(1, step));
-        var series = people.Select(p =>
-        {
-            var v = new double[n];
-            for (int i = 0; i < n; i++) { double s = 0; int k = 0; for (int j = Math.Max(0, i - win + 1); j <= i; j++) { s += j < p.PerSecond.Count ? p.PerSecond[j] : 0; k++; } v[i] = s / (k * step); }
-            return (p, v);
-        }).ToList();
-        double top = Math.Max(1, series.Max(x => x.v.Max())) * 1.1;
-        for (int i = 0; i <= 4; i++)
-        {
-            double y = H - H * i / 4;
-            c.Children.Add(new Line { X1 = L, X2 = W, Y1 = y, Y2 = y, Stroke = Hex("#2A2C31"), StrokeThickness = 1 });
-            var t = new TextBlock { Text = MeterLook.Short(top * i / 4), FontSize = 10, Foreground = Hex(Styles.Soft), Width = L - 8, TextAlignment = TextAlignment.Right };
-            Canvas.SetLeft(t, 0); Canvas.SetTop(t, y - 7); c.Children.Add(t);
-        }
-        double secs = n * step, every = secs > 600 ? 120 : secs > 240 ? 60 : secs > 90 ? 30 : 10;
-        for (double s = 0; s <= secs; s += every)
-        {
-            var t = new TextBlock { Text = MeterLook.Clock(s), FontSize = 10, Foreground = Hex(Styles.Soft) };
-            Canvas.SetLeft(t, L + (W - L) * s / Math.Max(1, secs) - 10); Canvas.SetTop(t, H + 4); c.Children.Add(t);
-        }
-        foreach (var (p, v) in series.AsEnumerable().Reverse())
-        {
-            var col = MeterPanel.ColorOf(p.Class); var line = new Polyline { Stroke = new SolidColorBrush(col), StrokeThickness = p.Uuid == -1 ? 2.4 : 1.5, StrokeLineJoin = PenLineJoin.Round, Opacity = p.Uuid == -1 ? 1 : .85 };
-            for (int i = 0; i < n; i++) line.Points.Add(new Point(L + (W - L) * (i * step + step) / Math.Max(1, secs), H - H * v[i] / top));
-            c.Children.Add(line);
-        }
-        // Who is who.
-        var legend = new WrapPanel();
-        foreach (var (p, _) in series)
-        {
-            var s = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 14, 0) };
-            s.Children.Add(new Border { Width = 10, Height = 3, CornerRadius = new CornerRadius(1.5), Background = new SolidColorBrush(MeterPanel.ColorOf(p.Class)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
-            s.Children.Add(new TextBlock { Text = p.Name, FontSize = 11, Foreground = Hex(p.Uuid == -1 ? Styles.Ink : Styles.Soft) });
-            legend.Children.Add(s);
-        }
-        Canvas.SetLeft(legend, L); Canvas.SetTop(legend, H + B + 6); c.Children.Add(legend);
-        return c;
     }
 }

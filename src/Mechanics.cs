@@ -58,6 +58,13 @@ public static class Mechanics
                 new("nappo.all", "Daño a todos", "Hits everyone", "Daño constante a todos y golpes a toda la party.", "Constant damage and hits on the whole party.", new[] { "Daño constante", "Constant damage", "Daño a todos", "Hits everyone" }),
             }),
         }),
+        new("Mazmorra · Dark Mist Fortress", "Dungeon · Dark Mist Fortress", new Boss[]
+        {
+            new("denvel", "Denvel", "Denvel", _ => false, new Mech[]
+            {
+                new("denvel.void", "Void Corruption", "Void Corruption", "Las cargas que dejan las bolas negras: cada una hace que recibas 1% más de daño.", "The stacks the black orbs leave: each one makes you take 1% more damage.", Array.Empty<string>()),
+            }),
+        }),
     };
 
 

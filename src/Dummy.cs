@@ -17,6 +17,9 @@ public sealed class Dummy
         public double Seconds; public long Damage, Max; public int Hits, Crits, Lucky; public bool Reached;
         public readonly Dictionary<int, SkillPart> Skills = new();
         public double Dps => Damage / Math.Max(1, Seconds);
+        // The same test read twice from the disk is the same test.
+        public override bool Equals(object o) => o is Test t && t.Name == Name && t.When.ToString("s") == When.ToString("s") && t.Damage == Damage;
+        public override int GetHashCode() => When.ToString("s").GetHashCode();
     }
     public sealed class SkillPart { public string Name = ""; public long Damage, Max; public int Hits, Crits; }
 
@@ -42,19 +45,23 @@ public sealed class Dummy
         Version++;
     }
     Test pending;
+    /// <summary>The test that waits for its first hit; and the last one that ended, with when.</summary>
+    public Test Waiting => Armed ? pending : null;
+    public Test Ended; public double EndedAt = double.NegativeInfinity; double clock;
     void Begin(double t) { Now = pending ?? new Test(); Now.When = DateTime.Now; pending = null; Armed = false; start = last = t; }
 
     /// <summary>Stops: a running test is saved, one still waiting is dropped.</summary>
     public void Stop(double t) { if (Now != null) Finish(Math.Max(last, Math.Min(t, last + 1)), false); Armed = false; pending = null; Version++; }
 
-    public void Hit(int skill, string skillName, long value, bool crit, bool lucky, double t)
+    public void Hit(int skill, string skillName, long value, bool crit, bool lucky, double t, bool extra = false)
     {
+        clock = t;
         if (Now != null) Tick(t, pause); // a hit after the limit (or after the pause) does not count in this test
         if (Now == null) { if (!Armed) return; Begin(t); }
         var x = Now; last = t;
-        x.Damage += value; x.Hits++; if (crit) x.Crits++; if (lucky) x.Lucky++; x.Max = Math.Max(x.Max, value);
+        x.Damage += value; if (!extra) { x.Hits++; if (crit) x.Crits++; if (lucky) x.Lucky++; } x.Max = Math.Max(x.Max, value);
         if (!x.Skills.TryGetValue(skill, out var s)) x.Skills[skill] = s = new SkillPart { Name = skillName };
-        s.Damage += value; s.Hits++; if (crit) s.Crits++; s.Max = Math.Max(s.Max, value);
+        s.Damage += value; if (!extra) { s.Hits++; if (crit) s.Crits++; } s.Max = Math.Max(s.Max, value);
         x.Seconds = t - start;
         if (x.Goal == 1 && x.Target > 0 && x.Damage >= x.Target) { x.Reached = true; Finish(t, true); }
         Version++;
@@ -64,7 +71,7 @@ public sealed class Dummy
     double pause = 8;
     public void Tick(double t, double pause)
     {
-        this.pause = pause;
+        this.pause = pause; clock = t;
         if (Now == null) return;
         if (Now.Goal == 0 && Now.Limit > 0) { if (t - start >= Now.Limit) { Now.Reached = true; Finish(start + Now.Limit, true); } else Now.Seconds = t - start; }
         else if (t - last > pause) Finish(last, false);
@@ -75,7 +82,7 @@ public sealed class Dummy
     {
         var x = Now; Now = null;
         x.Seconds = Math.Max(.5, end - start); x.Reached |= reached;
-        if (x.Damage > 0) { Done.Insert(0, x); Save(); }
+        if (x.Damage > 0) { Done.Insert(0, x); Save(); Ended = x; EndedAt = clock; }
         Version++;
     }
 

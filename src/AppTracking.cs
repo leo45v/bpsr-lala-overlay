@@ -76,7 +76,7 @@ public partial class App
             return;
         }
         trackAlerts.ShowSample(false);
-        if (!(Tracking.On && world.Reading)) { HideBars(); if (alertWindow.IsVisible) alertWindow.Hide(); trackPrimed = false; return; }
+        if (!(Tracking.On && world.Reading)) { HideBars(); ShowAlerts(n); trackPrimed = false; return; }
         if (n % 3 != 0) return;
         if (world.MyClass != 0 && world.MyClass != Tracking.LastClass) { Tracking.LastClass = world.MyClass; Tracking.Save(); }
         SyncBars();
@@ -160,10 +160,7 @@ public partial class App
             if (show && n % 60 == 0) w.BringToFront();
         }
 
-        trackAlerts.Tick(now);
-        bool showA = front && showTrackAlerts && trackAlerts.Any;
-        if (showA && !alertWindow.IsVisible) alertWindow.Show(); else if (!showA && alertWindow.IsVisible) alertWindow.Hide();
-        if (showA && n % 60 == 0) alertWindow.BringToFront();
+        ShowAlerts(n);
         trackPrimed = true;
     }
 

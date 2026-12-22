@@ -16,10 +16,20 @@ public sealed class DetailData
     public readonly List<(int Id, string Name, string Icon, long Damage, long Heal, long Hits, long Crits, long Lucky, long Max)> Skills = new();
     /// <summary>More about each skill: critical and lucky damage, strongest critical and normal hit, weakest, and its strongest hits.</summary>
     public readonly Dictionary<int, (long CritDamage, long LuckyDamage, long MaxCrit, long MaxNormal, long Min, (double At, long Value, bool Crit, bool Lucky)[] Top)> SkillMore = new();
+    /// <summary>Extra blows luck gave with each skill; and your hits one by one (null for others: they are not kept).</summary>
+    public readonly Dictionary<int, long> Strikes = new(), SkillBoth = new(); public long Both = -1; public Func<Meter.HitMark[]> Log;
+    /// <summary>What made your skills come out (null: nothing known for this class or player).</summary>
+    public Func<List<Charges.Summary>> Charged;
+    /// <summary>Times each of those skills landed, on one enemy or on many (null: a saved fight that did not keep it).</summary>
+    public Dictionary<int, long> Landed; public Func<Echoes.Summary> Echo; public Func<float[], float[]> Eaten;
+    /// <summary>The name of the finished dummy test it shows, frozen as it ended ("": a fight).</summary>
+    public string Test = "";
     public readonly List<(string Name, long Amount)> Wounds = new();
     public readonly List<(string Icon, string Name, float T)> Casts = new();
     public readonly List<(string Icon, string Name, int Tier, long Damage, double Left)> Imagines = new();
     public double[] Series = Array.Empty<double>();
+    /// <summary>Each time they fell, with what happened before; and their buffs, a copy of that moment. Names: where the names come from.</summary>
+    public Meter.Fall[] Falls = Array.Empty<Meter.Fall>(); public Meter.Fighter Buffs; public Meter Names;
     /// <summary>Gear as the game sends it (slot, name, level, quality); GearOnly: a player seen but not in this fight.</summary>
     public readonly List<(int Slot, string Name, int Gs, int Quality, string Basic, string Advanced)> Gear = new();
     public bool GearOnly;
@@ -32,7 +42,7 @@ public sealed class DetailData
 
     public static DetailData Sample()
     {
-        var d = new DetailData { Name = "Lala", Class = 1, Rank = 1, Power = 78410, Season = 4576, Me = true, Seconds = 222, Damage = 13_600_000, Dps = 61300, Share = .29, Active = .91, Hits = 1420, Crits = 610, Lucky = 380, LuckyDamage = 1_900_000, Max = 420_000, Kills = 3, Taken = 240_767, TakenHits = 51, TakenMax = 34_460, TakenCrits = 6, Blocks = 4, Shield = 18_200, Healed = 96_000, Deaths = 0 };
+        var d = new DetailData { Name = "Lala", Class = 1, Rank = 1, Power = 78410, Season = 4576, Me = true, Seconds = 222, Damage = 13_600_000, Dps = 61300, Share = .29, Active = .91, Hits = 1420, Crits = 610, Lucky = 380, Both = 163, LuckyDamage = 1_900_000, Max = 420_000, Kills = 3, Taken = 240_767, TakenHits = 51, TakenMax = 34_460, TakenCrits = 6, Blocks = 4, Shield = 18_200, Healed = 96_000, Deaths = 0 };
         var sk = new (string, long, long)[] { ("Divine Sickle", 4_200_000, 18), ("Moonstrike", 3_100_000, 160), ("Thundercut - Stage 1", 2_400_000, 619), ("Blade - Luck", 1_900_000, 0), ("Thunderstrike", 1_100_000, 186), ("Scythe Wheel", 900_000, 74) };
         int k = 0; foreach (var (n, dmg, hits) in sk) d.Skills.Add((k++, n, "", dmg, 0, hits, hits / 2, hits / 4, dmg / Math.Max(1, hits) * 2));
         d.Wounds.Add(("Polar Strike", 120_000)); d.Wounds.Add(("Dark Orb", 80_000)); d.Wounds.Add(("Black Hole", 40_767));
@@ -53,7 +63,7 @@ public sealed class MeterDetail : Border
     public double ListHeight = 330;
     ScrollViewer scroller; long scrolledUuid = -1; int scrolledTab = -1;
     public DetailData Last => last;
-    readonly StackPanel body = new();
+    readonly StackPanel body = new(); readonly HitLog hitLog = new(); readonly DpsGraph graph = new() { Margin = new Thickness(0, 4, 0, 8) };
     DetailData last;
 
     static Brush Hex(string h, double a = 1) { var c = Styles.Parse(h); c.A = (byte)(255 * a); var b = new SolidColorBrush(c); b.Freeze(); return b; }
@@ -80,11 +90,12 @@ public sealed class MeterDetail : Border
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         line.Children.Add(new TextBlock { Text = d.Name, FontSize = 17, FontWeight = FontWeights.Bold, Foreground = cb });
         if (d.Me) line.Children.Add(new Border { Background = Hex(Styles.Accent, .25), CornerRadius = new CornerRadius(3), Padding = new Thickness(5, 0, 5, 1), Margin = new Thickness(8, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Txt(T("YO", "ME"), 10, Styles.Accent, FontWeights.Bold) });
+        if (d.Test != "") line.Children.Add(new Border { Background = Hex("#F2C230", .18), CornerRadius = new CornerRadius(3), Padding = new Thickness(6, 0, 6, 1), Margin = new Thickness(6, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Txt(T($"{d.Test} · {MeterLook.Clock(d.Seconds)} · terminada", $"{d.Test} · {MeterLook.Clock(d.Seconds)} · finished"), 10, "#F2C230", FontWeights.Bold) });
         who.Children.Add(line);
         string cls = App.Classes.FirstOrDefault(x => x.Id == d.Class).Name ?? "?";
         var sub = new TextBlock { FontSize = 11.5, Foreground = Hex(Styles.Soft) };
         sub.Inlines.Add((d.Rank > 0 ? $"#{d.Rank} · " : "") + cls + (d.Level > 0 ? T($" · Nv. {d.Level}", $" · Lv. {d.Level}") + (d.SeasonLevel > 0 ? $" (+{d.SeasonLevel})" : "") : "") + (d.Power > 0 ? $" · {"Ability Score"} {d.Power:N0}" : "") + (d.Season > 0 ? $" · {"Oath Strength"} {d.Season:N0}" : ""));
-        if (d.Deaths > 0) sub.Inlines.Add(new System.Windows.Documents.Run($" · {T("MUERTES", "DEATHS")} {d.Deaths}") { Foreground = Hex("#EE6B6B"), FontWeight = FontWeights.Bold });
+        if (d.Deaths > 0 && d.Falls.Length == 0) sub.Inlines.Add(new System.Windows.Documents.Run($" · {T("MUERTES", "DEATHS")} {d.Deaths}") { Foreground = Hex("#EE6B6B"), FontWeight = FontWeights.Bold });
         who.Children.Add(sub); head.Children.Add(who);
         var x = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         x.MouseEnter += (_, _) => x.Background = Hex("#2A2C31"); x.MouseLeave += (_, _) => x.Background = Brushes.Transparent; x.MouseLeftButtonDown += (_, e) => { e.Handled = true; Closed?.Invoke(); };
@@ -103,8 +114,8 @@ public sealed class MeterDetail : Border
         } else body.Children.Add(new Border { Height = 10 });
 
         // Tabs.
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        string[] names = { T("Habilidades", "Skills"), T("Gráfica", "Graph"), T("Golpes", "Hits"), T("Defensa", "Defense"), T("Rotación", "Rotation"), T("Equipo", "Gear") };
+        var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        string[] names = { T("Habilidades", "Skills"), T("Gráfica", "Graph"), T("Golpes", "Hits"), T("Defensa", "Defense"), T("Rotación", "Rotation"), T("Equipo", "Gear"), T("Muertes", "Deaths") + (d.Falls.Length > 0 ? $" · {d.Falls.Length}" : ""), "Buffs" };
         if (d.GearOnly) Tab = 5;
         for (int i = 0; i < names.Length; i++)
         {
@@ -132,8 +143,17 @@ public sealed class MeterDetail : Border
         {
             case 0: Skills(content, d); break;
             case 5: GearTab(content, d); break;
-            case 1: content.Children.Add(Txt(T($"DPS en pelea {MeterLook.Short(d.Dps)} · DPS activo {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}", $"Fight DPS {MeterLook.Short(d.Dps)} · active DPS {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}"), 11.5, Styles.Soft)); content.Children.Add(new DpsGraph(d.Series, c) { Height = 170, Margin = new Thickness(0, 4, 0, 4) }); Imagines(content, d); break;
-            case 2: Hits(content, d); break;
+            case 6:
+                if (d.Falls.Length == 0) content.Children.Add(Txt(T("No murió en esta pelea.", "Did not die in this fight."), 12, Styles.Soft));
+                foreach (var f in d.Falls.Reverse())
+                {
+                    var s = new StackPanel(); var top = Txt($"☠ {MeterLook.Clock(f.At)}  ·  {App.Killer(d.Names, f)}", 13, "#EE6B6B", FontWeights.SemiBold); top.Margin = new Thickness(0, 0, 0, 5); s.Children.Add(top);
+                    s.Children.Add(App.FallTable(d.Names, f, true)); content.Children.Add(Card(s));
+                }
+                break;
+            case 7: if (d.Buffs != null) content.Children.Add(App.BuffTable(d.Buffs, false, 90, true)); break;
+            case 1: content.Children.Add(Txt(T($"DPS en pelea {MeterLook.Short(d.Dps)} · DPS activo {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}", $"Fight DPS {MeterLook.Short(d.Dps)} · active DPS {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}"), 11.5, Styles.Soft)); (graph.Parent as Panel)?.Children.Remove(graph); graph.Show(d, c); content.Children.Add(graph); Imagines(content, d); break;
+            case 2: Hits(content, d); EachHit(content, d); break;
             case 3: Defense(content, d); break;
             default: Rotation(content, d); break;
         }
@@ -154,15 +174,35 @@ public sealed class MeterDetail : Border
         return g;
     }
 
+    /// <summary>Whether the damage lost is open; it stays as you left it while the app runs.</summary>
+    public static bool LostOpen;
+    /// <summary>The button that opens and closes the damage lost, with how much it was; and the card under it when open.</summary>
+    void LostButton(StackPanel p, DetailData d)
+    {
+        if (LossOf(d) is not { } x) return;
+        long lost = x.Hits + x.More; string color = lost == 0 ? "#5BE08A" : "#EE6B6B";
+        var l = new StackPanel { Orientation = Orientation.Horizontal };
+        l.Children.Add(Txt(T("Daño perdido", "Damage lost"), 11.5, Styles.Ink, FontWeights.SemiBold));
+        var much = Txt(lost == 0 ? "0" : "− " + MeterLook.Short(lost), 11.5, color, FontWeights.Bold); much.Margin = new Thickness(8, 0, 8, 0); l.Children.Add(much);
+        l.Children.Add(new TextBlock { Text = LostOpen ? "\uE70E" : "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 9, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center });
+        var b = new Border { Child = l, Tag = "lost", Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(11, 4, 11, 5), Margin = new Thickness(0, 0, 6, 8), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = Hex(color, LostOpen ? .55 : .3), Background = Hex(color, LostOpen ? .16 : .07) };
+        b.MouseEnter += (_, _) => b.Background = Hex(color, .22); b.MouseLeave += (_, _) => b.Background = Hex(color, LostOpen ? .16 : .07);
+        b.MouseLeftButtonUp += (_, e) => { LostOpen = !LostOpen; Set(last); e.Handled = true; };
+        p.Children.Add(b);
+        if (LostOpen && LostCard(d) is Border card) { card.Margin = new Thickness(0, 0, 6, 14); p.Children.Add(card); }
+    }
+
     void Skills(StackPanel p, DetailData d)
     {
-        p.Children.Add(Row((Txt(T("Habilidad", "Skill"), 10.5, Styles.Soft), 0), (Txt(T("Daño", "Damage"), 10.5, Styles.Soft, al: TextAlignment.Right), 64), (Txt("DPS", 10.5, Styles.Soft, al: TextAlignment.Right), 56), (Txt(T("Crítico", "Crit"), 10.5, Styles.Soft, al: TextAlignment.Right), 50)));
+        LostButton(p, d);
+        p.Children.Add(Row((Txt(T("Habilidad", "Skill"), 10.5, Styles.Soft), 0), (Txt(T("Daño", "Damage"), 10.5, Styles.Soft, al: TextAlignment.Right), 64), (Txt("DPS", 10.5, Styles.Soft, al: TextAlignment.Right), 56), (Txt(T("Golpes", "Hits"), 10.5, Styles.Soft, al: TextAlignment.Right), 52), (Txt(T("Crítico", "Crit"), 10.5, Styles.Soft, al: TextAlignment.Right), 50), (Txt(T("Con suerte", "Lucky"), 10.5, Styles.Soft, al: TextAlignment.Right), 92), (Txt(T("Mínimo", "Lowest"), 10.5, Styles.Soft, al: TextAlignment.Right), 54), (Txt(T("Máximo", "Highest"), 10.5, Styles.Soft, al: TextAlignment.Right), 54)));
+        ((FrameworkElement)p.Children[^1]).Margin = new Thickness(3, 0, 6, 0); // in line with the rows
         long top = Math.Max(1, d.Skills.Count > 0 ? d.Skills.Max(s => Math.Max(s.Damage, s.Heal)) : 1);
         foreach (var s in d.Skills)
         {
-            long v = s.Damage > 0 ? s.Damage : s.Heal;
+            long v = s.Damage > 0 ? s.Damage : s.Heal, low = d.SkillMore.TryGetValue(s.Id, out var more) ? more.Min : 0;
             var name = new StackPanel { Orientation = Orientation.Horizontal }; name.Children.Add(Icon(s.Icon, s.Name, 22)); name.Children.Add(Txt(s.Name, 12, s.Damage > 0 ? Styles.Ink : "#5BE08A"));
-            var r = Row((name, 0), (Txt(MeterLook.Short(v), 12, Styles.Ink, FontWeights.SemiBold, TextAlignment.Right), 64), (Txt(MeterLook.Short(v / Math.Max(1, d.Seconds)), 12, Styles.Soft, al: TextAlignment.Right), 56), (Txt(s.Hits > 0 ? Pct((double)s.Crits / s.Hits) : "-", 12, Styles.Soft, al: TextAlignment.Right), 50));
+            var r = Row((name, 0), (Txt(MeterLook.Short(v), 12, Styles.Ink, FontWeights.SemiBold, TextAlignment.Right), 64), (Txt(MeterLook.Short(v / Math.Max(1, d.Seconds)), 12, Styles.Soft, al: TextAlignment.Right), 56), (Txt((s.Hits + d.Strikes.GetValueOrDefault(s.Id)).ToString("N0"), 12, Styles.Ink, al: TextAlignment.Right), 52), (Txt(s.Hits > 0 ? Pct((double)s.Crits / s.Hits) : "-", 12, Styles.Soft, al: TextAlignment.Right), 50), (LuckyCell(s.Hits, s.Lucky), 92), (Txt(low > 0 && low < long.MaxValue ? MeterLook.Short(low) : "-", 12, Styles.Soft, al: TextAlignment.Right), 54), (Txt(s.Max > 0 ? MeterLook.Short(s.Max) : "-", 12, Styles.Ink, al: TextAlignment.Right), 54));
             var bar = new Border { Background = Hex(s.Damage > 0 ? Styles.Accent : "#5BE08A", .16), CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left };
             var cell = new Grid { Margin = new Thickness(0, 2, 0, 0), Height = 28 };
             cell.Children.Add(bar); cell.Children.Add(r); r.Margin = new Thickness(3, 0, 6, 0);
@@ -176,17 +216,26 @@ public sealed class MeterDetail : Border
         }
     }
 
+    /// <summary>How many of its hits were lucky, and their share (a Lucky Strike is the extra blow itself: it has none).</summary>
+    static TextBlock LuckyCell(long hits, long lucky)
+    {
+        var t = Txt("", 12, Styles.Soft, al: TextAlignment.Right); if (hits == 0) { t.Text = "-"; return t; }
+        t.Inlines.Add(new System.Windows.Documents.Run(lucky.ToString("N0")) { Foreground = Hex(lucky > 0 ? "#5BE08A" : Styles.Soft), FontWeight = FontWeights.SemiBold }); t.Inlines.Add("  " + Pct((double)lucky / hits)); return t;
+    }
+
     /// <summary>The numbers of one skill, under its row when it is clicked.</summary>
     UIElement SkillCard((int Id, string Name, string Icon, long Damage, long Heal, long Hits, long Crits, long Lucky, long Max) s, DetailData d)
     {
         long v = s.Damage > 0 ? s.Damage : s.Heal;
         var g = new UniformGrid4();
         void Add(string name, string value) { var c = new StackPanel { Margin = new Thickness(6, 4, 6, 4) }; c.Children.Add(Txt(name, 10.5, Styles.Soft)); c.Children.Add(Txt(value, 13, Styles.Ink, FontWeights.SemiBold)); g.Add(c); }
-        Add(T("Golpes", "Hits"), s.Hits.ToString("N0"));
-        Add(T("Crítico", "Crit"), s.Hits > 0 ? Pct((double)s.Crits / s.Hits) : "-");
-        Add(T("Suerte", "Lucky"), s.Hits > 0 ? Pct((double)s.Lucky / s.Hits) : "-");
+        long strikes = d.Strikes.GetValueOrDefault(s.Id), blows = s.Hits > 0 ? s.Hits : strikes; // a skill that is only luck's extra blow has no hits of its own
+        Add(T("Golpes", "Hits"), blows.ToString("N0"));
+        Add(T("Críticos en total", "Crits in total"), s.Hits > 0 ? $"{s.Crits:N0}  ·  {Pct((double)s.Crits / s.Hits)}" : "-");
+        Add(T("Suerte en total", "Lucky in total"), s.Hits > 0 ? $"{s.Lucky:N0}  ·  {Pct((double)s.Lucky / s.Hits)}" : "-");
+        if (s.Hits > 0 && s.Damage > 0 && d.SkillBoth.TryGetValue(s.Id, out long both)) Add(T("Ambos a la vez", "Both at once"), $"{both:N0}  ·  {Pct((double)both / s.Hits)}");
         Add(T("Máximo", "Max"), MeterLook.Short(s.Max));
-        Add(T("Promedio", "Average"), s.Hits > 0 ? MeterLook.Short((double)v / s.Hits) : "-");
+        Add(T("Promedio", "Average"), blows > 0 ? MeterLook.Short((double)v / blows) : "-");
         Add(s.Damage > 0 ? "DPS" : "HPS", MeterLook.Short(v / Math.Max(1, d.Seconds)));
         Add(T("Del total", "Of total"), Pct((double)s.Damage / Math.Max(1, d.Damage)));
         Add(T("Curación", "Healing"), s.Heal > 0 ? MeterLook.Short(s.Heal) : "-");
@@ -218,6 +267,20 @@ public sealed class MeterDetail : Border
                 }
                 all.Children.Add(top);
             }
+        }
+        int place = 1; // right under the figures, before its strongest hits
+        if (d.Charged != null && Charges.All.Any(r => r.Gives.Contains(s.Id) || r.Sources.Contains(s.Id)))
+            foreach (var c in d.Charged().Where(c => c.Rule.Gives.Contains(s.Id) || c.Rule.Sources.Contains(s.Id))) all.Children.Insert(place++, ChargeCard(c, d, s.Id));
+        if (d.Log != null && Procs.All.Any(r => r.Stages.Contains(s.Id) || r.Sources.Any(f => f.Contains(s.Id))) && Procs.Sum(d.Log()) is { } proc)
+        {
+            if (proc.Rule.Stages.Contains(s.Id)) { var pc = ProcCard(proc, d); ((FrameworkElement)pc).Margin = new Thickness(6, 4, 6, 6); all.Children.Insert(place, pc); }
+            else if (proc.BySkill.TryGetValue(s.Id, out var mine)) all.Children.Insert(place, SetOff(proc, mine, d));
+        }
+        if (d.Echo != null && Echoes.About(s.Id) && d.Echo() is { } echo) { var ec = EchoCard(echo, d); ec.Margin = new Thickness(6, 4, 6, 6); all.Children.Insert(place, ec); }
+        if (d.Log != null && s.Damage > 0)
+        {
+            var see = Txt(T("Ver todos sus golpes  ›", "See all its hits  ›"), 12, Styles.Accent, FontWeights.SemiBold); see.Cursor = Cursors.Hand; see.HorizontalAlignment = HorizontalAlignment.Left; see.Margin = new Thickness(8, 2, 8, 8);
+            see.MouseLeftButtonUp += (_, e) => { e.Handled = true; Tab = 2; hitLog.Only(s.Id); Set(last); }; all.Children.Add(see);
         }
         return new Border { Child = all, Background = Hex("#FFFFFF", .04), BorderBrush = Hex(Styles.Accent, .35), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 2, 0, 4), Padding = new Thickness(2) };
     }
@@ -584,8 +647,35 @@ public sealed class MeterDetail : Border
     void Hits(StackPanel p, DetailData d)
     {
         double h = Math.Max(1, d.Hits);
-        Bars(p, new[] { (T("Crítico", "Critical"), d.Crits / h, "#4A9BE8"), (T("Suerte", "Lucky"), d.Lucky / h, "#3CCB94"), (T("Fallados", "Missed"), d.Misses / h, "#EE6B6B") });
-        Pairs(p, new[] { (T("Golpes", "Hits"), d.Hits.ToString("N0")), (T("Golpe máximo", "Biggest hit"), MeterLook.Short(d.Max)), (T("Daño de suerte", "Lucky damage"), MeterLook.Short(d.LuckyDamage)), (T("Enemigos derrotados", "Kills"), d.Kills.ToString()), (T("Curación hecha", "Healing done"), MeterLook.Short(d.Heal)), (T("Tiempo activo", "Active time"), MeterLook.Clock(d.Active * d.Seconds)) });
+        // Each hit is in one box only, so the four add up to the total; the totals of critical and lucky go under them with their sum.
+        string N(long v) => v.ToString("N0"); bool known = d.Both >= 0; long both = Math.Max(0, d.Both), onlyCrit = d.Crits - both, onlyLucky = d.Lucky - both, normal = d.Hits - onlyCrit - onlyLucky - both;
+        var line = new WrapPanel { Margin = new Thickness(1, 0, 0, 7) };
+        line.Children.Add(Txt(N(d.Hits), 20, Styles.Ink, FontWeights.Bold)); var what = Txt(known ? T("golpes en total, repartidos así:", "hits in total, made of:") : T("golpes en total", "hits in total"), 12, Styles.Soft); what.Margin = new Thickness(7, 9, 0, 0); line.Children.Add(what); p.Children.Add(line);
+        if (known)
+        {
+            var kinds = new UniformGrid4 { Margin = new Thickness(0, 0, 0, 8) };
+            foreach (var (n, count, col) in new[] { (T("Normales", "Normal"), normal, Styles.Ink), (T("Solo crítico", "Only crit"), onlyCrit, "#FF7A5C"), (T("Solo suerte", "Only lucky"), onlyLucky, "#5BE08A"), (T("Crítico y suerte", "Crit and lucky"), both, "#F2C230") })
+            {
+                var s = new StackPanel(); s.Children.Add(Txt(n, 10.5, Styles.Soft)); s.Children.Add(Txt(N(count), 17, col, FontWeights.Bold)); s.Children.Add(Txt(Pct(count / h), 10.5, Styles.Soft));
+                kinds.Add(new Border { Child = s, Background = Hex("#FFFFFF", .045), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 6, 9, 7), Margin = new Thickness(0, 0, 6, 0) });
+            }
+            p.Children.Add(kinds);
+        }
+        string Total(string name, long all, long only) => $"{name}:  {N(all)}" + (known && both > 0 ? $"   ({N(only)} + {N(both)})" : "");
+        Bars(p, new[] { (Total(T("Críticos en total", "Crits in total"), d.Crits, onlyCrit), d.Crits / h, "#4A9BE8"), (Total(T("Suerte en total", "Lucky in total"), d.Lucky, onlyLucky), d.Lucky / h, "#3CCB94"), (T("Fallados", "Missed") + $":  {N(d.Misses)}", d.Misses / h, "#EE6B6B") });
+        Pairs(p, new[] { ("Lucky Strikes", d.Strikes.Count == 0 && d.Lucky > 0 ? "-" : d.Strikes.Values.Sum().ToString("N0")), (T("Golpe máximo", "Biggest hit"), MeterLook.Short(d.Max)), (T("Daño de suerte", "Lucky damage"), MeterLook.Short(d.LuckyDamage)), (T("Enemigos derrotados", "Kills"), d.Kills.ToString()), (T("Curación hecha", "Healing done"), MeterLook.Short(d.Heal)), (T("Tiempo activo", "Active time"), MeterLook.Clock(d.Active * d.Seconds)) });
+    }
+
+    /// <summary>Under the summary: each hit. The list is the same one from one refresh to the next, so it keeps its place.</summary>
+    void EachHit(StackPanel p, DetailData d)
+    {
+        var title = Txt(T("GOLPE POR GOLPE", "HIT BY HIT"), 10.5, Styles.Soft, FontWeights.SemiBold); title.Margin = new Thickness(0, 14, 0, 7); p.Children.Add(title);
+        if (d.Log == null)
+        {
+            p.Children.Add(new TextBlock { Text = d.Me ? T("Esta pelea no tiene los golpes guardados uno por uno.", "This fight does not have its hits saved one by one.") : T("De otros jugadores, los golpes uno por uno se guardan en Stormblade, Twin Striker y Wind Knight. Esta pelea no los tiene.", "For other players, hit by hit is saved for Stormblade, Twin Striker and Wind Knight. This fight does not have it."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap });
+            return;
+        }
+        (hitLog.Parent as Panel)?.Children.Remove(hitLog); hitLog.Show(d.Log(), d.Names); p.Children.Add(hitLog);
     }
 
     void Defense(StackPanel p, DetailData d)
@@ -604,12 +694,237 @@ public sealed class MeterDetail : Border
         Bars(p, d.Wounds.Select(w => ($"{w.Name}  ·  {MeterLook.Short(w.Amount)}", (double)w.Amount / most, "#B3343F")).ToArray());
     }
 
+    /// <summary>A skill that comes out by itself: how many times, what filled its counter and after which skill it came out.</summary>
+    static UIElement ChargeCard(Charges.Summary c, DetailData d, int looking = 0)
+    {
+        var s = new StackPanel(); string icon = d.Names?.SkillIcon(c.Rule.Gives[0]) ?? "";
+        var head = new StackPanel { Orientation = Orientation.Horizontal }; head.Children.Add(Icon(icon, c.Rule.Name, 20)); head.Children.Add(Txt(c.Rule.Name, 13, Styles.Ink, FontWeights.SemiBold));
+        var times = Txt((c.Rule.Spends > 0 ? T($"salió {c.Times} {(c.Times == 1 ? "vez" : "veces")}", $"came out {c.Times}×") : T($"se cargó {c.Times} {(c.Times == 1 ? "vez" : "veces")}", $"got ready {c.Times}×")) + (c.Times > 1 ? T($"  ·  cada {d.Seconds / c.Times:0.0} s", $"  ·  every {d.Seconds / c.Times:0.0} s") : ""), 12.5, Styles.Accent, FontWeights.SemiBold);
+        times.Margin = new Thickness(10, 0, 0, 0); times.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(times); s.Children.Add(head);
+        s.Children.Add(new TextBlock { Text = T(c.Rule.HowEs, c.Rule.HowEn), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 5) });
+        if (c.Rule.Lands && c.Times > 0) s.Children.Add(Landed(c, d));
+        string Named(int id) => id == 0 ? (c.Rule.LuckyOnly ? T("Sin identificar", "Not identified") : T("Sin golpe visto", "No hit seen")) : d.Names?.SkillName(id, false) ?? "#" + id;
+        s.Children.Add(Row((Txt(T("Lo cargó", "Charged by"), 10.5, Styles.Soft), 0), (Txt(c.Rule.LuckyOnly ? T("Con suerte", "Lucky hits") : T("Golpes", "Hits"), 10.5, Styles.Soft, al: TextAlignment.Right), 74), (Txt(T("Cargas", "Charges"), 10.5, Styles.Soft, al: TextAlignment.Right), 60), (Txt("%", 10.5, Styles.Soft, al: TextAlignment.Right), 52), (Txt(c.Rule.Spends > 0 ? T("Salió tras", "Came after") : "", 10.5, Styles.Soft, al: TextAlignment.Right), 74)));
+        foreach (int id in c.From.Select(f => f.Skill).Union(c.After.Select(a => a.Skill)).OrderBy(i => i == 0))
+        {
+            var f = c.From.FirstOrDefault(x => x.Skill == id); int a = c.After.FirstOrDefault(x => x.Skill == id).Times; string ink = id == 0 ? Styles.Soft : id == looking ? Styles.Accent : Styles.Ink;
+            var line = Row((Txt(Named(id), 12, ink), 0), (Txt(id == 0 ? "-" : f.Hits.ToString("N0"), 12, "#5BE08A", al: TextAlignment.Right), 74), (Txt(f.Charges.ToString("N0"), 12, ink, FontWeights.SemiBold, TextAlignment.Right), 60), (Txt(Pct((double)f.Charges / Math.Max(1, c.Total)), 12, Styles.Soft, al: TextAlignment.Right), 52), (Txt(c.Rule.Spends > 0 ? a.ToString("N0") : "", 12, Styles.Ink, al: TextAlignment.Right), 74));
+            line.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(line);
+        }
+        return new Border { Child = s, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = looking != 0 ? new Thickness(6, 4, 6, 6) : new Thickness(0, 0, 0, 8) };
+    }
+
+    /// <summary>Hits that landed, those thrown, all of them counting every enemy, and the damage the missing ones would have done: their own, and the extra blows of luck they would have given.</summary>
+    static (long Did, long Should, long All, long Hits, long Luck) Lost(Charges.Summary c, DetailData d)
+    {
+        var mine = d.Skills.Where(k => c.Rule.Gives.Contains(k.Id)).ToList();
+        long all = mine.Sum(k => k.Hits), did = d.Landed != null ? c.Rule.Gives.Sum(id => d.Landed.GetValueOrDefault(id)) : all;
+        long should = Math.Max(Charges.Thrown(c, d.Charged()), Math.Min(did, 2L * c.Times)); if (did > should) should = did; long missing = should - did;
+        if (missing == 0 || all == 0) return (did, should, all, 0, 0);
+        // Each lucky hit gives one extra blow: only the skills that are nothing but that blow say how much it is worth.
+        var extra = d.Skills.Where(k => k.Hits == 0 && d.Strikes.GetValueOrDefault(k.Id) > 0).ToList(); double blows = extra.Sum(k => (double)d.Strikes[k.Id]);
+        double blow = blows > 0 ? extra.Sum(k => (double)k.Damage) / blows : 0;
+        return (did, should, all, (long)((double)missing * mine.Sum(k => k.Damage) / all), (long)(missing * ((double)mine.Sum(k => k.Lucky) / all) * blow));
+    }
+
+    /// <summary>Damage lost: hits done and those there should be, the damage of the missing ones, and what else they would have brought.</summary>
+    sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null);
+    /// <summary>Hits the game ate, of one skill: how many of those there should be, their damage and when.</summary>
+    sealed record Gone(int Skill, long Should, long Missing, long Damage, float[] When);
+    static Loss LossOf(DetailData d)
+    {
+        if (d.Damage <= 0) return null;
+        if (d.Charged?.Invoke().FirstOrDefault(x => x.Rule.Lands && x.Times > 0) is { } c) { var (did, should, _, hits, luck) = Lost(c, d); return did == 0 ? null : new(c.Rule.Gives[0], c.Rule.Name, did, should, hits, luck, c, new() { new(c.Rule.Gives[0], should, should - did, hits + luck, d.Eaten?.Invoke(c.At) ?? Array.Empty<float>()) }); }
+        if (d.Log?.Invoke() is { Length: > 0 } log && Procs.Sum(log) is { Halves.Count: > 0 } p)
+        {
+            var (own, added) = p.Lost(); long all = p.Halves.Sum(h => 2L * h.Uses);
+            return new(p.Rule.Twice[0], StageName(d, p.Rule.Twice[0]), all - p.Missing, all, own, added, null, p.Halves.Select(h => { var s = p.BySkill.GetValueOrDefault(h.Skill); return new Gone(h.Skill, 2L * h.Uses, h.Missing, s.Hits > 0 ? (long)((double)h.Missing * (s.Own + s.Added) / s.Hits) : 0, h.When); }).ToList());
+        }
+        if (d.Echo?.Invoke() is { } e) { long all = e.Parts.Sum(x => (long)x.Should); return new(e.Rule.Echo, Named(d, e.Rule.Echo), all - e.Missing, all, e.Lost, 0, null, e.Parts.Select(x => new Gone(x.Skill, x.Should, x.Missing, x.Lost, x.When)).ToList(), e); }
+        return null;
+    }
+    /// <summary>A skill's name without what goes in brackets.</summary>
+    static string Named(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*\((Talent|Leap|Crash Down)\)$", "");
+    static string StageName(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*-\s*Stage \d+$", "");
+
+    /// <summary>The damage lost with the hits that reached nobody, and the DPS there would be with them.</summary>
+    static UIElement LostCard(DetailData d)
+    {
+        if (LossOf(d) is not { } loss) return null;
+        var c = loss.Charge; long did = loss.Did, should = loss.Should, hits = loss.Hits, luck = loss.More, missing = should - did, lost = hits + luck;
+        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; bool clean = missing == 0; double gain = (double)lost / d.Damage;
+        var s = new StackPanel();
+        // Title, and the damage lost at the right.
+        var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition()); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(Icon(d.Names?.SkillIcon(loss.Skill) ?? "", loss.Name, 26));
+        var names = new StackPanel(); names.Children.Add(Txt(clean ? d.Me ? T("No perdiste daño", "No damage lost") : T("No perdió daño", "No damage lost") : d.Me ? T("Daño que perdiste", "Damage you lost") : T("Daño que perdió", "Damage lost"), 14, Styles.Ink, FontWeights.SemiBold));
+        names.Children.Add(Txt(loss.Echo != null ? clean ? T("Salieron todos sus golpes extra", "Every extra blow came out") : T("Golpes extra que no salieron", "Extra blows that did not come out") : clean ? T($"Pegaron todos: {loss.Name}", $"Every {loss.Name} landed") : c != null ? T($"{loss.Name} que salieron y no pegaron", $"{loss.Name} thrown that hit nobody") : T($"Segundos golpes de {loss.Name} que no salieron", $"Second hits of {loss.Name} that did not come"), 11, Styles.Soft)); title.Children.Add(names); head.Children.Add(title);
+        var big = Txt(clean ? "0" : "− " + MeterLook.Short(lost), 22, clean ? good : bad, FontWeights.Bold, TextAlignment.Right); big.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(big, 1); head.Children.Add(big); s.Children.Add(head);
+        // The DPS there was, an arrow, and the DPS without losing them.
+        if (!clean)
+        {
+            var g = new Grid { Margin = new Thickness(0, 10, 0, 0) }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+            Border Side(string name, string value, string color, string more)
+            {
+                var b = new StackPanel(); b.Children.Add(Txt(name, 10.5, Styles.Soft)); var l = new StackPanel { Orientation = Orientation.Horizontal }; l.Children.Add(Txt(value, 19, color, FontWeights.Bold));
+                if (more != "") l.Children.Add(new Border { Background = Hex(good, .16), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(9, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Txt(more, 11, good, FontWeights.SemiBold) });
+                b.Children.Add(l); return new Border { Child = b, Background = Hex("#FFFFFF", .05), CornerRadius = new CornerRadius(7), Padding = new Thickness(11, 7, 11, 8) };
+            }
+            g.Children.Add(Side(d.Me ? T("Tu DPS", "Your DPS") : T("Su DPS", "Their DPS"), MeterLook.Short(d.Dps), Styles.Ink, ""));
+            var arrow = new TextBlock { Text = "\uE72A", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(arrow, 1); g.Children.Add(arrow);
+            var then = Side(T("Sin perder nada", "Losing nothing"), "≈ " + MeterLook.Short((long)(d.Dps * (1 + gain))), good, $"+{Pct(gain)}"); Grid.SetColumn(then, 2); g.Children.Add(then); s.Children.Add(g);
+        }
+        // Of the hits thrown, those that landed.
+        var bar = new Grid { Height = 9, Margin = new Thickness(0, 11, 0, 5) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(did, GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(missing, GridUnitType.Star) });
+        bar.Children.Add(new Border { Background = Hex(good, .85), CornerRadius = clean ? new CornerRadius(4.5) : new CornerRadius(4.5, 0, 0, 4.5) });
+        if (!clean) { var red = new Border { Background = Hex(bad, .9), CornerRadius = new CornerRadius(0, 4.5, 4.5, 0), Margin = new Thickness(2, 0, 0, 0) }; Grid.SetColumn(red, 1); bar.Children.Add(red); }
+        s.Children.Add(bar);
+        s.Children.Add(Row((Txt(T($"{did:N0} pegaron", $"{did:N0} landed"), 11.5, good, FontWeights.SemiBold), 0), (Txt(clean ? "" : T($"{missing:N0} no pegaron · {Pct((double)missing / should)}", $"{missing:N0} missed · {Pct((double)missing / should)}"), 11.5, soft, FontWeights.SemiBold, TextAlignment.Right), 200)));
+        if (!clean)
+        {
+            var from = Txt(T($"Por el golpe {MeterLook.Short(hits)}", $"From the hit {MeterLook.Short(hits)}") + (luck > 0 ? c == null ? T($"  ·  por los Formless Flame Slash que habrían disparado {MeterLook.Short(luck)}", $"  ·  from the Formless Flame Slash they would have set off {MeterLook.Short(luck)}") : T($"  ·  por los Lucky Strike que habrían dado {MeterLook.Short(luck)}", $"  ·  from the Lucky Strikes they would have given {MeterLook.Short(luck)}") : "") + T(".  Calculado con el golpe promedio.", ".  Worked out with the average hit."), 11, Styles.Soft);
+            from.TextWrapping = TextWrapping.Wrap; from.Margin = new Thickness(0, 7, 0, 0); s.Children.Add(from);
+        }
+        // The charges for the next skill: they come with each one thrown, so missing does not lose any; what can be lost is a whole one, ready and not used in time.
+        if (!clean)
+        {
+            s.Children.Add(new Border { Height = 1, Background = Hex("#FFFFFF", .08), Margin = new Thickness(0, 11, 0, 8) });
+            TextBlock Col(string t, string color, double size = 12) => Txt(t, size, color, size > 11 ? FontWeights.SemiBold : null, TextAlignment.Right);
+            s.Children.Add(Row((Txt(T("Lo que se comió el juego", "What the game ate"), 10.5, Styles.Soft), 0), (Col(T("Salieron", "Came out"), Styles.Soft, 10.5), 100), (Col(T("Faltaron", "Missing"), Styles.Soft, 10.5), 80), (Col(T("Daño", "Damage"), Styles.Soft, 10.5), 80)));
+            foreach (var h in loss.Rows)
+            {
+                var l = Row((Txt(c != null ? loss.Name : Named(d, h.Skill), 12, Styles.Ink), 0), (Txt(T($"{h.Should - h.Missing:N0} de {h.Should:N0}", $"{h.Should - h.Missing:N0} of {h.Should:N0}"), 12, Styles.Soft, al: TextAlignment.Right), 100), (Col(h.Missing == 0 ? "0" : h.Missing.ToString("N0"), h.Missing == 0 ? good : soft), 80), (Col(h.Missing == 0 ? "-" : "− " + MeterLook.Short(h.Damage), h.Missing == 0 ? Styles.Soft : soft), 80));
+                l.Margin = new Thickness(0, 4, 0, 0); s.Children.Add(l);
+                if (h.When.Length == 0) continue;
+                // The moments, so they can be found in a video or in the graph.
+                var at = h.When.GroupBy(t => MeterLook.Clock(t)).Select(g => g.Count() > 1 ? $"{g.Key} ×{g.Count()}" : g.Key).ToList(); const int most = 24;
+                var when = Txt(string.Join("   ", at.Take(most)) + (at.Count > most ? T($"   y {at.Count - most} más", $"   and {at.Count - most} more") : ""), 11, Styles.Soft); when.TextWrapping = TextWrapping.Wrap; when.Margin = new Thickness(0, 2, 0, 3); s.Children.Add(when);
+            }
+            var why = Txt(T("A veces el juego se come golpes aunque uses bien la habilidad; los jugadores lo achacan al lag del servidor. No es un error de rotación.", "The game sometimes eats hits even when the skill is used well; players put it down to server lag. It is not a rotation mistake."), 11, Styles.Soft); why.TextWrapping = TextWrapping.Wrap; why.Margin = new Thickness(0, 7, 0, 0); s.Children.Add(why);
+        }
+        if (c != null && d.Charged().FirstOrDefault(x => x.Rule != c.Rule && x.Rule.Sources.SequenceEqual(c.Rule.Gives)) is { } next)
+        {
+            string name = d.Names?.SkillName(next.Rule.Gives[0], false) ?? next.Rule.Name; int wasted = Charges.Wasted(next.At, d.Casts.Where(x => x.Name == name).Select(x => x.T));
+            s.Children.Add(new Border { Height = 1, Background = Hex("#FFFFFF", .08), Margin = new Thickness(0, 11, 0, 9) });
+            var g = new Grid(); foreach (double w in new[] { 1.0, 1, 1 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w, GridUnitType.Star) });
+            void Cell(int at, string label, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(label, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 15, color, FontWeights.Bold)); Grid.SetColumn(b, at); g.Children.Add(b); }
+            Cell(0, T($"Cargas de {name}", $"{name} charges"), (next.Total + next.Times).ToString("N0"), Styles.Ink);
+            Cell(1, T("Cargas perdidas", "Charges lost"), wasted == 0 ? "0" : (wasted * 21).ToString("N0"), wasted == 0 ? good : bad);
+            Cell(2, T($"{name} perdidos", $"{name} lost"), T($"{wasted} de {next.Times}", $"{wasted} of {next.Times}"), wasted == 0 ? good : bad); s.Children.Add(g);
+            var why = Txt(wasted == 0 ? T("Los que no pegan también dan su carga.", "Those that miss give their charge too.") : T($"Se cargó otro sin haber tirado el anterior: solo se guarda uno.", "Another got ready before the last one was used: only one is kept."), 11, Styles.Soft); why.TextWrapping = TextWrapping.Wrap; why.Margin = new Thickness(0, 6, 0, 0); s.Children.Add(why);
+        }
+        string edge = clean ? good : bad;
+        return new Border { Child = s, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(13, 11, 13, 12), CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), BorderBrush = Hex(edge, .35),
+            Background = new LinearGradientBrush(((SolidColorBrush)Hex(edge, .13)).Color, ((SolidColorBrush)Hex(edge, .03)).Color, 0) };
+    }
+
+    /// <summary>What it did against what it should have done: the hits it threw are known by the charges they give to the next skill, even when they reach nobody.</summary>
+    static UIElement Landed(Charges.Summary c, DetailData d)
+    {
+        var (did, should, all, hits, luck) = Lost(c, d); long missing = should - did;
+        const string bad = "#EE9B9B", good = "#5BE08A";
+        var s = new StackPanel(); var top = new UniformGrid4 { Margin = new Thickness(0, 0, 0, 6) };
+        void Box(string name, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(name, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 15, color, FontWeights.Bold)); top.Add(b); }
+        Box(d.Me ? T("Hiciste", "You did") : T("Hizo", "Did"), did.ToString("N0"), Styles.Ink); Box(d.Me ? T("Debiste hacer", "Should be") : T("Debió hacer", "Should be"), should.ToString("N0"), Styles.Ink);
+        Box(T("Faltaron", "Missing"), missing == 0 ? "0" : $"{missing:N0} · {Pct((double)missing / should)}", missing == 0 ? good : bad);
+        Box(T("Daño que faltó", "Damage missed"), missing == 0 || did == 0 ? "-" : "≈ " + MeterLook.Short(hits + luck), missing == 0 ? Styles.Soft : bad);
+        s.Children.Add(top);
+        long twice = should - c.Times, once = c.Times - twice; // with its buff it throws two, without it one
+        void Line(string name, string value, string color) { var l = Row((Txt(name, 12, Styles.Ink), 0), (Txt(value, 12, color, al: TextAlignment.Right), 160)); l.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(l); }
+        Line(T("Con Stormflash salen 2", "With Stormflash, 2 come out"), T($"{twice:N0} veces = {twice * 2:N0}", $"{twice:N0}× = {twice * 2:N0}"), Styles.Ink);
+        Line(T("Sin Stormflash sale 1", "Without Stormflash, 1 comes out"), T($"{once:N0} veces = {once:N0}", $"{once:N0}× = {once:N0}"), Styles.Ink);
+        if (d.Landed != null ? all > did : did > should) s.Children.Add(new TextBlock { Text = d.Landed != null ? T($"Uno que pega a varios enemigos a la vez cuenta una sola vez. Contando a todos fueron {all:N0} golpes.", $"One that reaches several enemies at once counts once. Counting them all, {all:N0} hits.") : T("Pegó a varios enemigos a la vez, por eso hay más golpes que salidas.", "It hit several enemies at once, so there are more hits than times it came out."), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        return new Border { Child = s, Background = Hex("#FFFFFF", .04), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 7, 9, 8), Margin = new Thickness(0, 2, 0, 8) };
+    }
+
+    /// <summary>For one skill: how often its hits set the blow off, what that added, and the hits it lost.</summary>
+    static UIElement SetOff(Procs.Summary c, Procs.Source m, DetailData d)
+    {
+        const string good = "#5BE08A", bad = "#EE9B9B"; var s = new StackPanel();
+        var head = new StackPanel { Orientation = Orientation.Horizontal }; head.Children.Add(Icon(d.Names?.SkillIcon(c.Rule.Stages[0]) ?? "", c.Rule.Name, 20)); head.Children.Add(Txt(T($"Dispara {c.Rule.Name}", $"Sets off {c.Rule.Name}"), 13, Styles.Ink, FontWeights.SemiBold)); s.Children.Add(head);
+        var top = new UniformGrid4 { Margin = new Thickness(0, 7, 0, 0) }; void Box(string name, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(name, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 14, color, FontWeights.Bold)); top.Add(b); }
+        Box(T("Lo disparó", "Set it off"), T($"{m.Fired:N0} de {m.Hits:N0}", $"{m.Fired:N0} of {m.Hits:N0}"), good); Box("%", Pct((double)m.Fired / Math.Max(1, m.Hits)), Styles.Ink);
+        Box(T("Daño que sumó", "Damage added"), MeterLook.Short(m.Added), Styles.Ink); Box(T("Con su daño propio", "With its own damage"), $"{MeterLook.Short(m.Own + m.Added)} · {Pct((double)(m.Own + m.Added) / Math.Max(1, d.Damage))}", Styles.Ink); s.Children.Add(top);
+        if (c.Halves.FirstOrDefault(h => h.Skill == m.Skill) is { Uses: > 0 } h2)
+        {
+            s.Children.Add(new Border { Height = 1, Background = Hex("#FFFFFF", .08), Margin = new Thickness(0, 9, 0, 6) });
+            s.Children.Add(Row((Txt(T($"Segundos golpes que no salieron, en {h2.Uses:N0} usos", $"Second hits that did not come, in {h2.Uses:N0} uses"), 12, Styles.Ink), 0), (Txt(h2.Missing.ToString("N0"), 12, h2.Missing == 0 ? good : bad, FontWeights.SemiBold, TextAlignment.Right), 80)));
+        }
+        return new Border { Child = s, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(6, 4, 6, 6) };
+    }
+
+    /// <summary>A blow other hits set off: how many, with how many blades, and what each skill got from it.</summary>
+    static UIElement ProcCard(Procs.Summary c, DetailData d)
+    {
+        const string good = "#5BE08A", bad = "#EE9B9B"; var s = new StackPanel(); string Named(int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*-\s*Stage \d+$", "");
+        var head = new StackPanel { Orientation = Orientation.Horizontal }; head.Children.Add(Icon(d.Names?.SkillIcon(c.Rule.Stages[0]) ?? "", c.Rule.Name, 20)); head.Children.Add(Txt(c.Rule.Name, 13, Styles.Ink, FontWeights.SemiBold));
+        var times = Txt(T($"salió {c.Fired:N0} veces  ·  cada {d.Seconds / c.Fired:0.0} s", $"came out {c.Fired:N0}×  ·  every {d.Seconds / c.Fired:0.0} s"), 12, good, FontWeights.SemiBold); times.Margin = new Thickness(10, 0, 0, 0); times.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(times); s.Children.Add(head);
+        s.Children.Add(new TextBlock { Text = T(c.Rule.HowEs, c.Rule.HowEn), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
+        var top = new UniformGrid4(); void Box(string name, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(name, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 15, color, FontWeights.Bold)); top.Add(b); }
+        Box(d.Me ? T("De tu daño", "Of your damage") : T("De su daño", "Of their damage"), Pct((double)c.Damage / Math.Max(1, d.Damage)), Styles.Ink);
+        for (int i = 0; i < 3; i++) Box(T(i == 0 ? "Con 1 golpe" : $"Con {i + 1} golpes", i == 0 ? "With 1 hit" : $"With {i + 1} hits"), $"{c.ByStage[i]:N0} · {(double)c.ByStage[i] / c.Fired * 100:0}%", Styles.Ink);
+        s.Children.Add(new Border { Child = top, Background = Hex("#FFFFFF", .04), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 7, 9, 8), Margin = new Thickness(0, 0, 0, 7) });
+        TextBlock Cell(string t, string color, double size = 12, FontWeight? w = null) => Txt(t, size, color, w, TextAlignment.Right);
+        s.Children.Add(Row((Txt(T("Lo disparó", "Set off by"), 10.5, Styles.Soft), 0), (Cell(T("Golpes", "Hits"), Styles.Soft, 10.5), 58), (Cell(T("Dispararon", "Set it off"), Styles.Soft, 10.5), 72), (Cell("%", Styles.Soft, 10.5), 52), (Cell(T("Daño propio", "Own damage"), Styles.Soft, 10.5), 82), (Cell(T("Daño que sumó", "Damage added"), Styles.Soft, 10.5), 96)));
+        foreach (var f in c.From)
+        {
+            var line = Row((Txt(Named(f.Skill), 12, Styles.Ink), 0), (Cell(f.Hits.ToString("N0"), Styles.Ink), 58), (Cell(f.Fired.ToString("N0"), good, 12, FontWeights.SemiBold), 72), (Cell($"{(double)f.Fired / f.Hits * 100:0}%", Styles.Soft), 52), (Cell(MeterLook.Short(f.Own), Styles.Soft), 82), (Cell(MeterLook.Short(f.Added), Styles.Ink, 12, FontWeights.SemiBold), 96));
+            line.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(line);
+        }
+        // What may be lost: blades that did not come.
+        s.Children.Add(new Border { Height = 1, Background = Hex("#FFFFFF", .08), Margin = new Thickness(0, 9, 0, 6) });
+        void Line(string name, string value, string color) { var l = Row((Txt(name, 12, Styles.Ink), 0), (Txt(value, 12, color, FontWeights.SemiBold, TextAlignment.Right), 160)); l.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(l); }
+        Line(T("Golpes que no llegaron", "Hits that did not come"), c.Short == 0 ? "0" : T($"{c.Short:N0} de {c.Blades + c.Short:N0}", $"{c.Short:N0} of {c.Blades + c.Short:N0}"), c.Short == 0 ? good : bad);
+        return new Border { Child = s, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 0, 0, 8) };
+    }
+
+    /// <summary>A blow that repeats the strong hit of another: how many came out, those that did not, and which skill before makes it hit hardest.</summary>
+    static Border EchoCard(Echoes.Summary c, DetailData d)
+    {
+        const string good = "#5BE08A", bad = "#EE9B9B"; var s = new StackPanel(); string name = Named(d, c.Rule.Echo), strong = Named(d, c.Rule.Strong); int gone = c.Should - c.Fired;
+        var head = new StackPanel { Orientation = Orientation.Horizontal }; head.Children.Add(Icon(d.Names?.SkillIcon(c.Rule.Strong) ?? "", name, 20)); head.Children.Add(Txt(name, 13, Styles.Ink, FontWeights.SemiBold));
+        var times = Txt(T($"salió {c.Fired:N0} veces  ·  cada {d.Seconds / Math.Max(1, c.Fired):0.0} s", $"came out {c.Fired:N0}×  ·  every {d.Seconds / Math.Max(1, c.Fired):0.0} s"), 12, good, FontWeights.SemiBold); times.Margin = new Thickness(10, 0, 0, 0); times.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(times); s.Children.Add(head);
+        s.Children.Add(new TextBlock { Text = T(c.Rule.HowEs, c.Rule.HowEn), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 6) });
+        var top = new UniformGrid4(); void Box(string n, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(n, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 15, color, FontWeights.Bold)); top.Add(b); }
+        Box(d.Me ? T("De tu daño", "Of your damage") : T("De su daño", "Of their damage"), Pct((double)c.Damage / Math.Max(1, d.Damage)), Styles.Ink); Box(T("Debió salir", "Should be"), c.Should.ToString("N0"), Styles.Ink);
+        Box(T("Faltaron", "Missing"), gone == 0 ? "0" : $"{gone:N0} · {Pct((double)gone / c.Should)}", gone == 0 ? good : bad); Box(T("Daño que faltó", "Damage missing"), gone == 0 ? "0" : "≈ " + MeterLook.Short(c.Parts[0].Lost), gone == 0 ? good : bad);
+        s.Children.Add(new Border { Child = top, Background = Hex("#FFFFFF", .04), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 7, 9, 8), Margin = new Thickness(0, 0, 0, 7) });
+        TextBlock Cell(string t, string color, double size = 12, FontWeight? w = null) => Txt(t, size, color, w, TextAlignment.Right);
+        if (c.Before.Any(b => b.Skill != 0))
+        {
+            s.Children.Add(Row((Txt(T($"{strong} usado justo después de", $"{strong} used right after"), 10.5, Styles.Soft), 0), (Cell(T("Veces", "Times"), Styles.Soft, 10.5), 60), (Cell(T("Golpe fuerte", "Strong hit"), Styles.Soft, 10.5), 96), (Cell(T("Con su copia", "With its repeat"), Styles.Soft, 10.5), 100)));
+            foreach (var b in c.Before)
+            {
+                var line = Row((Txt(b.Skill == 0 ? T("Sin identificar", "Not known") : Named(d, b.Skill), 12, b.Skill == 0 ? Styles.Soft : Styles.Ink), 0), (Cell(b.Times.ToString("N0"), Styles.Soft), 60), (Cell(MeterLook.Short(b.Own / b.Times), Styles.Ink), 96), (Cell(MeterLook.Short((b.Own + b.Added) / b.Times), good, 12, FontWeights.SemiBold), 100));
+                line.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(line);
+            }
+        }
+        if (c.Parts.Count > 1)
+        {
+            s.Children.Add(new Border { Height = 1, Background = Hex("#FFFFFF", .08), Margin = new Thickness(0, 9, 0, 6) });
+            foreach (var x in c.Parts.Skip(1)) { var l = Row((Txt(T($"{Named(d, x.Skill)}: sale una con cada uso", $"{Named(d, x.Skill)}: one with each use"), 12, Styles.Ink), 0), (Txt(T($"{x.Should - x.Missing:N0} de {x.Should:N0}", $"{x.Should - x.Missing:N0} of {x.Should:N0}"), 12, x.Missing == 0 ? good : bad, FontWeights.SemiBold, TextAlignment.Right), 110)); l.Margin = new Thickness(0, 2, 0, 0); s.Children.Add(l); }
+        }
+        return new Border { Child = s, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 0, 0, 8) };
+    }
+
     void Rotation(StackPanel p, DetailData d)
     {
+        if (d.Charged != null) foreach (var c in d.Charged()) p.Children.Add(ChargeCard(c, d));
+        var casts = d.Casts;
+        if (d.Echo?.Invoke() is { } echo)
+        {
+            p.Children.Add(EchoCard(echo, d));
+            var alone = echo.Rule.Alone.Select(id => d.Names?.SkillName(id, false)).ToHashSet(); casts = casts.Where(x => !alone.Contains(x.Name)).ToList(); // only what is pressed
+        }
+        if (d.Log?.Invoke() is { Length: > 0 } log && Procs.Sum(log) is { } proc)
+        {
+            p.Children.Add(ProcCard(proc, d));
+            var alone = proc.Rule.Stages.Concat(proc.Rule.Alone).Select(id => d.Names?.SkillName(id, false)).ToHashSet(); casts = casts.Where(x => !alone.Contains(x.Name)).ToList(); // only what you press
+        }
         var w = new WrapPanel();
         // Between uses, the dead time: more than 2 s without using anything shows as a gray block with the seconds lost.
         double lost = 0; float prev = -1;
-        foreach (var c in d.Casts)
+        foreach (var c in casts)
         {
             if (prev >= 0 && c.T - prev > 2)
             {
@@ -619,8 +934,8 @@ public sealed class MeterDetail : Border
             prev = c.T;
             var i = Icon(c.Icon, c.Name, 28); ((FrameworkElement)i).Margin = new Thickness(0, 0, 4, 4); ((FrameworkElement)i).ToolTip = $"{MeterLook.Clock(c.T)}  {c.Name}"; w.Children.Add(i);
         }
-        if (d.Casts.Count > 0) p.Children.Add(new TextBlock { Text = T($"{d.Casts.Count} usos · tiempo muerto {MeterLook.Clock(lost)} ({lost / Math.Max(1, d.Seconds) * 100:0}%)", $"{d.Casts.Count} uses · dead time {MeterLook.Clock(lost)} ({lost / Math.Max(1, d.Seconds) * 100:0}%)"), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 0, 0, 6) });
-        if (d.Casts.Count == 0) w.Children.Add(Txt(T("Sin usos todavía", "No uses yet"), 12, Styles.Soft));
+        if (casts.Count > 0) p.Children.Add(new TextBlock { Text = T($"{casts.Count} usos · tiempo muerto {MeterLook.Clock(lost)} ({lost / Math.Max(1, d.Seconds) * 100:0}%)", $"{casts.Count} uses · dead time {MeterLook.Clock(lost)} ({lost / Math.Max(1, d.Seconds) * 100:0}%)"), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 0, 0, 6) });
+        if (casts.Count == 0) w.Children.Add(Txt(T("Sin usos todavía", "No uses yet"), 12, Styles.Soft));
         p.Children.Add(w);
     }
 }
@@ -632,11 +947,70 @@ public sealed class UniformGrid4 : System.Windows.Controls.Primitives.UniformGri
     public void Add(UIElement e) => Children.Add(e);
 }
 
-/// <summary>The DPS second by second (an average of 5 s), with the average as a line.</summary>
+/// <summary>
+/// The DPS second by second (an average of 5 s), with the average as a line. Under it, the moment the pointer is on: its DPS and what hit in those 5 s
+/// (for other players, whose hits are not kept, what they used). Without the pointer, the best moment. It is the same one from one refresh to the next, so the pointer is not lost.
+/// </summary>
 public sealed class DpsGraph : FrameworkElement
 {
-    readonly double[] series; readonly Color color;
-    public DpsGraph(double[] perSecond, Color c) { color = c; series = Smooth(perSecond, 5); }
+    const double Plot = 170, Line = 22; const int Span = 5, Most = 6;
+    double[] series = Array.Empty<double>(); Color color; Meter.HitMark[] log = Array.Empty<Meter.HitMark>(); DetailData data; double pointer = -1;
+    public DpsGraph()
+    {
+        MouseMove += (_, e) => { var p = e.GetPosition(this); Point(p.Y <= Plot ? p.X : -1); };
+        // A refresh takes it out and puts it back: only a pointer that is really away counts.
+        MouseLeave += (_, _) => Dispatcher.BeginInvoke(() => { if (!IsMouseOver) Point(-1); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+    internal void Point(double x) { if (x == pointer) return; pointer = x; InvalidateVisual(); }
+    public void Show(DetailData d, Color c)
+    {
+        if (data != null && data.Uuid != d.Uuid) pointer = -1;
+        data = d; color = c; series = Smooth(d.Series, Span); log = d.Log?.Invoke() ?? Array.Empty<Meter.HitMark>();
+        Height = Plot + 14 + 24 + Most * Line; InvalidateVisual();
+    }
+    protected override HitTestResult HitTestCore(PointHitTestParameters p) => new PointHitTestResult(this, p.HitPoint);
+
+    /// <summary>The second being looked at.</summary>
+    int Moment(double left, double w) => pointer >= 0 ? (int)Math.Round(Math.Clamp((pointer - left) / Math.Max(1, w - left), 0, 1) * (series.Length - 1)) : Array.IndexOf(series, series.Max());
+
+    void DrawMoment(DrawingContext d, int at, double w, double dpi)
+    {
+        SolidColorBrush B(string c, byte a = 255) { var x = Styles.Parse(c); var b = new SolidColorBrush(Color.FromArgb(a, x.R, x.G, x.B)); b.Freeze(); return b; }
+        var ink = B(Styles.Ink); var soft = B(Styles.Soft); double y = Plot + 10;
+        FormattedText F(string s, double size, Brush b, bool strong = false, double room = 0) { var t = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, strong ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), size, b, dpi); if (room > 0) { t.MaxTextWidth = room; t.MaxLineCount = 1; t.Trimming = TextTrimming.CharacterEllipsis; } return t; }
+        double Put(FormattedText t, double x, double top, double h, bool right = false) { d.DrawText(t, new Point(right ? x - t.Width : x, top + (h - t.Height) / 2)); return t.Width; }
+        int from = Math.Max(0, at - Span + 1);
+        d.DrawRoundedRectangle(B("#FFFFFF", 11), null, new Rect(0, y, w, Height - y), 7, 7);
+        double tx = 10; tx += Put(F($"{MeterLook.Clock(from)} – {MeterLook.Clock(at)}", 12.5, ink, true), tx, y + 3, 20) + 10; tx += Put(F(MeterLook.Short(series[at]) + " DPS", 12.5, B(Styles.Accent), true), tx, y + 3, 20) + 10;
+        Put(F(pointer >= 0 ? T($"{MeterLook.Short(data.Series.Skip(from).Take(at - from + 1).Sum())} de daño", $"{MeterLook.Short(data.Series.Skip(from).Take(at - from + 1).Sum())} damage") : T("mejor momento · pasa el cursor por la gráfica", "best moment · move over the graph"), 11.5, soft, false, Math.Max(20, w - tx - 10)), tx, y + 3, 20);
+        y += 26;
+        if (log.Length > 0)
+        {
+            var here = log.Where(h => h.At >= from && h.At < at + 1).GroupBy(h => (h.Skill, h.Buff)).Select(g => (g.Key.Skill, g.Key.Buff, Sum: g.Sum(h => (long)h.Value), N: g.Count(), Crit: g.Count(h => h.Crit), Lucky: g.Count(h => h.Lucky))).OrderByDescending(g => g.Sum).ToList();
+            if (here.Count == 0) { Put(F(T("Ningún golpe en esos segundos.", "No hits in those seconds."), 11.5, soft), 10, y, Line); return; }
+            long all = Math.Max(1, here.Sum(g => g.Sum)), top = Math.Max(1, here[0].Sum); int shown = here.Count > Most ? Most - 1 : here.Count;
+            for (int i = 0; i < shown; i++, y += Line)
+            {
+                var g = here[i]; d.DrawRoundedRectangle(B(Styles.Accent, 30), null, new Rect(6, y + 1, Math.Max(2, (w - 12) * g.Sum / top), Line - 3), 3, 3);
+                if (IconStore.Get(data.Names?.SkillIcon(g.Skill) ?? "") is { } pic) d.DrawImage(pic, new Rect(10, y + 2, 16, 16));
+                Put(F($"{100.0 * g.Sum / all:0}%", 11.5, soft), w - 12, y, Line - 1, true); Put(F(MeterLook.Short(g.Sum), 12, ink, true), w - 48, y, Line - 1, true);
+                // How many hits, and how many of them critical and lucky, each in its color.
+                double x = w - 108; void Say(string s, string c) { x -= Put(F(s, 11, B(c)), x, y, Line - 1, true) + 8; }
+                if (g.Lucky > 0) Say(T($"{g.Lucky} suerte", $"{g.Lucky} lucky"), "#5BE08A"); if (g.Crit > 0) Say(T($"{g.Crit} crít.", $"{g.Crit} crit"), "#FF7A5C"); Say(g.N == 1 ? T("1 golpe", "1 hit") : T($"{g.N} golpes", $"{g.N} hits"), Styles.Soft);
+                Put(F(data.Names?.SkillName(g.Skill, g.Buff) ?? "", 12, ink, false, Math.Max(30, x - 36)), 32, y, Line - 1);
+            }
+            if (shown < here.Count) Put(F(T($"y {here.Count - shown} más · {MeterLook.Short(here.Skip(shown).Sum(g => g.Sum))}", $"and {here.Count - shown} more · {MeterLook.Short(here.Skip(shown).Sum(g => g.Sum))}"), 11.5, soft), 32, y, Line - 1);
+            return;
+        }
+        var used = data.Casts.Where(c => c.T >= from && c.T < at + 1).ToList();
+        if (used.Count == 0) { Put(F(T("Sin habilidades nuevas en esos segundos.", "No new skills in those seconds."), 11.5, soft), 10, y, Line); return; }
+        foreach (var c in used.Take(Most))
+        {
+            if (IconStore.Get(c.Icon) is { } pic) d.DrawImage(pic, new Rect(10, y + 2, 16, 16));
+            Put(F(MeterLook.Clock(c.T), 11.5, soft), w - 12, y, Line - 1, true); Put(F(T("usó ", "used ") + c.Name, 12, ink, false, w - 90), 32, y, Line - 1); y += Line;
+        }
+    }
+    static string T(string es, string en) => LalaOverlay.Language.T(es, en);
     static double[] Smooth(double[] s, int w)
     {
         var r = new double[s.Length]; double sum = 0;
@@ -645,18 +1019,18 @@ public sealed class DpsGraph : FrameworkElement
     }
     protected override void OnRender(DrawingContext d)
     {
-        double w = ActualWidth, h = ActualHeight, left = 38, bottom = 16;
+        double w = ActualWidth, h = Plot, left = 38, bottom = 16;
         var soft = new SolidColorBrush(Styles.Parse(Styles.Soft)); soft.Freeze();
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        FormattedText T(string s) => new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 9.5, soft, dpi);
-        if (series.Length < 2) { d.DrawText(T(LalaOverlay.Language.T("Sin datos todavía", "No data yet")), new Point(left, h / 2)); return; }
+        FormattedText Small(string s) => new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 9.5, soft, dpi);
+        if (series.Length < 2) { d.DrawText(Small(T("Sin datos todavía", "No data yet")), new Point(left, h / 2)); return; }
         double max = Math.Max(1, series.Max()) * 1.1, avg = series.Average();
         var grid = new Pen(new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)), 1); grid.Freeze();
         for (int i = 0; i <= 3; i++)
         {
             double y = (h - bottom) * i / 3;
             d.DrawLine(grid, new Point(left, y), new Point(w, y));
-            var t = T(MeterLook.Short(max * (3 - i) / 3)); d.DrawText(t, new Point(left - t.Width - 4, Math.Max(0, y - t.Height / 2)));
+            var t = Small(MeterLook.Short(max * (3 - i) / 3)); d.DrawText(t, new Point(left - t.Width - 4, Math.Max(0, y - t.Height / 2)));
         }
         double X(int i) => left + (w - left) * i / (series.Length - 1);
         double Y(double v) => (h - bottom) * (1 - v / max);
@@ -669,7 +1043,12 @@ public sealed class DpsGraph : FrameworkElement
         d.DrawGeometry(null, new Pen(new SolidColorBrush(color), 1.6), line);
         var dash = new Pen(new SolidColorBrush(Styles.Parse(Styles.Accent)), 1) { DashStyle = DashStyles.Dash }; dash.Freeze();
         d.DrawLine(dash, new Point(left, Y(avg)), new Point(w, Y(avg)));
-        var a = T(LalaOverlay.Language.T("promedio ", "average ") + MeterLook.Short(avg)); d.DrawText(a, new Point(w - a.Width, Math.Max(0, Y(avg) - a.Height - 1)));
-        for (int i = 0; i <= 4; i++) { int s = (series.Length - 1) * i / 4; var t = T(MeterLook.Clock(s)); d.DrawText(t, new Point(Math.Min(w - t.Width, Math.Max(left, X(s) - t.Width / 2)), h - bottom + 2)); }
+        var a = Small(T("promedio ", "average ") + MeterLook.Short(avg)); d.DrawText(a, new Point(w - a.Width, Math.Max(0, Y(avg) - a.Height - 1)));
+        for (int i = 0; i <= 4; i++) { int s = (series.Length - 1) * i / 4; var t = Small(MeterLook.Clock(s)); d.DrawText(t, new Point(Math.Min(w - t.Width, Math.Max(left, X(s) - t.Width / 2)), h - bottom + 2)); }
+        // The moment being looked at.
+        int at = Moment(left, w); var mark = new SolidColorBrush(Color.FromArgb((byte)(pointer >= 0 ? 200 : 90), 255, 255, 255)); mark.Freeze();
+        int first = Math.Max(0, at - Span + 1); d.DrawRectangle(new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)), null, new Rect(X(first), 0, Math.Max(1, X(at) - X(first)), h - bottom));
+        d.DrawLine(new Pen(mark, 1), new Point(X(at), 0), new Point(X(at), h - bottom)); d.DrawEllipse(Brushes.White, new Pen(new SolidColorBrush(color), 2), new Point(X(at), Y(series[at])), 4, 4);
+        DrawMoment(d, at, w, dpi);
     }
 }
