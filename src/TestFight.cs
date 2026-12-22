@@ -1,13 +1,19 @@
 namespace LalaOverlay;
 
 /// <summary>
-/// A training dummy test as a fight of its own: the stretch of the saved (or still open) fight in which it was done, rebuilt from your hits one by one.
+/// A training dummy test as a fight of its own: the stretch of the saved (or still open) fight in which it was done, rebuilt from the hits one by one.
 /// The test itself only keeps its totals, so nothing is saved twice.
 /// </summary>
 public static class TestFight
 {
-    /// <summary>Cuts the test out of a fight; null when that fight does not have it.</summary>
-    public static Meter.Fight Cut(Meter.Fight f, Meter.Fighter p, Dummy.Test x)
+    /// <summary>Cuts the test out of a fight; null when that fight does not have it. Me: your id in that fight (-1 in a saved one). In a saved fight the others are only known by name.</summary>
+    public static Meter.Fight Cut(Meter.Fight f, long me, Dummy.Test x)
+    {
+        if (x.Mine) return Cut(f, f.People.GetValueOrDefault(me), x);
+        if (f.Saved == null) return Cut(f, f.People.GetValueOrDefault(x.Who), x);
+        return f.People.Values.Where(p => p.Uuid != me && (p.Name == x.WhoName || p.Name == "")).Select(p => Cut(f, p, x)).FirstOrDefault(c => c != null);
+    }
+    static Meter.Fight Cut(Meter.Fight f, Meter.Fighter p, Dummy.Test x)
     {
         if (p == null || p.Log.Count == 0) return null;
         double about = (x.When - f.When).TotalSeconds; if (about < -2 || about > p.Log.Max(h => h.At) + 2) return null; // the pauses are in the hits' times, not in the fight's length
@@ -38,6 +44,7 @@ public static class TestFight
         me.Charged.AddRange(p.Charged.Where(c => c.At >= start - .3 && c.At <= start + end).Select(c => c with { At = (float)(c.At - start) }));
         me.Landed.AddRange(p.Landed.Where(c => c.At >= start - .05 && c.At <= start + x.Seconds + .05).Select(c => ((float)(c.At - start), c.Skill)));
         me.Pressed.AddRange(p.Pressed.Where(c => c.At >= start - 1.5 && c.At <= start + end).Select(c => ((float)(c.At - start), c.Skill)));
+        foreach (var d in p.Falls.Where(d => d.At >= start && d.At <= start + x.Seconds + .05)) { me.Deaths++; me.Falls.Add(new Meter.Fall { At = d.At - start, Blows = d.Blows.Select(b => b with { At = b.At - start }).ToArray() }); }
         r.People[-1] = me; return r;
     }
 
@@ -72,7 +79,7 @@ public static class TestFight
     public static Meter.Fight Find(Dummy.Test x)
     {
         foreach (var e in MeterHistory.List(3000).Where(e => x.When >= e.When.AddSeconds(-2) && x.When <= e.When.AddSeconds(e.Seconds + 3600) && x.When.Date <= e.When.Date.AddDays(1)))
-            if (MeterHistory.Load(e) is { } f && Cut(f, f.People.GetValueOrDefault(-1), x) is { } cut) return cut;
+            if (MeterHistory.Load(e) is { } f && Cut(f, -1, x) is { } cut) return cut;
         return null;
     }
 }

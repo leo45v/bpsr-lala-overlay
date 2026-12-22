@@ -47,6 +47,8 @@ public sealed class Meter
     {
         /// <summary>Your own character.</summary>
         public bool Own;
+        /// <summary>A dummy test was made of them: their hits are kept, whatever their class.</summary>
+        public bool Tested;
         /// <summary>Each hit: of your own character, and of others only for the classes in <see cref="Charges.Knows"/>; in memory only while the fight is recent.</summary>
         public readonly List<HitMark> Log = new();
         /// <summary>The counters that make a skill of yours come out: each change.</summary>
@@ -196,7 +198,8 @@ public sealed class Meter
     public Func<bool> InCombat;
     /// <summary>The game says you are out of combat: the fight ends now instead of after the pause, unless others are still hitting.</summary>
     public void LeftCombat(double t) { if (Now != null && !Now.Ended) Now.OutAt = t; }
-    bool Over(double t) => t > Now.EndsAt || CombatBy == 0 && Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5 || t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause);
+    /// <summary>A fight does not end in the middle of a dummy test, however long the pause: its detail would be cut in two.</summary>
+    bool Over(double t) => !(Dummy.Running && !Dummy.Fresh) && (t > Now.EndsAt || CombatBy == 0 && Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5 || t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause));
     public Fight Now;
     /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
     public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
@@ -333,7 +336,7 @@ public sealed class Meter
     public void Tick(double t) { Clock = t; Dummy.Tick(t, Pause); if (!ReferenceEquals(Dummy.Ended, closed)) { closed = Dummy.Ended; End(); } if (Now != null && !Now.Ended && Over(t)) End(); }
     /// <summary>The last time the meter was looked at or ticked.</summary>
     public double Clock;
-    /// <summary>Training dummy tests (your own damage on dummies).</summary>
+    /// <summary>Training dummy tests (the damage of one player on dummies).</summary>
     public readonly Dummy Dummy = new();
     readonly Dictionary<int, bool> dummies = new();
     /// <summary>Whether a monster is a training dummy (by its name).</summary>
@@ -385,7 +388,7 @@ public sealed class Meter
     /// <summary>A player used a skill, seen before it hits.</summary>
     public void Press(long who, int skill, double t)
     {
-        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || !p.Own && !Charges.Knows(p.Class) || p.Pressed.Count >= MostHitsOthers) return;
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || !p.Own && !p.Tested && !Charges.Knows(p.Class) || p.Pressed.Count >= MostHitsOthers) return;
         p.Pressed.Add(((float)(t - Now.Start), skill));
     }
 
@@ -418,16 +421,16 @@ public sealed class Meter
         }
         if (fromPlayer && !h.TargetIsPlayer)
         {
+            // The game says what a monster is only when it comes into view: if the app was opened next to the dummy, it is not known, and with a test waiting it can only be the dummy.
+            bool testing = (Dummy.Armed || Dummy.Running) && (Dummy.Of == 0 ? IsMe?.Invoke(h.Attacker) == true : h.Attacker == Dummy.Of) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64);
+            // Somebody else's hits may not have been kept until now: their test starts a fight of its own, so its detail is whole.
+            if (testing && Dummy.Of != 0 && Dummy.Fresh && Now is { Ended: false } && Now.People.TryGetValue(h.Attacker, out var before) && before.Hits > 0) End();
             var fight = Current(t, scene); if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
             bool mine = IsMe?.Invoke(h.Attacker) == true;
-            if (mine)
-            {
-                fight.LastMine = t;
-                // The game says what a monster is only when it comes into view: if the app was opened next to the dummy, it is not known, and with a test waiting it can only be the dummy.
-                if ((Dummy.Armed || Dummy.Running) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64)) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly);
-            }
+            if (mine) fight.LastMine = t;
+            if (testing) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly);
             int kind = KindOf(h.TargetId);
-            var g = Person(fight, h.Attacker, who);
+            var g = Person(fight, h.Attacker, who); if (testing && !mine) g.Tested = true;
             if (double.IsNaN(g.First)) g.First = t; else if (t - g.Last <= 3) g.Active += t - g.Last;
             g.Last = t;
             var s = g.Of(g.Skills, h.Skill, h.Buff);
@@ -440,7 +443,7 @@ public sealed class Meter
             if (h.Miss) g.Misses++;
             if (!h.LuckyOnly) { g.Hits++; s.Hits++; if (h.Crit) { g.Crits++; s.Crits++; } if (h.Lucky) { g.Lucky++; s.Lucky++; if (h.Crit) { g.Both++; s.Both++; } } }
             else { g.LuckyDamage += h.Value; s.Extra++; }
-            if (mine) g.Own = true; bool kept = mine || Charges.Knows(g.Class) || g.Class == 0 && Charges.Knows(ClassOfSkill(h.Skill));
+            if (mine) g.Own = true; bool kept = mine || g.Tested || Charges.Knows(g.Class) || g.Class == 0 && Charges.Knows(ClassOfSkill(h.Skill));
             if (kept && !h.LuckyOnly && !h.Buff && Charges.Lands(h.Skill)) g.Land(h.Skill, h.Target, t - fight.Start);
             if (kept && g.Log.Count < (mine ? MostHits : MostHitsOthers)) g.Log.Add(new((float)(t - fight.Start), h.Skill, (uint)Math.Clamp(h.Value, 0, uint.MaxValue), (byte)((h.Crit ? 1 : 0) | (h.Lucky && !h.LuckyOnly ? 2 : 0) | (h.LuckyOnly ? 4 : 0) | (h.Buff ? 8 : 0))));
             s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
@@ -494,7 +497,7 @@ public sealed class Meter
         if (f.Falls.Count > 0 && at - f.Falls[^1].At < 3) return;
         f.Deaths++;
         if (f.Falls.Count < 30) f.Falls.Add(new Fall { At = at, Blows = f.Recent.ToArray() });
-        f.Recent.Clear(); Version++;
+        f.Recent.Clear(); Dummy.Fell(u, t); Version++;
     }
 
     static Fighter Person(Fight f, long u, Func<long, Fighter, bool> who)

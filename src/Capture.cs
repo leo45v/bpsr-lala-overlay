@@ -80,6 +80,15 @@ public class Capture
 {
     /// <summary>The game server's address (big-endian; 0 unknown or behind a local proxy), for the ping.</summary>
     public static volatile uint ServerIp;
+    /// <summary>The ping as the game sees it, in ms (-1: not known): every couple of seconds it sends the server an empty message that comes straight back. It is there behind a ping reducer too.</summary>
+    public static int GamePing => pingAt != 0 && Environment.TickCount64 - pingAt < 15000 ? ping : -1;
+    static volatile int ping = -1; static long pingAt;
+    readonly Dictionary<FlowKey, double> asked = new();
+    void Echo(FlowKey k, double at)
+    {
+        if (Arrives(k) && asked.Remove(k.Reversed, out double sent)) { if (at >= sent && at - sent < 5) { ping = (int)Math.Round((at - sent) * 1000); pingAt = Environment.TickCount64; } }
+        else if (Arrives(k.Reversed)) { if (asked.Count > 16) asked.Clear(); asked[k] = at; }
+    }
     static bool Private(uint a) => a >> 24 is 10 or 127 || a >> 20 == 0xAC1 || a >> 16 == 0xC0A8 || a == 0;
     readonly struct FlowKey : IEquatable<FlowKey>
     {
@@ -186,7 +195,8 @@ public class Capture
         try { Protocol.OpenSource(m, world.HandleMessage); } catch { } // an unreadable message does not stop the capture
     });
 
-    public void Ip(ReadOnlySpan<byte> ip)
+    /// <summary>One packet; at: when it passed, in seconds.</summary>
+    public void Ip(ReadOnlySpan<byte> ip, double at)
     {
         if (ip.Length < 40 || ip[0] >> 4 != 4 || ip[9] != 6) return;
         int h = (ip[0] & 15) * 4, length = BinaryPrimitives.ReadUInt16BigEndian(ip[2..]);
@@ -209,6 +219,7 @@ public class Capture
             {
                 uint s = BinaryPrimitives.ReadUInt32BigEndian(ip[12..]), t = BinaryPrimitives.ReadUInt32BigEndian(ip[16..]);
                 ServerIp = !Private(s) ? s : !Private(t) ? t : 0;
+                if (d.Length == 6 && BinaryPrimitives.ReadUInt32BigEndian(d) == 6 && BinaryPrimitives.ReadUInt16BigEndian(d[4..]) == 4) Echo(k, at);
                 Forward(e.StreamBuffer, seq, syn, d);
             }
             else if (syn || (e.Pending.Count > 0 && e.Bytes < 4 << 20)) // new connection: kept until we know whether it belongs to the game
@@ -239,7 +250,7 @@ public class Capture
         while (!finish && v == round)
         {
             int n = s.Receive(b, 0, b.Length, SocketFlags.None, out var er);
-            if (er == SocketError.Success) Ip(b.AsSpan(0, n));
+            if (er == SocketError.Success) Ip(b.AsSpan(0, n), Environment.TickCount64 / 1000.0);
             else if (er is not (SocketError.TimedOut or SocketError.MessageSize)) throw new Exception(T("Se cortó la lectura de la red", "Network reading was interrupted"));
         }
     }
@@ -303,7 +314,7 @@ public class Capture
                 if (r == 0) continue;
                 int n = Math.Min(Marshal.ReadInt32(header, 8), b.Length);
                 Marshal.Copy(data, b, 0, n);
-                if (n > skip) Ip(b.AsSpan(skip, n - skip));
+                if (n > skip) Ip(b.AsSpan(skip, n - skip), Marshal.ReadInt32(header, 0) + Marshal.ReadInt32(header, 4) / 1e6);
             }
         }
         finally { pcap_close(h); }
@@ -324,7 +335,7 @@ public class Capture
             {
                 int h = (ip[0] & 15) * 4;
                 lock (gate) gameFlows.Add(new FlowKey(BinaryPrimitives.ReadUInt32BigEndian(ip[12..]), BinaryPrimitives.ReadUInt16BigEndian(ip[h..]), BinaryPrimitives.ReadUInt32BigEndian(ip[16..]), BinaryPrimitives.ReadUInt16BigEndian(ip[(h + 2)..])));
-                Ip(ip);
+                Ip(ip, t);
             }
             p += 16 + n;
         }

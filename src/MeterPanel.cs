@@ -140,7 +140,7 @@ public sealed class MeterView
     public bool ShowHistory;
     /// <summary>The training dummy test (null: none). Step: 0 waiting for the first hit, 1 going on, 2 just ended. Only your own damage.</summary>
     public DummyTest Test;
-    public sealed record DummyTest(int Step, string Name, double Seconds, long Damage, double Dps, int Goal, double Limit, long Target);
+    public sealed record DummyTest(int Step, string Name, double Seconds, long Damage, double Dps, int Goal, double Limit, long Target, string Who = "", bool Away = false, bool Died = false);
 }
 
 /// <summary>
@@ -216,11 +216,11 @@ public sealed partial class MeterPanel : FrameworkElement
         string tag = T("MUÑECO", "DUMMY"); var tt = Text(tag, 9.5, on, Bold); Put(d, tag, 9.5, on, r.X + 7, r.Y + 1, 15, Bold);
         Put(d, t.Name, 11, ink, r.X + 13 + tt.Width, r.Y + 1, 15, Semi, max: Math.Max(20, r.Width - tt.Width - ct.Width - 32));
         // Second line: what to do, or your numbers.
-        if (t.Step == 0) { Put(d, T("Golpea el muñeco para empezar", "Hit the dummy to start"), 10.5, on, r.X + 7, r.Y + 14, 14, Semi, max: r.Width - 14); return; }
-        string left = t.Step == 2 ? T("Terminada", "Finished") : t.Goal == 1 ? T($"{part * 100:0}% del objetivo", $"{part * 100:0}% of the goal") : t.Limit > 0 ? T($"quedan {MeterLook.Clock(Math.Ceiling(Math.Max(0, t.Limit - t.Seconds)))}", $"{MeterLook.Clock(Math.Ceiling(Math.Max(0, t.Limit - t.Seconds)))} left") : T("en marcha", "running");
-        string mine = T($"tú {MeterLook.Short(t.Damage)} · {MeterLook.Short(t.Dps)} DPS", $"you {MeterLook.Short(t.Damage)} · {MeterLook.Short(t.Dps)} DPS"); var mt = Text(mine, 10.5, ink, Semi);
+        if (t.Step == 0) { Put(d, t.Who == "" ? T("Golpea el muñeco para empezar", "Hit the dummy to start") : t.Away ? T($"No se ve a {t.Who}", $"{t.Who} is out of sight") : T($"Esperando a que {t.Who} golpee el muñeco", $"Waiting for {t.Who} to hit the dummy"), 10.5, t.Away ? B("#FF7A6B") : on, r.X + 7, r.Y + 14, 14, Semi, max: r.Width - 14); return; }
+        string left = t.Died ? T("☠ Murió", "☠ Died") : t.Away ? T("No se le ve", "Out of sight") : t.Step == 2 ? T("Terminada", "Finished") : t.Goal == 1 ? T($"{part * 100:0}% del objetivo", $"{part * 100:0}% of the goal") : t.Limit > 0 ? T($"quedan {MeterLook.Clock(Math.Ceiling(Math.Max(0, t.Limit - t.Seconds)))}", $"{MeterLook.Clock(Math.Ceiling(Math.Max(0, t.Limit - t.Seconds)))} left") : T("en marcha", "running");
+        string mine = (t.Who == "" ? T("tú", "you") : t.Who.Length > 12 ? t.Who[..11] + "…" : t.Who) + $" {MeterLook.Short(t.Damage)} · {MeterLook.Short(t.Dps)} DPS"; var mt = Text(mine, 10.5, ink, Semi);
         Put(d, mine, 10.5, ink, r.Right - 7, r.Y + 14, 14, Semi, right: true);
-        if (r.Width - mt.Width - 24 > 40) Put(d, left, 10.5, t.Step == 2 ? on : soft, r.X + 7, r.Y + 14, 14, Semi, max: r.Width - mt.Width - 24);
+        if (r.Width - mt.Width - 24 > 40) Put(d, left, 10.5, t.Died || t.Away ? B("#FF7A6B") : t.Step == 2 ? on : soft, r.X + 7, r.Y + 14, 14, Semi, max: r.Width - mt.Width - 24);
     }
 
     protected override void OnRender(DrawingContext d)

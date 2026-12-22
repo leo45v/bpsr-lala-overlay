@@ -82,10 +82,11 @@ public partial class App
         if (k.Gear.Length > 0) v.MyGs = k.Gear.Sum(g => m.Gear.TryGetValue(g.Id, out var x) ? x.Gs : 0);
     }
 
-    // The ping to the game server, every 5 s while the meter is on screen (a plain echo, like the ping command).
+    // The ping, every 5 s while the meter is on screen: the game's own; if it is not known, a plain echo to its server, like the ping command.
     int meterPing = -1; bool pinging;
     async void PingServer()
     {
+        if (Capture.GamePing is >= 0 and var own) { meterPing = own; return; }
         uint ip = Capture.ServerIp;
         if (pinging || meterWin == null || !meterWin.IsVisible || ip == 0) { if (ip == 0) meterPing = -1; return; }
         pinging = true;
@@ -143,9 +144,9 @@ public partial class App
         double now = world.Now;
         long me = world.Me; v.Raid = world.InRaidTeam;
         // A dummy test: waiting, going on, or just ended.
-        if (m.Dummy.Now is { } test) v.Test = new(1, test.Name, test.Seconds, test.Damage, test.Dps, test.Goal, test.Limit, test.Target);
-        else if (m.Dummy.Waiting is { } wait) v.Test = new(0, wait.Name, 0, 0, 0, wait.Goal, wait.Limit, wait.Target);
-        else if (m.Dummy.Ended is { } end && m.Clock - m.Dummy.EndedAt < 20) v.Test = new(2, end.Name, end.Seconds, end.Damage, end.Dps, end.Goal, end.Limit, end.Target);
+        if (m.Dummy.Now is { } test) v.Test = new(1, test.Name, test.Seconds, test.Damage, test.Dps, test.Goal, test.Limit, test.Target, test.WhoName, test.Who != 0 && !world.IsNear(test.Who));
+        else if (m.Dummy.Waiting is { } wait) v.Test = new(0, wait.Name, 0, 0, 0, wait.Goal, wait.Limit, wait.Target, wait.WhoName, wait.Who != 0 && !world.IsNear(wait.Who));
+        else if (m.Dummy.Ended is { } end && m.Clock - m.Dummy.EndedAt < 20) v.Test = new(2, end.Name, end.Seconds, end.Damage, end.Dps, end.Goal, end.Limit, end.Target, end.WhoName, false, end.Died);
         foreach (var (f, i) in m.Past.Select((f, i) => (f, i)))
         {
             string boss = f.Saved ?? (f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "");
@@ -291,7 +292,7 @@ public partial class App
             var w = DarkWindow(meterDetail, 720, 820);
             if (!double.IsNaN(MeterLook.DetailLeft)) { w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = MeterLook.DetailLeft; w.Top = MeterLook.DetailTop; }
             w.LocationChanged += (_, _) => { MeterLook.DetailLeft = w.Left; MeterLook.DetailTop = w.Top; };
-            meterDetail.Closed = w.Close;
+            meterDetail.Closed = w.Close; meterDetail.TestClicked = TestOther;
             w.Closed += (_, _) => { MeterLook.Save(); detailWin = null; meterDetail = null; detailOf = 0; testFight = null; testFrozen = false; };
             detailWin = w;
         }
@@ -315,18 +316,18 @@ public partial class App
         return w;
     }
 
-    const long TestDetail = -7; Meter.Fight testFight; string testName = ""; Dummy.Test frozenTest; bool testFrozen;
-    /// <summary>Your detail open during a dummy test stays as the test ended, even if you go on hitting; with the next test it follows the fight again.</summary>
+    const long TestDetail = -7; Meter.Fight testFight; string testName = ""; long testOf; bool testMine = true; Dummy.Test frozenTest; bool testFrozen;
+    /// <summary>The detail of whoever is being tested, open during a dummy test, stays as the test ended, even if you go on hitting; with the next test it follows the fight again.</summary>
     void FollowTest()
     {
         if (detailWin == null || opened != null || picked != null) return;
-        if (testFrozen && detailOf == TestDetail) { if (world.ReadMeter(m => m.Dummy.Running)) { testFrozen = false; testFight = null; detailOf = world.Me; } return; }
-        if (detailOf != world.Me || detailOf == 0) return;
-        var (f, x) = world.ReadMeter(m => m.Dummy.Ended is { } e && !ReferenceEquals(e, frozenTest) && m.Clock - m.Dummy.EndedAt < 5 && !m.Dummy.Running
-            ? (m.Past.Prepend(m.Now).Where(q => q != null).Take(3).Select(q => TestFight.Cut(q, q.People.GetValueOrDefault(world.Me), e)).FirstOrDefault(c => c != null), e) : (null, null));
+        if (testFrozen && detailOf == TestDetail) { if (world.ReadMeter(m => m.Dummy.Running)) { testFrozen = false; testFight = null; long of = world.ReadMeter(m => m.Dummy.Of); detailOf = of != 0 ? of : world.Me; } return; }
+        if (detailOf == 0) return;
+        var (f, x) = world.ReadMeter(m => m.Dummy.Ended is { } e && detailOf == (e.Who != 0 ? e.Who : world.Me) && !ReferenceEquals(e, frozenTest) && m.Clock - m.Dummy.EndedAt < 5 && !m.Dummy.Running
+            ? (m.Past.Prepend(m.Now).Where(q => q != null).Take(3).Select(q => TestFight.Cut(q, world.Me, e)).FirstOrDefault(c => c != null), e) : (null, null));
         if (x == null) return;
         frozenTest = x; if (f == null) return;
-        testFight = f; testName = x.Name; testFrozen = true; detailOf = TestDetail;
+        testFight = f; testName = x.Name; testOf = x.Who; testMine = x.Mine; testFrozen = true; detailOf = TestDetail;
     }
     DetailData Details(Meter m, long u)
     {
@@ -337,7 +338,7 @@ public partial class App
         long total = fight.People.Values.Sum(x => x.Damage[w]);
         var d = new DetailData
         {
-            Uuid = u, Name = p.Name, Class = p.Class, Power = p.Power, Season = p.Season, Deaths = p.Deaths, Damage = p.Damage[w], Heal = p.Heal, Taken = p.Taken, Me = u == world.Me || u == -1, Seconds = secs,
+            Uuid = u, Name = p.Name, Class = p.Class, Power = p.Power, Season = p.Season, Deaths = p.Deaths, Damage = p.Damage[w], Heal = p.Heal, Taken = p.Taken, Me = test ? testMine : u == world.Me || u == -1, CanTest = !test && opened == null && picked == null && u != world.Me && u != -1, Seconds = secs,
             Dps = p.Damage[w] / secs, Share = (double)p.Damage[w] / Math.Max(1, total), Active = Math.Clamp(p.Active / fight.Seconds(Meter.All, now), 0, 1),
             Hits = p.Hits, Crits = p.Crits, Lucky = p.Lucky, Both = fight.Saved != null && p.Both == 0 && p.Log.Count == 0 && Math.Min(p.Crits, p.Lucky) > 50 ? -1 : p.Both, LuckyDamage = p.LuckyDamage, Misses = p.Misses, Max = p.Max, Kills = p.Kills,
             TakenHits = p.TakenHits, TakenMax = p.TakenMax, TakenCrits = p.TakenCrits, Blocks = p.Blocks, Shield = p.Shield, Healed = p.Healed,
@@ -359,6 +360,7 @@ public partial class App
         d.Buffs = new Meter.Fighter { Watched = p.Watched }; foreach (var (id, b) in p.Buffs) d.Buffs.Buffs[id] = new Meter.BuffTime { Seconds = b.Seconds, Stacks = b.Stacks, Times = b.Times, Most = b.Most };
         if (p.Charged.Count > 0 && p.Landed.Count > 0) d.Eaten = at => { var (c, l) = world.ReadMeter(_ => (p.Charged.ToArray(), p.Landed.ToArray())); return Charges.Eaten(c ?? p.Charged.ToArray(), l ?? p.Landed.ToArray(), at); };
         if (p.Log.Count > 0) d.Echo = () => { var (l, k) = world.ReadMeter(_ => (p.Log.ToArray(), p.Pressed.ToArray())); return Echoes.Sum(l ?? p.Log.ToArray(), k ?? p.Pressed.ToArray()); };
+        if (test && !testMine) u = testOf; // what is known of them: imagines and gear
         var seenBy = m.Seen.GetValueOrDefault(u);
         var ids = p.Imagines.Keys.Concat(seenBy?.Keys ?? Enumerable.Empty<int>()).Distinct().Where(m.Imagines.ContainsKey);
         foreach (var id in ids)
@@ -406,7 +408,7 @@ public partial class App
         {
             playerView = new MeterDetail { Tab = 5, ListHeight = double.PositiveInfinity, Width = double.NaN, CornerRadius = new CornerRadius(0), BorderThickness = new Thickness(0) };
             var w = DarkWindow(playerView, 720, 860);
-            playerView.Closed = w.Close;
+            playerView.Closed = w.Close; playerView.TestClicked = TestOther;
             w.Closed += (_, _) => { playerWin = null; playerView = null; };
             playerWin = w;
         }
@@ -419,7 +421,7 @@ public partial class App
     DetailData Seen(Meter m, long u)
     {
         if (!m.Persons.TryGetValue(u, out var k)) return null;
-        var d = new DetailData { Uuid = u, Name = k.Name, Class = k.Class, Power = k.Power, Season = k.Season, Level = k.Level, SeasonLevel = k.SeasonLevel, Me = u == world.Me, GearOnly = true, Rank = 0 };
+        var d = new DetailData { Uuid = u, Name = k.Name, Class = k.Class, Power = k.Power, Season = k.Season, Level = k.Level, SeasonLevel = k.SeasonLevel, Me = u == world.Me, GearOnly = true, CanTest = u != world.Me, Rank = 0 };
         AddGear(m, u, d);
         foreach (var (id, tier) in k.Imagines) if (m.Imagines.TryGetValue(id, out var im)) d.Imagines.Add((im.Icon, im.Name, tier, 0, 0));
         return d;

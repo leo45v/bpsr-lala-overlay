@@ -12,7 +12,7 @@ namespace LalaOverlay;
 public static partial class MeterHistory
 {
     /// <summary>Your own hits are saved always; those of others when they were kept (see <see cref="Charges.Knows"/>), in fights that lasted a little and for the ones who did most, so the files do not grow too much.</summary>
-    static bool SaveHits(Meter.Fighter p, int n, double secs) => p.Own || p.Uuid == -1 || secs >= 10 && n < 10;
+    static bool SaveHits(Meter.Fighter p, int n, double secs) => p.Own || p.Tested || p.Uuid == -1 || secs >= 10 && n < 10;
     static string N(double v, string f = "0.#") => v.ToString(f, Inv);
     static void Series(StringBuilder s, char kind, List<long> v)
     {

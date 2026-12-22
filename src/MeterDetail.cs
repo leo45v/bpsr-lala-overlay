@@ -33,6 +33,8 @@ public sealed class DetailData
     /// <summary>Gear as the game sends it (slot, name, level, quality); GearOnly: a player seen but not in this fight.</summary>
     public readonly List<(int Slot, string Name, int Gs, int Quality, string Basic, string Advanced)> Gear = new();
     public bool GearOnly;
+    /// <summary>Somebody else who is here now: a dummy test can be made of them.</summary>
+    public bool CanTest;
     public long Level, SeasonLevel;
     /// <summary>Your own build: exact values, and per slot the refine, perfection, reforged and special stats and the sigil; the emblem's factors.</summary>
     public bool ExactGear;
@@ -57,7 +59,7 @@ public sealed class DetailData
 /// <summary>The details of one player, like the panel that opens on a row of game meters: numbers, skills, hits, a graph, defense and rotation.</summary>
 public sealed class MeterDetail : Border
 {
-    public Action Closed;
+    public Action Closed; public Action<DetailData> TestClicked;
     public int Tab, OpenSkill;
     /// <summary>How tall the list can get before it scrolls (a normal window lets it grow).</summary>
     public double ListHeight = 330;
@@ -99,7 +101,15 @@ public sealed class MeterDetail : Border
         who.Children.Add(sub); head.Children.Add(who);
         var x = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         x.MouseEnter += (_, _) => x.Background = Hex("#2A2C31"); x.MouseLeave += (_, _) => x.Background = Brushes.Transparent; x.MouseLeftButtonDown += (_, e) => { e.Handled = true; Closed?.Invoke(); };
-        Grid.SetColumn(x, 2); head.Children.Add(x);
+        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top }; Grid.SetColumn(right, 2); head.Children.Add(right);
+        if (d.CanTest && TestClicked != null)
+        {
+            var b = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = Hex(Styles.Line), Background = Brushes.Transparent, Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Tag = "test",
+                Child = Txt(T("Medir en muñeco", "Test on a dummy"), 11.5, Styles.Ink), ToolTip = T("Hacer una prueba en el muñeco con los golpes de esta persona", "Make a dummy test with this player's hits") };
+            b.MouseEnter += (_, _) => b.Background = Hex("#2A2C31"); b.MouseLeave += (_, _) => b.Background = Brushes.Transparent; b.MouseLeftButtonDown += (_, e) => e.Handled = true; b.MouseLeftButtonUp += (_, e) => { e.Handled = true; TestClicked(d); };
+            right.Children.Add(b);
+        }
+        right.Children.Add(x);
         body.Children.Add(head);
 
         // Four numbers (not for a player only seen around).

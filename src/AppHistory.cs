@@ -99,7 +99,7 @@ public partial class App
             {
                 var best = tests.MaxBy(t => t.Dps); var tiles = new WrapPanel { Margin = new Thickness(2, 0, 0, 0) };
                 void Fact(string name, string value, string color) { var s = new StackPanel { Margin = new Thickness(0, 0, 34, 0) }; s.Children.Add(Txt(name, 11, Styles.Soft)); s.Children.Add(Txt(value, 15, color, true)); tiles.Children.Add(s); }
-                Fact(T("Pruebas", "Tests"), tests.Count.ToString(), Styles.Ink); Fact(T("Mejor DPS", "Best DPS"), $"{MeterLook.Short(best.Dps)}  ·  {best.Name}", Good); Fact(T("Última", "Last"), $"{MeterLook.Short(tests[0].Dps)}  ·  {tests[0].Name}", Styles.Ink);
+                Fact(T("Pruebas", "Tests"), tests.Count.ToString(), Styles.Ink); Fact(T("Mejor DPS", "Best DPS"), $"{MeterLook.Short(best.Dps)}  ·  {TestName(best)}", Good); Fact(T("Última", "Last"), $"{MeterLook.Short(tests[0].Dps)}  ·  {TestName(tests[0])}", Styles.Ink);
                 body.Children.Add(tiles);
             }
             TestList(body, tests, again); return page;
