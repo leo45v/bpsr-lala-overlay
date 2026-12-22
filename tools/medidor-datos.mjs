@@ -49,9 +49,14 @@ for (const id of Object.keys(skills)) {
   const n = clean(skillsEn[id]?.Name || k.Name); if (!latin(n) || !cd.get(+id)) continue;
   out.push(['I', id, n, icon(skillsEn[id]?.Icon || k.Icon), cd.get(+id)].join('\t'));
 }
+// Dungeons by scene, with their difficulty, for the history (Z scene name difficulty); other scenes by their own name.
+const sceneNames = new Map();
+for (const d of Object.values(read('DungeonsTable.json'))) { const n = clean(d.Name); if (latin(n) && d.SceneID && !sceneNames.has(d.SceneID)) sceneNames.set(d.SceneID, [n, clean(d.DungeonTypeName), 1]); }
+for (const sc of Object.values(read('SceneTable.json'))) { const n = clean(sc.Name); if (latin(n) && !sceneNames.has(sc.Id)) sceneNames.set(sc.Id, [n, '', 0]); }
+for (const [id, [n, diff, dg]] of sceneNames) out.push(['Z', id, n, diff, dg].join('\t'));
 const kind = JSON.parse(fs.readFileSync(kinds, 'utf8'));
 for (const [id, m] of Object.entries(read('MonsterTable.json'))) {
-  const n = clean(m.Name), k = kind[id] ?? 0; if (!latin(n) || k === 0) continue; // only bosses and elites: the rest count as common
+  const n = clean(m.Name), k = kind[id] ?? 0; if (!latin(n) || k === 0 && !/Dummy/i.test(n)) continue; // only bosses and elites (the rest count as common), and the training dummies by name
   out.push(['M', id, k, n].join('\t'));
 }
 // Gear: the slot (200 weapon .. 210 charm), its level (GS), quality and name, and its basic and advanced stats with their

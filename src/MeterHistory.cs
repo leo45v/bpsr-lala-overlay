@@ -12,9 +12,14 @@ namespace LalaOverlay;
 public static class MeterHistory
 {
     public const string Format = "v1";
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", "peleas");
+    public static string FolderOverride;
+    public static string Folder => FolderOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", "peleas");
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-    public record Entry(string File, long Offset, DateTime When, double Seconds, string Boss, long Total, double Dps, string Top);
+    /// <summary>A saved fight. Scene: where (0 unknown); Killed: 1 the boss died, 0 it did not, -1 no boss; Life: boss life at the end (-1 unknown).</summary>
+    public record Entry(string File, long Offset, DateTime When, double Seconds, string Boss, long Total, double Dps, string Top)
+    {
+        public int Scene, Killed = -1, Deaths, Players; public double Life = -1; public long MyDamage; public string MyName = "";
+    }
 
     static string Clean(string s) => (s ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
 
@@ -28,12 +33,20 @@ public static class MeterHistory
             string boss = f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "";
             var s = new StringBuilder();
             s.Append("F|").Append(Format).Append('|').Append(f.When.ToString("s", Inv)).Append('|').Append(secs.ToString("0.0", Inv)).Append('|').Append(Clean(boss)).Append('|').Append(total)
-             .Append('|').Append(f.Seconds(Meter.BossesAndElites, f.Last).ToString("0.0", Inv)).Append('|').Append(f.Seconds(Meter.Bosses, f.Last).ToString("0.0", Inv)).Append('\n');
+             .Append('|').Append(f.Seconds(Meter.BossesAndElites, f.Last).ToString("0.0", Inv)).Append('|').Append(f.Seconds(Meter.Bosses, f.Last).ToString("0.0", Inv))
+             .Append('|').Append(f.Scene ?? 0).Append('|').Append(f.BossUuid == 0 ? -1 : f.BossKilled ? 1 : 0).Append('|').Append(f.BossLife.ToString("0.####", Inv)).Append('\n');
             foreach (var p in f.People.Values.Where(p => p.Damage[0] > 0 || p.Heal > 0 || p.Taken > 0).OrderByDescending(p => p.Damage[0]))
             {
                 s.Append("P|").Append(Clean(p.Name)).Append('|').Append(p.Class).Append('|').Append(p.Power).Append('|').Append(p.Damage[0]).Append('|').Append(p.Damage[1]).Append('|').Append(p.Damage[2])
                  .Append('|').Append(p.Heal).Append('|').Append(p.Taken).Append('|').Append(p.Deaths).Append('|').Append(p.Hits).Append('|').Append(p.Crits).Append('|').Append(p.Lucky).Append('|').Append(p.Max)
                  .Append('|').Append(p.Active.ToString("0.0", Inv)).Append('|').Append(p.Uuid == me ? 1 : 0).Append('|').Append(p.Mate ? 1 : 0).Append('\n');
+                // Damage every 2 seconds, for the chart.
+                if (p.PerSecond.Count > 0)
+                {
+                    s.Append("C");
+                    for (int i = 0; i < p.PerSecond.Count; i += 2) s.Append('|').Append(p.PerSecond[i] + (i + 1 < p.PerSecond.Count ? p.PerSecond[i + 1] : 0));
+                    s.Append('\n');
+                }
                 foreach (var k in p.Skills.Values.Where(k => k.Damage[0] > 0 || k.Heal > 0).OrderByDescending(k => k.Damage[0] + k.Heal).Take(25))
                     s.Append("S|").Append(k.Id).Append('|').Append(k.Buff ? 1 : 0).Append('|').Append(k.Damage[0]).Append('|').Append(k.Damage[1]).Append('|').Append(k.Damage[2]).Append('|').Append(k.Heal)
                      .Append('|').Append(k.Hits).Append('|').Append(k.Crits).Append('|').Append(k.Lucky).Append('|').Append(k.Max).Append('\n');
@@ -61,8 +74,20 @@ public static class MeterHistory
                 {
                     long here = at; at += Encoding.UTF8.GetByteCount(l) + 1;
                     var p = l.Split('|');
-                    if (p[0] == "F") { if (open != null) found.Add(open with { Top = top ?? "" }); open = null; top = null; if (p.Length >= 6 && p[1] == Format && DateTime.TryParse(p[2], Inv, DateTimeStyles.None, out var w) && double.TryParse(p[3], NumberStyles.Float, Inv, out double secs) && long.TryParse(p[5], out long tot)) open = new(file, here, w, secs, p[4], tot, tot / Math.Max(1, secs), ""); }
-                    else if (p[0] == "P" && open != null && top == null && p.Length > 1) top = p[1];
+                    if (p[0] == "F")
+                    {
+                        if (open != null) found.Add(open with { Top = top ?? "" }); open = null; top = null;
+                        if (p.Length >= 6 && p[1] == Format && DateTime.TryParse(p[2], Inv, DateTimeStyles.None, out var w) && double.TryParse(p[3], NumberStyles.Float, Inv, out double secs) && long.TryParse(p[5], out long tot))
+                        {
+                            open = new(file, here, w, secs, p[4], tot, tot / Math.Max(1, secs), "");
+                            if (p.Length > 10) { open.Scene = int.TryParse(p[8], out int sc) ? sc : 0; open.Killed = int.TryParse(p[9], out int k) ? k : -1; open.Life = double.TryParse(p[10], NumberStyles.Float, Inv, out double lf) ? lf : -1; }
+                        }
+                    }
+                    else if (p[0] == "P" && open != null && p.Length > 1)
+                    {
+                        top ??= p[1]; open.Players++;
+                        if (p.Length >= 17) { if (int.TryParse(p[9], out int dd)) open.Deaths += dd; if (p[15] == "1") { open.MyDamage = long.TryParse(p[4], out long md) ? md : 0; open.MyName = p[1]; } }
+                    }
                 }
                 if (open != null) found.Add(open with { Top = top ?? "" });
                 found.Reverse(); all.AddRange(found);
@@ -84,7 +109,7 @@ public static class MeterHistory
             var head = r.ReadLine()?.Split('|'); if (head == null || head[0] != "F" || head[1] != Format) return null;
             double D(string s) => double.TryParse(s, NumberStyles.Float, Inv, out double v) ? v : 0;
             long L(string s) => long.TryParse(s, out long v) ? v : 0;
-            var f = new Meter.Fight { Start = 0, Last = D(head[3]), Ended = true, When = e.When };
+            var f = new Meter.Fight { Start = 0, Last = D(head[3]), Ended = true, When = e.When, Step = 2, BossLife = e.Life, Scene = e.Scene == 0 ? null : e.Scene };
             if (head.Length > 7) { f.From[1] = 0; f.To[1] = D(head[6]); f.From[2] = 0; f.To[2] = D(head[7]); }
             Meter.Fighter p = null; long n = 1;
             for (string l; (l = r.ReadLine()) != null && l != "";)
@@ -96,6 +121,7 @@ public static class MeterHistory
                     p.Damage[0] = L(x[4]); p.Damage[1] = L(x[5]); p.Damage[2] = L(x[6]);
                     f.People[p.Uuid] = p;
                 }
+                else if (x[0] == "C" && p != null) { for (int i = 1; i < x.Length; i++) p.PerSecond.Add(L(x[i])); }
                 else if (x[0] == "S" && x.Length >= 11 && p != null)
                 {
                     var k = new Meter.Skill { Id = (int)L(x[1]), Buff = x[2] == "1", Heal = L(x[6]), Hits = L(x[7]), Crits = L(x[8]), Lucky = L(x[9]), Max = L(x[10]) };

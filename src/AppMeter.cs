@@ -61,7 +61,37 @@ public partial class App
         meterPanel.SettingsClicked = () => { panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; panel.Activate(); openPage?.Invoke(MeterPage); };
         meterClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(MeterLook.RefreshMs[MeterLook.Refresh]) };
         meterClock.Tick += (_, _) => DrawMeter(false);
+        var pingClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
+        pingClock.Tick += (_, _) => { if (meterWin == null) pingClock.Stop(); else PingServer(); };
+        pingClock.Start();
         meterClock.Start();
+    }
+    /// <summary>The meter's window for the panel editor (made even with the meter off, so it can be placed; it only shows when on).</summary>
+    Overlay MeterEditorWindow() { MakeMeterWindows(); return meterWin; }
+    /// <summary>Your character on the session card: name, class, level, ability score and gear level.</summary>
+    void Profile(Meter m, MeterView v)
+    {
+        if (!m.Persons.TryGetValue(world.Me, out var k) || k.Name == "") return;
+        v.MyName = k.Name; v.MyClass = k.Class; v.MyPower = k.Power; v.MyLevel = k.Level; v.MySeason = k.SeasonLevel;
+        if (k.Gear.Length > 0) v.MyGs = k.Gear.Sum(g => m.Gear.TryGetValue(g.Id, out var x) ? x.Gs : 0);
+    }
+
+    // The ping to the game server, every 5 s while the meter is on screen (a plain echo, like the ping command).
+    int meterPing = -1; bool pinging;
+    async void PingServer()
+    {
+        uint ip = Capture.ServerIp;
+        if (pinging || meterWin == null || !meterWin.IsVisible || ip == 0) { if (ip == 0) meterPing = -1; return; }
+        pinging = true;
+        try
+        {
+            var b = BitConverter.GetBytes(ip); if (BitConverter.IsLittleEndian) Array.Reverse(b);
+            using var p = new System.Net.NetworkInformation.Ping();
+            var r = await p.SendPingAsync(new System.Net.IPAddress(b), 1500);
+            meterPing = r.Status == System.Net.NetworkInformation.IPStatus.Success ? (int)r.RoundtripTime : -1;
+        }
+        catch { meterPing = -1; }
+        finally { pinging = false; }
     }
     void SaveMeterPlace() { if (meterWin == null) return; MeterLook.Left = meterWin.Left; MeterLook.Top = meterWin.Top; MeterLook.Scale = meterWin.Zoom; MeterLook.Save(); }
 
@@ -87,7 +117,7 @@ public partial class App
     void DrawMeter(bool now)
     {
         if (meterPanel == null || !meterWin.IsVisible && !now) return;
-        var v = new MeterView { ShowHistory = meterHistory };
+        var v = new MeterView { ShowHistory = meterHistory, Ping = meterPing };
         try { world.ReadMeter(m => { world.ExactImagines(m); Fill(m, v); return 0; }); }
         catch (Exception x)
         {
@@ -117,7 +147,7 @@ public partial class App
         v.Fight = opened != null ? -2 : picked != null ? Math.Max(0, m.Past.IndexOf(picked)) : -1;
         v.Empty = false; v.Live = !fight.Ended;
         // After a fight, it stays for the time chosen; then the card of the session (or nothing).
-        if (picked == null && opened == null && fight.Ended && now - fight.Last > MeterLook.KeepSeconds[MeterLook.Keep]) { if (MeterLook.KeepPlayers) Nearby(m, v); else v.Card = true; return; }
+        if (picked == null && opened == null && fight.Ended && now - fight.Last > MeterLook.KeepSeconds[MeterLook.Keep]) { if (MeterLook.KeepPlayers) Nearby(m, v); else { v.Card = true; Profile(m, v); } return; }
         v.Old = fight.Ended && picked == null && opened == null;
         int w = MeterLook.Targets;
         v.Seconds = fight.Seconds(w, now);
@@ -402,6 +432,10 @@ public partial class App
                 box.Children.Add(Line(T("Objetivos", "Targets"), Segmented(new[] { T("Todo", "All"), T("Jefes + élites", "Bosses + elites"), T("Jefes", "Bosses") }, MeterLook.Targets, i => { MeterLook.Targets = i; Saved(); }), T("Qué daño cuenta. Con jefes, el tiempo es el de la pelea con el jefe.", "Which damage counts. With bosses, the time is that of the boss fight.")));
                 box.Children.Add(Line(T("Daño de quién", "Whose damage"), Segmented(new[] { T("Yo", "Me"), T("Grupo", "Group"), T("Todos", "Everyone") }, MeterLook.Whose, i => { MeterLook.Whose = i; Saved(); }), T("Grupo: los jugadores que estuvieron cerca de ti en la pelea.", "Group: the players that were near you in the fight.")));
                 box.Children.Add(Line(T("Tus habilidades en solitario", "Your skills when alone"), Flag(MeterLook.SoloSkills, x => MeterLook.SoloSkills = x), T("Si solo estás tú, cada fila es una de tus habilidades.", "If it is only you, each row is one of your skills.")));
+                box.Children.Add(Caption(T("Detección de combate", "Combat detection"), 10));
+                box.Children.Add(Line(T("Estás en combate mientras", "You are in combat while"), Segmented(new[] { T("El juego lo indique", "The game says so"), T("Golpees", "You hit"), T("Tu grupo golpee", "Your group hits") }, MeterLook.Combat, i => { MeterLook.Combat = i; Saved(); }), below: true));
+                box.Children.Add(Line(T("Y durante este tiempo después", "And this long after"), Segmented(MeterLook.AfterSeconds.Select(x => $"{x:0} s").ToArray(), MeterLook.After, i => { MeterLook.After = i; Saved(); }), below: true));
+                box.Children.Add(new TextBlock { Text = T("Con un jefe vivo y herido la pelea espera más (cambios de fase). Las pausas no cuentan en el DPS.", "With a living, hurt boss the fight waits longer (phase changes). Pauses do not count in the DPS."), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -2, 0, 6) });
                 box.Children.Add(Caption(T("Historial", "History"), 10));
                 box.Children.Add(Line(T("Mantener último combate", "Keep last fight"), Segmented(new[] { "10 s", "30 s", "60 s", "120 s", T("Hasta el siguiente", "Until the next") }, MeterLook.Keep, i => { MeterLook.Keep = i; Saved(); }), below: true));
                 box.Children.Add(Line(T("Borrar al cambiar de zona", "Clear when changing zone"), Flag(MeterLook.ClearOnZone, x => MeterLook.ClearOnZone = x), T("Lo de la sesión; las peleas guardadas en disco quedan.", "What is in the session; fights saved on disk stay.")));
@@ -586,7 +620,7 @@ public partial class App
         var h = new MeterPanel { View = MeterPanel.Sample() }; h.View.ShowHistory = true; h.View.Fight = -1;
         h.View.History.AddRange(new[] { ("Lampsis", DateTime.Now.AddMinutes(-4), 222.0, 247300.0, 0), ("Lampsis: Polar Night", DateTime.Now.AddMinutes(-11), 114.0, 191200.0, 1), ("Lampsis: Midnight Sun", DateTime.Now.AddMinutes(-19), 248.0, 123400.0, 2), ("", DateTime.Now.AddMinutes(-25), 42.0, 64700.0, 3) });
         h.Refresh(); Save(h, "medidor-historial.png");
-        var c = new MeterPanel { View = new MeterView { Card = true, Empty = false, Bosses = 8, Fights = 14, BestDps = 141960, InCombat = 2434 } }; c.Refresh(); Save(c, "medidor-resumen.png");
+        var c = new MeterPanel { View = new MeterView { Card = true, Empty = false, Bosses = 8, Fights = 14, BestDps = 141960, InCombat = 2434, MyName = "Aria", MyClass = 2, MyLevel = 60, MySeason = 34, MyPower = 266750, MyGs = 3418, Ping = 42 } }; c.Refresh(); Save(c, "medidor-resumen.png");
         for (int t = 0; t < 6; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 ? 1 : 0 }; d.Set(DetailData.Sample()); Save(d, $"detalle-{t}.png"); }
     }
 }

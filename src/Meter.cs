@@ -66,6 +66,11 @@ public sealed class Meter
         public long BossUuid; public bool Ended; public double EndsAt = double.MaxValue; public string Saved;
         /// <summary>Seconds of pauses (more than <see cref="Pause"/> without anyone's damage, like a boss phase): they do not count, so the DPS does not fall in them.</summary>
         public double Idle;
+        /// <summary>Bosses that died in this fight; the boss's life when the fight ended (0..1, -1 unknown); seconds per point of each player's <see cref="Fighter.PerSecond"/> (2 in saved fights).</summary>
+        public readonly HashSet<long> Fallen = new(); public double BossLife = -1; public int Step = 1;
+        public bool BossKilled => BossUuid != 0 && Fallen.Contains(BossUuid);
+        /// <summary>Your last hit in this fight (NaN: none yet).</summary>
+        public double LastMine = double.NaN;
         /// <summary>When the game said you left combat (no one hit after it: the fight is over 1.5 s after the last hit).</summary>
         public double OutAt = double.NegativeInfinity;
         public double Seconds(int which, double now)
@@ -79,7 +84,12 @@ public sealed class Meter
     }
 
     // How long without damage dealt by players before a fight is over.
-    public const double Pause = 8;
+    /// <summary>Seconds without damage that end a fight (set from the meter's settings).</summary>
+    public static double Pause = 8;
+    /// <summary>What keeps you in combat: 0 the game says so (and anyone's damage), 1 your own hits, 2 anyone's hits in the group.</summary>
+    public static int CombatBy;
+    /// <summary>Whether a player is you; set by the world.</summary>
+    public Func<long, bool> IsMe;
     /// <summary>Seconds without damage after which the live clock stops.</summary>
     public const double Freeze = 3;
     /// <summary>While the fight's boss is still there and alive (a phase change, the boss away or untouchable), the fight waits this long instead of <see cref="Pause"/>.</summary>
@@ -90,7 +100,7 @@ public sealed class Meter
     public Func<bool> InCombat;
     /// <summary>The game says you are out of combat: the fight ends now instead of after the pause, unless others are still hitting.</summary>
     public void LeftCombat(double t) { if (Now != null && !Now.Ended) Now.OutAt = t; }
-    bool Over(double t) => t > Now.EndsAt || Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5 || t - Now.Last > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause);
+    bool Over(double t) => t > Now.EndsAt || CombatBy == 0 && Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5 || t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause);
     public Fight Now;
     /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
     public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
@@ -115,6 +125,8 @@ public sealed class Meter
     public readonly Dictionary<int, (string Name, string Icon)> SkillNames = new();
     public readonly Dictionary<int, string> BuffNames = new();
     public readonly Dictionary<int, (int Kind, string Name)> Monsters = new();
+    /// <summary>Dungeon (or place) name and difficulty by scene, for the history.</summary>
+    public readonly Dictionary<int, (string Name, string Difficulty, bool Dungeon)> Scenes = new();
     public readonly Dictionary<int, (string Name, string Icon, double Cd)> Imagines = new();
     /// <summary>Gear pieces: slot (200 weapon .. 210 charm), level (GS), quality (1 white .. 6 red) and name.</summary>
     public readonly Dictionary<int, (int Slot, int Gs, int Quality, string Name, string Basic, string Advanced)> Gear = new();
@@ -172,6 +184,7 @@ public sealed class Meter
                 case "K": SkillNames[id] = (p[2], p.Length > 3 ? p[3] : ""); break;
                 case "B": BuffNames[id] = p[2]; break;
                 case "I": if (p.Length > 4 && double.TryParse(p[4], out double c) && (c >= 30 || p[3].StartsWith("resonance_skill/"))) Imagines[id] = (p[2], p[3], c >= 30 ? c : 0); break; // a few have no clear cooldown: shown, without a countdown
+                case "Z": Scenes[id] = (p[2], p.Length > 3 ? p[3] : "", p.Length > 4 && p[4] == "1"); break;
                 case "M": if (p.Length > 3) Monsters[id] = (int.TryParse(p[2], out int k) ? k : 0, p[3]); break;
                 case "L": Libs[id] = Same(p.Length > 2 ? p[2] : ""); break;
                 case "S": SchoolLibs[id] = Same(p.Length > 2 ? p[2] : ""); break;
@@ -215,7 +228,14 @@ public sealed class Meter
         if (Now.Total(All) > 0) { Ended?.Invoke(Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
         Version++;
     }
-    public void Tick(double t) { if (Now != null && !Now.Ended && Over(t)) End(); }
+    public void Tick(double t) { Clock = t; Dummy.Tick(t, Pause); if (Now != null && !Now.Ended && Over(t)) End(); }
+    /// <summary>The last time the meter was looked at or ticked.</summary>
+    public double Clock;
+    /// <summary>Training dummy tests (your own damage on dummies).</summary>
+    public readonly Dummy Dummy = new();
+    readonly Dictionary<int, bool> dummies = new();
+    /// <summary>Whether a monster is a training dummy (by its name).</summary>
+    public bool IsDummy(int monster) { if (!dummies.TryGetValue(monster, out bool d)) dummies[monster] = d = MonsterName(monster).Contains("Dummy", StringComparison.OrdinalIgnoreCase); return d; }
     public void Clear() { Now = null; Past.Clear(); Seen.Clear(); Version++; }
 
     /// <summary>One hit, as the game sends it inside a change of the entity hit.</summary>
@@ -283,6 +303,11 @@ public sealed class Meter
         if (fromPlayer && !h.TargetIsPlayer)
         {
             var fight = Current(t, scene); if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
+            if (IsMe?.Invoke(h.Attacker) == true)
+            {
+                fight.LastMine = t;
+                if ((Dummy.Armed || Dummy.Running) && IsDummy(h.TargetId)) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t);
+            }
             int kind = KindOf(h.TargetId);
             var g = Person(fight, h.Attacker, who);
             if (double.IsNaN(g.First)) g.First = t; else if (t - g.Last <= 3) g.Active += t - g.Last;
@@ -299,7 +324,7 @@ public sealed class Meter
             else g.LuckyDamage += h.Value;
             s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
             g.Max = Math.Max(g.Max, h.Value); s.Max = Math.Max(s.Max, h.Value);
-            if (h.Killed) { g.Kills++; if (kind == 2) fight.EndsAt = t + 1.5; } // the boss fell: what comes after is another fight
+            if (h.Killed) { g.Kills++; if (kind == 2) { fight.EndsAt = t + 1.5; fight.Fallen.Add(h.Target); } } // the boss fell: what comes after is another fight
             g.Used(h.Skill, t, fight.Start);
             int sec = (int)(t - fight.Start); if (sec < 3600) { while (g.PerSecond.Count <= sec) g.PerSecond.Add(0); g.PerSecond[sec] += h.Value; }
             bool passive = imagine < 0; imagine = Math.Abs(imagine);
@@ -350,7 +375,7 @@ static class MeterReport
         {
             double d = f.Seconds(Meter.All, f.Last); long total = f.Total(Meter.All);
             string boss = f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "-";
-            s.AppendLine($"== fight {f.Start:0.0}s, {d:0.0} s, total {total:N0}, dps {total / d:N0}, boss {boss}, boss-only {f.Total(Meter.Bosses):N0} over {f.Seconds(Meter.Bosses, f.Last):0.0} s");
+            s.AppendLine($"== fight {f.Start:0.0}s, {d:0.0} s, total {total:N0}, dps {total / d:N0}, boss {boss}, scene {f.Scene}, boss-only {f.Total(Meter.Bosses):N0} over {f.Seconds(Meter.Bosses, f.Last):0.0} s");
             foreach (var p in f.People.Values.OrderByDescending(p => p.Damage[0]))
             {
                 s.AppendLine($"  {p.Name,-14} c{p.Class,-2} pow {p.Power,7} mate {(p.Mate ? 1 : 0)} dmg {p.Damage[0],13:N0} dps {p.Damage[0] / d,10:N0} {(total > 0 ? 100.0 * p.Damage[0] / total : 0),5:0.0}% heal {p.Heal,11:N0} taken {p.Taken,11:N0} hits {p.Hits,5} crit {(p.Hits > 0 ? 100.0 * p.Crits / p.Hits : 0):0}% lucky {(p.Hits > 0 ? 100.0 * p.Lucky / p.Hits : 0):0}% max {p.Max:N0} active {(p.Active / d * 100):0}% deaths {p.Deaths} casts {p.Casts.Count}");

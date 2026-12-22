@@ -5,13 +5,13 @@ public partial class World
 {
     Meter meter;
     readonly List<Meter.Hit> hits = new();
-    public static bool MeterClearsOnZone = true, SaveFights = true;
+    public static bool MeterClearsOnZone = true, SaveFights = true, SaveNow; // SaveNow: tests save right away instead of in the background
 
     /// <summary>Turns the meter on or off. Off, the fights and the names table are let go.</summary>
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter { InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { if (SaveFights) { long who = me; Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.BossLife = f.BossKilled ? 0 : f.BossUuid != 0 && entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1; if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
     }
 
     /// <summary>Runs <paramref name="look"/> on the meter while nothing else can change it.</summary>

@@ -382,13 +382,16 @@ public partial class App : Application
     static readonly string LookFile = Path.Combine(SettingsFolder, "apariencia.txt");
     static readonly string EditorFile = Path.Combine(SettingsFolder, "paneles.txt");
     bool showMap = true, showComing = true, showCurrent = true, snap = true; double opacity = 1;
-    void SaveEditor() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(EditorFile, string.Join(";", new[] { opacity, showMap ? 1 : 0, showComing ? 1 : 0, showCurrent ? 1 : 0, snap ? 1 : 0, showStats ? 1 : 0, statsWindow.Left, statsWindow.Top, statsWindow.Zoom, 1, 0, 0, 1, 1, 0, 0, 1, showTrackAlerts ? 1 : 0, alertWindow.Left, alertWindow.Top, alertWindow.Zoom }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { } }
+    /// <summary>How fine the editor's grid is: cells across the screen.</summary>
+    int gridSize = 1; static readonly int[] GridCells = { 32, 64, 128, 256 };
+    void SaveEditor() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(EditorFile, string.Join(";", new[] { opacity, showMap ? 1 : 0, showComing ? 1 : 0, showCurrent ? 1 : 0, snap ? 1 : 0, showStats ? 1 : 0, statsWindow.Left, statsWindow.Top, statsWindow.Zoom, 1, 0, 0, 1, 1, 0, 0, 1, showTrackAlerts ? 1 : 0, alertWindow.Left, alertWindow.Top, alertWindow.Zoom, gridSize }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { } }
     void LoadEditor()
     {
         try { var x = File.ReadAllText(EditorFile).Split(';').Select(q => double.Parse(q, CultureInfo.InvariantCulture)).ToArray(); opacity = Math.Clamp(x[0], .3, 1); showMap = x[1] != 0; showComing = x[2] != 0; showCurrent = x[3] != 0; snap = x[4] != 0;
             void Place(Overlay w, int i) { double l = SystemParameters.VirtualScreenLeft, t = SystemParameters.VirtualScreenTop; if (x[i] > l - 100 && x[i] < l + SystemParameters.VirtualScreenWidth - 80 && x[i + 1] > t - 50 && x[i + 1] < t + SystemParameters.VirtualScreenHeight - 80) { w.Left = x[i]; w.Top = x[i + 1]; } w.Zoom = x[i + 2]; }
             if (x.Length > 8) { showStats = x[5] != 0; Place(statsWindow, 6); }
-            if (x.Length > 20) { showTrackAlerts = x[17] != 0; Place(alertWindow, 18); } } catch { }
+            if (x.Length > 20) { showTrackAlerts = x[17] != 0; Place(alertWindow, 18); }
+            if (x.Length > 21) gridSize = Math.Clamp((int)x[21], 0, GridCells.Length - 1); } catch { }
         if (!showTimers) { showComing = showCurrent = false; showTimers = true; } // the old single switch
         ApplyOpacity();
     }
@@ -404,6 +407,10 @@ public partial class App : Application
         if (a.Length > 1 && a[0] == "--replay") { World.SaveMine = false; Replay.Execute(a); return; }
         if (a.Length > 1 && a[0] == "--test-disguise") { Replay.Disguises(a[1]); return; }
         if (a.Length > 1 && a[0] == "--meter-photos") { if (Array.IndexOf(a, "--icons-from") is >= 0 and var mi && mi + 1 < a.Length) IconStore.Origin = a[mi + 1]; MeterPhotos(a[1]); return; }
+        if (Array.IndexOf(a, "--history-from") is >= 0 and var hf && hf + 1 < a.Length) MeterHistory.FolderOverride = a[hf + 1];
+        if (Array.IndexOf(a, "--history-run") is >= 0 and var hr && hr + 1 < a.Length) histPick = (int.Parse(a[hr + 1]), a.Contains("--history-fight")); // test pictures of the history
+        if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
+        if (a.Length > 1 && a[0] == "--test-dummy") { Replay.TestDummy(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-icons") { Replay.AllIcons(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-networks") { Replay.TestNetworks(a[1]); return; }
         if (Array.IndexOf(a, "--updates-from") is >= 0 and var o && o + 1 < a.Length) Updater.Origin = a[o + 1];
@@ -496,6 +503,7 @@ public partial class App : Application
         capture.Begin(a.Contains("--no-npcap"));
         if (a.Contains("--photo")) English = a.Contains("--english");
 
+        if (a.Contains("--dummy-compare")) dummyCompare = true; // test pictures of the dummy page
         if (Array.IndexOf(a, "--page") is >= 0 and var pg && pg + 1 < a.Length && int.TryParse(a[pg + 1], out int pn)) page = pn; // test pictures of each tab
         try { var c = File.ReadAllText(LookFile).Trim(); Styles.Parse(c); Styles.Chosen = c; } catch { }
         Styles.Apply(this);
@@ -509,8 +517,8 @@ public partial class App : Application
         {
             var s = (HwndSource)PresentationSource.FromVisual(panel);
             DarkTitle(s.Handle);
-            RegisterHotKey(s.Handle, 1, 6, 0x4D);
-            s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == 0x312) { ToggleMove(); ok = true; } return IntPtr.Zero; });
+            RegisterHotKey(s.Handle, 1, 6, 0x4D); RegisterHotKey(s.Handle, 2, 6, 0x48); // Ctrl+Shift+M: edit over the game; Ctrl+Shift+H: hide or show all panels
+            s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == 0x312) { if (w == (IntPtr)2) overlaysHidden = !overlaysHidden; else ToggleMove(); ok = true; } return IntPtr.Zero; });
         };
         panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; Dispatcher.BeginInvoke(AskClose); } };
         panel.Closed += (_, _) => { SaveMyStats(); tray?.Dispose(); SavePeople(); capture.Halt(); foreach (var w in Panels) w.Close(); };
@@ -628,6 +636,8 @@ public partial class App : Application
             (T("Medidor de daño", "Damage meter"), "\uE9D9", BuildMeter()),
             (T("Tamaño de avisos", "Alert size"), "\uE8D3", sizes),
             (T("Apariencia", "Appearance"), "\uE790", BuildLook()),
+            (T("Muñeco de entrenamiento", "Training dummy"), "\uE7C1", BuildDummy()),
+            (T("Historial de combates", "Fight history"), "\uE81C", BuildHistory()),
         };
         var nav = new StackPanel { Margin = new Thickness(12, 16, 12, 16) };
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 18) };
@@ -642,7 +652,7 @@ public partial class App : Application
         {
             page = i; holder.Content = pages[i].Page; scroller.ScrollToTop();
             for (int k = 0; k < tabs.Count; k++) { tabs[k].Background = k == i ? Hex(Styles.AccentDark) : Brushes.Transparent; tabs[k].BorderBrush = k == i ? Hex(Styles.Accent) : Brushes.Transparent; }
-            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage);
+            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage); dummyShown?.Invoke(i == DummyPage); historyShown?.Invoke(i == HistoryPage);
         }
         for (int i = 0; i < pages.Length; i++)
         {
@@ -1052,6 +1062,7 @@ public partial class App : Application
             case 3: { var q = new PartyPanel(); q.Set(PartyPanel.Sample); e = q; break; }
             case 5: { var q = new StatsPanel { Sample = true }; q.Set(StatsPanel.SampleValues, -1); e = q; break; }
             case 8: { var q = new TrackAlerts(); q.ShowSample(true); e = q; break; }
+            case 9: { var q = new MeterPanel { View = MeterPanel.Sample() }; q.Refresh(); e = q; break; }
             default: { var q = new Needle(); q.Set(-35, 24, null); for (int s = 0; s < 40; s++) q.Step(); e = q; break; }
         }
         e.Measure(new Size(e.Width, e.Height)); e.Arrange(new Rect(0, 0, e.Width, e.Height)); e.UpdateLayout();
@@ -1075,11 +1086,11 @@ public partial class App : Application
     {
         var area = screens[monitor];
         double vl = area.X, vt = area.Y, vw = area.Width, vh = area.Height;
-        const double CanvasWidth = 560; double k = CanvasWidth / vw, ch = vh * k, step = CanvasWidth / 64;
+        const double CanvasWidth = 560; double k = CanvasWidth / vw, ch = vh * k, step = CanvasWidth / GridCells[gridSize], every = gridSize == 0 ? 1 : 2;
         var canvas = new Canvas { Width = CanvasWidth, Height = ch, Background = Hex("#0A0A0C"), ClipToBounds = true };
         var line = Hex("#17181B"); var mid = Hex("#27292E");
-        for (double x = step * 2; x < CanvasWidth; x += step * 2) canvas.Children.Add(new System.Windows.Shapes.Line { X1 = x, X2 = x, Y2 = ch, Stroke = line, StrokeThickness = 1 });
-        for (double y = step * 2; y < ch; y += step * 2) canvas.Children.Add(new System.Windows.Shapes.Line { Y1 = y, Y2 = y, X2 = CanvasWidth, Stroke = line, StrokeThickness = 1 });
+        for (double x = step * every; x < CanvasWidth; x += step * every) canvas.Children.Add(new System.Windows.Shapes.Line { X1 = x, X2 = x, Y2 = ch, Stroke = line, StrokeThickness = 1 });
+        for (double y = step * every; y < ch; y += step * every) canvas.Children.Add(new System.Windows.Shapes.Line { Y1 = y, Y2 = y, X2 = CanvasWidth, Stroke = line, StrokeThickness = 1 });
         canvas.Children.Add(new System.Windows.Shapes.Line { X1 = CanvasWidth / 2, X2 = CanvasWidth / 2, Y2 = ch, Stroke = mid, StrokeThickness = 1 });
         canvas.Children.Add(new System.Windows.Shapes.Line { Y1 = ch / 2, Y2 = ch / 2, X2 = CanvasWidth, Stroke = mid, StrokeThickness = 1 });
         var frameBorder = new Border { Child = canvas, BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left };
@@ -1093,6 +1104,7 @@ public partial class App : Application
             (T("Flecha", "Arrow"), arrow, () => showArrow, x => { showArrow = x; SavePositions(); }, () => { arrowMoved = true; SavePositions(); }),
             (T("Stats del personaje", "Character stats"), statsWindow, () => showStats, x => { showStats = x; SaveEditor(); }, SaveEditor),
             (T("Avisos de rastreo", "Tracking alerts"), alertWindow, () => showTrackAlerts, x => { showTrackAlerts = x; SaveEditor(); }, SaveEditor),
+            (T("Medidor de daño", "Damage meter"), MeterEditorWindow(), () => MeterLook.On, x => { SetMeter(x); pick(monitor); }, SaveMeterPlace),
         }.ToList();
         // The bars of the class you play, each its own panel.
         SyncBars(); var playing = PlayingBars;
@@ -1100,7 +1112,7 @@ public partial class App : Application
         var boxes = new List<Action>(); Action afterResize = null;
         for (int pi = 0; pi < panels.Count; pi++)
         {
-            var p = panels[pi]; var look = pi < 6 ? Preview(pi) : pi == 6 ? Preview(8) : BarLook(playing[pi - 7]);
+            var p = panels[pi]; var look = pi < 6 ? Preview(pi) : pi == 6 ? Preview(8) : pi == 7 ? Preview(9) : BarLook(playing[pi - 8]);
             var chip = new Border { Background = Hex("#D9101318"), CornerRadius = new CornerRadius(3), Padding = new Thickness(4, 0, 4, 1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2),
                 Child = new TextBlock { Text = p.Name, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), TextTrimming = TextTrimming.CharacterEllipsis } };
             // The corner: drag it to make the panel bigger or smaller.
@@ -1199,11 +1211,23 @@ public partial class App : Application
         // Under the screen: snap to the grid and edit directly over the game.
         var snapCheck = new CheckBox { Content = new TextBlock { Text = T("Ajustar a la cuadrícula", "Snap to grid"), FontSize = 12, Foreground = Hex(Styles.Ink) }, IsChecked = snap };
         snapCheck.Click += (_, _) => { snap = snapCheck.IsChecked == true; SaveEditor(); };
-        var bar = new Border { Child = snapCheck, Background = Hex("#E6151A24"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 12, 6) };
+        // How fine the grid is.
+        var sizes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        string[] sizeNames = { T("Grande", "Large"), T("Media", "Medium"), T("Fina", "Fine"), T("Muy fina", "Very fine") };
+        for (int gi = 0; gi < sizeNames.Length; gi++)
+        {
+            int gk = gi; bool on = gi == gridSize;
+            var chipG = new Border { Padding = new Thickness(7, 2, 7, 3), Margin = new Thickness(0, 0, 3, 0), CornerRadius = new CornerRadius(4), Cursor = Cursors.Hand, Background = on ? Hex(Styles.AccentDark) : Brushes.Transparent,
+                Child = new TextBlock { Text = sizeNames[gi], FontSize = 11, Foreground = Hex(on ? Styles.Accent : Styles.Soft) }, ToolTip = T("Tamaño de la cuadrícula", "Grid size") };
+            chipG.MouseLeftButtonUp += (_, e) => { gridSize = gk; SaveEditor(); pick(monitor); e.Handled = true; };
+            sizes.Children.Add(chipG);
+        }
+        var snapRow = new StackPanel { Orientation = Orientation.Horizontal }; snapRow.Children.Add(snapCheck); snapRow.Children.Add(sizes);
+        var bar = new Border { Child = snapRow, Background = Hex("#E6151A24"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 12, 6) };
         Canvas.SetLeft(bar, 10); bar.Loaded += (_, _) => Canvas.SetTop(bar, ch - bar.ActualHeight - 10); Panel.SetZIndex(bar, 5); canvas.Children.Add(bar);
         moveButton = MakeButton(moving ? T("Listo, fijar", "Done, lock") : T("Editar sobre el juego", "Edit over the game"), (_, _) => ToggleMove(), true);
         moveButton.Margin = new Thickness(0); moveButton.VerticalAlignment = VerticalAlignment.Center;
-        var hint = new TextBlock { FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, MaxWidth = CanvasWidth, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0), Text = T("Arrastra los cuadros para mover los paneles; la esquina o la rueda del mouse cambian su tamaño. Con \"Editar sobre el juego\" (o Ctrl+Shift+M) los paneles salen de ejemplo con un marco y los mueves o agrandas desde las esquinas directo en la pantalla. El juego debe estar en ventana sin bordes.", "Drag the boxes to move the panels; the corner or the mouse wheel changes their size. With \"Edit over the game\" (or Ctrl+Shift+M) the panels show as samples with a frame and you move them or resize them from the corners right on the screen. The game must run in borderless window mode.") };
+        var hint = new TextBlock { FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, MaxWidth = CanvasWidth, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 0), Text = T("Arrastra los cuadros para mover los paneles; la esquina o la rueda del mouse cambian su tamaño. Con \"Editar sobre el juego\" (o Ctrl+Shift+M) los paneles salen de ejemplo con un marco y los mueves o agrandas desde las esquinas directo en la pantalla. Ctrl+Shift+H oculta o muestra todos los paneles. El juego debe estar en ventana sin bordes.", "Drag the boxes to move the panels; the corner or the mouse wheel changes their size. With \"Edit over the game\" (or Ctrl+Shift+M) the panels show as samples with a frame and you move them or resize them from the corners right on the screen. Ctrl+Shift+H hides or shows all panels. The game must run in borderless window mode.") };
 
         var left = new StackPanel();
         if (screens.Count > 1)
@@ -1410,7 +1434,9 @@ public partial class App : Application
         try { SetProcessWorkingSetSize(Process.GetCurrentProcess().Handle, -1, -1); } catch { }
     }
 
-    static bool GameInFront() { GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
+    /// <summary>All panels hidden with Ctrl+Shift+H.</summary>
+    static bool overlaysHidden;
+    static bool GameInFront() { if (overlaysHidden) return false; GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
     static uint lastPid; static bool lastIsGame;
 
     void ToggleMove()
@@ -1532,6 +1558,35 @@ public partial class App : Application
 /// <summary>Plays back a recording without opening windows and saves what would have been shown.</summary>
 static class Replay
 {
+    /// <summary>Test of the training dummy: made-up hits on a dummy and on another monster, each kind of goal; writes what came out.</summary>
+    public static void TestDummy(string folder)
+    {
+        Directory.CreateDirectory(folder); Dummy.FileOverride = Path.Combine(folder, "muneco.txt"); if (File.Exists(Dummy.FileOverride)) File.Move(Dummy.FileOverride, Dummy.FileOverride + "." + DateTime.Now.Ticks + ".old");
+        var m = new Meter(); var r = new System.Text.StringBuilder(); long me = (123L << 16) | 640;
+        m.IsMe = u => u == me;
+        r.AppendLine($"dummy 114 {m.IsDummy(114)} '{m.MonsterName(114)}', 20093 {m.IsDummy(20093)}, boss 2 {m.IsDummy(2)}");
+        Meter.Hit H(int target, long v, bool crit = false) => new(9000 + target, target, false, me, me, 1001 + (int)(v % 3), false, v, false, v, 0, true, false, crit, false, false, false, false);
+        bool Who(long u, Meter.Fighter f) => true;
+        // 1) time limit 10 s, starts with the first hit on a dummy; hits on another monster do not count.
+        m.Dummy.Arm("A", 0, 10, 0, false, 0);
+        m.Add(H(2, 999_999), 1, null, Who); // not a dummy: nothing
+        r.AppendLine($"armed {m.Dummy.Armed} running {m.Dummy.Running}");
+        for (int i = 0; i < 30; i++) { m.Tick(2 + i * .5); m.Add(H(114, 1000 + i, i % 4 == 0), 2 + i * .5, null, Who); }
+        m.Tick(20);
+        // 2) damage goal 50,000.
+        m.Dummy.Arm("B", 1, 0, 50_000, false, 20);
+        for (int i = 0; i < 100 && m.Dummy.Done.Count < 2; i++) { m.Tick(30 + i); m.Add(H(114, 2000, true), 30 + i, null, Who); }
+        // 3) no limit: ends after the pause; started right away.
+        m.Dummy.Arm("C", 0, 0, 0, true, 200);
+        for (int i = 0; i < 5; i++) { m.Tick(201 + i); m.Add(H(114, 500), 201 + i, null, Who); }
+        m.Tick(206 + Meter.Pause + 1);
+        // 4) stopped by hand while waiting: nothing saved.
+        m.Dummy.Arm("D", 0, 60, 0, false, 300); m.Dummy.Stop(301);
+        foreach (var x in m.Dummy.Done) r.AppendLine($"{x.Name}: goal {x.Goal} limit {x.Limit} target {x.Target} reached {x.Reached} secs {x.Seconds:0.##} dmg {x.Damage} hits {x.Hits} crits {x.Crits} max {x.Max} dps {x.Dps:0} skills {x.Skills.Count}");
+        var again = new Meter().Dummy.Done; r.AppendLine($"reloaded {again.Count}: " + string.Join(", ", again.Select(x => $"{x.Name} {x.Damage} {x.Seconds:0.##} {x.Skills.Count}")));
+        File.WriteAllText(Path.Combine(folder, "result.txt"), r.ToString());
+    }
+
     public static void TestNetworks(string output) // listens for a few seconds with each option, switching on the fly
     {
         var m = new World(); var c = new Capture(m); var s = new StringWriter();
@@ -1581,6 +1636,7 @@ static class Replay
 
     public static void Execute(string[] a) // --replay X.pcap folder
     {
+        string saveTo = Array.IndexOf(a, "--save-fights") is >= 0 and var sf && sf + 1 < a.Length ? a[sf + 1] : null; // test: save the fights there, as the app would
         bool meterOnly = a.Contains("--meter"); string meterOut = meterOnly && a.Length > 3 ? a[3] : "."; if (meterOnly) a = a.Take(2).ToArray(); // test: only the damage meter, written to meter.txt
         var m = new World(); var c = new Capture(m); var s = new StringWriter();
         if (Array.IndexOf(a, "--people") is >= 0 and var w0 && w0 + 1 < a.Length) m.People = File.ReadAllText(a[w0 + 1]);
@@ -1595,7 +1651,7 @@ static class Replay
         var track = new StringWriter(); int trackSecond = -1; var buffs = new List<(int Id, int Stacks, double Ends, double Total)>();
         m.Tracking = tracked != null;
         long memBefore = GC.GetTotalMemory(true);
-        if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = false; m.MeterOn = true; m.ChangeMeter(x => x.Audit = new()); }
+        if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = saveTo != null; MeterHistory.FolderOverride = saveTo; World.SaveNow = true; m.MeterOn = true; m.ChangeMeter(x => x.Audit = new()); }
         void Observe(double t)
         {
             m.Clock = () => t;

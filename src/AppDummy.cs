@@ -1,0 +1,211 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using static LalaOverlay.Language;
+
+namespace LalaOverlay;
+
+/// <summary>The training dummy page: set up a test, hit a dummy, and compare tests.</summary>
+public partial class App
+{
+    const int DummyPage = 8;
+    Action<bool> dummyShown;
+    DispatcherTimer dummyClock;
+    // What the next test will be (kept while the app is open).
+    string dummyName = ""; int dummyGoal, dummyLimit = 2, dummyTarget = 1; bool dummyOnHit = true;
+    static readonly double[] DummyLimits = { 0, 30, 60, 120, 180, 300 };
+    static readonly long[] DummyTargets = { 10_000_000, 50_000_000, 100_000_000, 500_000_000, 1_000_000_000 };
+    readonly List<Dummy.Test> dummyPicked = new(); bool dummyCompare;
+
+    UIElement BuildDummy()
+    {
+        var host = new ContentControl();
+        void Fill() => host.Content = DummyContent(Fill);
+        dummyShown = on =>
+        {
+            dummyClock?.Stop();
+            if (!on) { host.Content = null; return; }
+            Fill();
+        };
+        return host;
+    }
+
+    UIElement DummyContent(Action again)
+    {
+        var page = new StackPanel { Width = 900, HorizontalAlignment = HorizontalAlignment.Left };
+        page.Children.Add(new TextBlock { Text = T("Muñeco de entrenamiento", "Training dummy"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
+        page.Children.Add(new TextBlock { Text = T("Pruebas en un muñeco de entrenamiento, contra el reloj o hasta un objetivo de daño: solo cuenta tu propio daño. Compara dos pruebas para ver qué cambió.", "Tests on a training dummy, against the clock or up to a damage goal: only your own damage counts. Compare two tests to see what changed."), FontSize = 12.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 14) });
+        if (!MeterLook.On)
+        {
+            var on = MakeButton(T("Encender el medidor", "Turn the meter on"), (_, _) => { SetMeter(true); again(); }, true); on.HorizontalAlignment = HorizontalAlignment.Left;
+            page.Children.Add(new TextBlock { Text = T("Las pruebas usan el medidor de daño: enciéndelo para empezar.", "Tests use the damage meter: turn it on to start."), FontSize = 12.5, Foreground = Hex(Styles.Ink), Margin = new Thickness(0, 0, 0, 8) });
+            page.Children.Add(on);
+            return page;
+        }
+        var (running, armed, tests) = world.ReadMeter(m => (m.Dummy.Running, m.Dummy.Armed, m.Dummy.Done.ToList()));
+        tests ??= new();
+        if (dummyCompare && dummyPicked.Count == 0 && tests.Count >= 2) { dummyPicked.Add(tests[1]); dummyPicked.Add(tests[0]); }
+        dummyPicked.RemoveAll(x => !tests.Contains(x));
+        if (dummyName == "") dummyName = T($"Prueba {tests.Count + 1}", $"Test {tests.Count + 1}");
+
+        // Setting up the test.
+        var setup = new StackPanel();
+        var row = new WrapPanel();
+        StackPanel Field(string name, UIElement c) { var s = new StackPanel { Margin = new Thickness(0, 0, 14, 8) }; s.Children.Add(new TextBlock { Text = name, FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 0, 0, 5) }); s.Children.Add(c); return s; }
+        var name = new TextBox { Text = dummyName, Width = 180, FontSize = 12.5, Padding = new Thickness(8, 5, 8, 5), Background = Hex("#1C1D21"), Foreground = Hex(Styles.Ink), CaretBrush = Hex(Styles.Ink), BorderBrush = Hex(Styles.Line) };
+        System.Windows.Automation.AutomationProperties.SetName(name, T("Nombre", "Name"));
+        name.TextChanged += (_, _) => dummyName = name.Text;
+        row.Children.Add(Field(T("Nombre", "Name"), name));
+        row.Children.Add(Field(T("Objetivo", "Goal"), Segmented(new[] { T("Tiempo", "Time"), T("Daño", "Damage") }, dummyGoal, i => { dummyGoal = i; again(); })));
+        if (dummyGoal == 0) row.Children.Add(Field(T("Límite de tiempo", "Time limit"), Segmented(DummyLimits.Select(x => x == 0 ? T("Ninguno", "None") : MeterLook.Clock(x)).ToArray(), dummyLimit, i => { dummyLimit = i; again(); })));
+        else row.Children.Add(Field(T("Daño a llegar", "Damage to reach"), Segmented(DummyTargets.Select(x => MeterLook.Short(x)).ToArray(), dummyTarget, i => { dummyTarget = i; again(); })));
+        setup.Children.Add(row);
+        var go = MakeButton(running || armed ? T("Detener", "Stop") : T("Empezar prueba", "Start test"), (_, _) =>
+        {
+            if (running || armed) world.ReadMeter(m => { m.Dummy.Stop(m.Clock); return 0; });
+            else
+            {
+                string n = dummyName.Trim() == "" ? T($"Prueba {tests.Count + 1}", $"Test {tests.Count + 1}") : dummyName.Trim();
+                world.ReadMeter(m => { m.Dummy.Arm(n, dummyGoal, dummyGoal == 0 ? DummyLimits[dummyLimit] : 0, dummyGoal == 1 ? DummyTargets[dummyTarget] : 0, !dummyOnHit, m.Clock); return 0; });
+                dummyName = "";
+            }
+            again();
+        }, !(running || armed));
+        go.HorizontalAlignment = HorizontalAlignment.Left; go.Margin = new Thickness(0, 4, 0, 0);
+        var onHit = Switch(dummyOnHit, x => dummyOnHit = x);
+        var hitRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 10) };
+        hitRow.Children.Add(onHit); hitRow.Children.Add(new TextBlock { Text = T("Empezar la prueba con tu primer golpe a un muñeco", "Start the test with your first hit on a dummy"), FontSize = 12.5, Foreground = Hex(Styles.Ink), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        setup.Children.Add(hitRow);
+        setup.Children.Add(go);
+        // What is going on right now.
+        var live = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap };
+        setup.Children.Add(live);
+        page.Children.Add(Card(setup, new Thickness(18, 14, 18, 16)));
+        int seen = -1;
+        void Live()
+        {
+            var (now, isArmed, version) = world.ReadMeter(m => (m.Dummy.Now is { } x ? (x.Name, x.Seconds, x.Damage, x.Dps, x.Goal, x.Limit, x.Target) : default((string Name, double Seconds, long Damage, double Dps, int Goal, double Limit, long Target)?), m.Dummy.Armed, m.Dummy.Version));
+            if (now is { } t)
+            {
+                string left = t.Goal == 0 && t.Limit > 0 ? T($" · quedan {MeterLook.Clock(Math.Max(0, t.Limit - t.Seconds))}", $" · {MeterLook.Clock(Math.Max(0, t.Limit - t.Seconds))} left") : t.Goal == 1 ? $" · {Math.Min(100, 100.0 * t.Damage / Math.Max(1, t.Target)):0}%" : "";
+                live.Text = $"● {t.Name}: {MeterLook.Clock(t.Seconds)}{left} · {MeterLook.Short(t.Damage)} {T("daño", "damage")} · {MeterLook.Short(t.Dps)} DPS"; live.Foreground = Hex("#FF7A6B");
+            }
+            else if (isArmed) { live.Text = T("Lista: golpea un muñeco de entrenamiento para empezar.", "Ready: hit a training dummy to start."); live.Foreground = Hex(Styles.Accent); }
+            else live.Text = "";
+            live.Visibility = live.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            if (seen != -1 && seen != version && now == null && !isArmed) { dummyClock?.Stop(); again(); return; } // a test just ended: show it in the list
+            seen = version;
+        }
+        Live();
+        dummyClock?.Stop();
+        dummyClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+        dummyClock.Tick += (_, _) => { if (panel == null || !panel.IsVisible || panel.WindowState == WindowState.Minimized) return; Live(); };
+        dummyClock.Start();
+
+        // The tests.
+        page.Children.Add(Spread(Caption(T("Pruebas", "Tests"), 18), new TextBlock { Text = T("Marca dos pruebas para compararlas.", "Mark two tests to compare them."), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 18, 2, 6) }));
+        if (tests.Count == 0)
+        {
+            var empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 26) };
+            empty.Children.Add(new TextBlock { Text = T("Aún no hay ninguna prueba guardada.", "No tests saved yet."), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), HorizontalAlignment = HorizontalAlignment.Center });
+            empty.Children.Add(new TextBlock { Text = T("Empieza una prueba y golpea un muñeco de entrenamiento. Las pruebas terminadas se guardan aquí para compararlas.", "Start a test and hit a training dummy. Finished tests are saved here to compare them."), FontSize = 12, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
+            page.Children.Add(new Border { Child = empty, BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10) });
+            return page;
+        }
+        var list = new StackPanel();
+        var head = TestRow(null, T("Prueba", "Test"), T("Objetivo", "Goal"), T("Tiempo", "Time"), T("Daño", "Damage"), "DPS", T("Crítico", "Crit"), true);
+        list.Children.Add(head);
+        foreach (var x in tests)
+        {
+            string goal = x.Goal == 1 ? MeterLook.Short(x.Target) + (x.Reached ? "" : " ✕") : x.Limit > 0 ? MeterLook.Clock(x.Limit) : T("libre", "free");
+            list.Children.Add(TestRow(x, x.Name + "\n" + x.When.ToString("dd/MM  HH:mm"), goal, MeterLook.Clock(x.Seconds), MeterLook.Short(x.Damage), MeterLook.Short(x.Dps), x.Hits > 0 ? $"{100.0 * x.Crits / x.Hits:0}%" : "–", false));
+        }
+        page.Children.Add(Card(list, new Thickness(8, 6, 8, 6)));
+
+        Grid TestRow(Dummy.Test x, string a, string b, string c, string d, string e, string f, bool header)
+        {
+            var g = new Grid { Margin = new Thickness(0, 1, 0, 1), Background = Brushes.Transparent };
+            foreach (var w in new[] { 52.0, 0, 110, 80, 100, 100, 70, 34 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
+            var ink = Hex(header ? Styles.Soft : Styles.Ink);
+            if (x != null)
+            {
+                var mark = new CheckBox { IsChecked = dummyPicked.Contains(x), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+                System.Windows.Automation.AutomationProperties.SetName(mark, T("Comparar ", "Compare ") + x.Name);
+                mark.Click += (_, _) => { if (mark.IsChecked == true) { dummyPicked.Add(x); while (dummyPicked.Count > 2) dummyPicked.RemoveAt(0); } else dummyPicked.Remove(x); again(); };
+                g.Children.Add(mark);
+            }
+            var cells = new[] { a, b, c, d, e, f };
+            for (int i = 0; i < cells.Length; i++)
+            {
+                var t = new TextBlock { Text = cells[i], FontSize = header ? 10.5 : 12.5, Foreground = i == 4 && !header ? Hex(Styles.Accent) : ink, FontWeight = header || i == 4 ? FontWeights.SemiBold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextAlignment = i == 0 ? TextAlignment.Left : TextAlignment.Right, Margin = new Thickness(i == 0 ? 6 : 0, 5, 0, 5) };
+                if (i == 0 && !header) { var lines = cells[0].Split('\n'); t.Inlines.Clear(); t.Inlines.Add(new System.Windows.Documents.Run(lines[0]) { FontWeight = FontWeights.SemiBold }); t.Inlines.Add(new System.Windows.Documents.LineBreak()); t.Inlines.Add(new System.Windows.Documents.Run(lines[1]) { FontSize = 11, Foreground = Hex(Styles.Soft) }); }
+                Grid.SetColumn(t, i + 1); g.Children.Add(t);
+            }
+            if (x != null)
+            {
+                var del = new TextBlock { Text = "\uE74D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 12, Foreground = Hex("#6E737C"), Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ToolTip = T("Quitar esta prueba", "Remove this test") };
+                del.MouseLeftButtonUp += (_, _) =>
+                {
+                    if (MessageBox.Show(T($"¿Quitar la prueba «{x.Name}»?", $"Remove the test «{x.Name}»?"), "Lala Overlay", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    world.ReadMeter(m => { m.Dummy.Forget(x); return 0; }); again();
+                };
+                Grid.SetColumn(del, 7); g.Children.Add(del);
+                g.MouseEnter += (_, _) => g.Background = Hex("#1F2125"); g.MouseLeave += (_, _) => g.Background = Brushes.Transparent;
+            }
+            else { var line = new Border { Height = 1, Background = Hex(Styles.Line), VerticalAlignment = VerticalAlignment.Bottom }; Grid.SetColumnSpan(line, 8); g.Children.Add(line); }
+            return g;
+        }
+
+        // Two tests side by side.
+        if (dummyPicked.Count == 2)
+        {
+            var (A, B) = (dummyPicked[0], dummyPicked[1]);
+            var cmp = new StackPanel();
+            cmp.Children.Add(new TextBlock { Text = $"{A.Name}  →  {B.Name}", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), Margin = new Thickness(0, 0, 0, 8) });
+            var tiles = new UniformGrid { Columns = 6, Margin = new Thickness(0, 0, 0, 10) };
+            void Tile(string n, double a, double b, Func<double, string> show, bool lowerBetter = false)
+            {
+                var s = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+                s.Children.Add(new TextBlock { Text = n, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Soft) });
+                s.Children.Add(new TextBlock { Text = show(b), FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), Margin = new Thickness(0, 2, 0, 0) });
+                double ch = a == 0 ? 0 : (b - a) / a * 100; bool good = lowerBetter ? ch < 0 : ch > 0;
+                s.Children.Add(new TextBlock { Text = $"{show(a)}  ·  {(ch >= 0 ? "+" : "")}{ch:0.0}%", FontSize = 11, Foreground = Hex(Math.Abs(ch) < .05 ? Styles.Soft : good ? "#43D17A" : "#FF7A6B") });
+                tiles.Children.Add(new Border { Child = s, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 6, 0), CornerRadius = new CornerRadius(8), Background = Hex("#1C1D21") });
+            }
+            Tile("DPS", A.Dps, B.Dps, v => MeterLook.Short(v));
+            Tile(T("DAÑO", "DAMAGE"), A.Damage, B.Damage, v => MeterLook.Short(v));
+            Tile(T("TIEMPO", "TIME"), A.Seconds, B.Seconds, v => MeterLook.Clock(v), A.Goal == 1 && B.Goal == 1);
+            Tile(T("CRÍTICO", "CRIT"), A.Hits > 0 ? 100.0 * A.Crits / A.Hits : 0, B.Hits > 0 ? 100.0 * B.Crits / B.Hits : 0, v => $"{v:0.0}%");
+            Tile(T("SUERTE", "LUCKY"), A.Hits > 0 ? 100.0 * A.Lucky / A.Hits : 0, B.Hits > 0 ? 100.0 * B.Lucky / B.Hits : 0, v => $"{v:0.0}%");
+            Tile(T("MÁXIMO", "MAX HIT"), A.Max, B.Max, v => MeterLook.Short(v));
+            cmp.Children.Add(tiles);
+            // Skill by skill: DPS of each in both tests.
+            var skills = A.Skills.Keys.Union(B.Skills.Keys).Select(id => (id, a: A.Skills.GetValueOrDefault(id), b: B.Skills.GetValueOrDefault(id)))
+                .OrderByDescending(s => Math.Max(s.a?.Damage ?? 0, s.b?.Damage ?? 0)).Take(20).ToList();
+            var sg = new Grid();
+            foreach (var w in new[] { 0.0, 90, 90, 80, 70, 70 }) sg.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
+            int r = 0;
+            void Cell(string s, int col, Brush b, bool bold = false, double size = 12) { var t = new TextBlock { Text = s, FontSize = size, Foreground = b, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextAlignment = col == 0 ? TextAlignment.Left : TextAlignment.Right, Margin = new Thickness(0, 3, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis }; Grid.SetRow(t, r); Grid.SetColumn(t, col); sg.Children.Add(t); }
+            sg.RowDefinitions.Add(new RowDefinition());
+            foreach (var (h, c) in new[] { (T("HABILIDAD", "SKILL"), 0), ("DPS " + A.Name, 1), ("DPS " + B.Name, 2), (T("CAMBIO", "CHANGE"), 3), (T("APORTE", "SHARE"), 4), (T("CRÍTICO", "CRIT"), 5) }) Cell(h, c, Hex(Styles.Soft), true, 10.5);
+            foreach (var (id, a, b) in skills)
+            {
+                r++; sg.RowDefinitions.Add(new RowDefinition());
+                double da = (a?.Damage ?? 0) / Math.Max(1, A.Seconds), db = (b?.Damage ?? 0) / Math.Max(1, B.Seconds), ch = da == 0 ? double.NaN : (db - da) / da * 100;
+                Cell((b ?? a).Name, 0, Hex(Styles.Ink));
+                Cell(a == null ? "–" : MeterLook.Short(da), 1, Hex(Styles.Soft));
+                Cell(b == null ? "–" : MeterLook.Short(db), 2, Hex(Styles.Ink), true);
+                Cell(double.IsNaN(ch) ? T("nueva", "new") : $"{(ch >= 0 ? "+" : "")}{ch:0}%", 3, Hex(double.IsNaN(ch) || ch > 0.5 ? "#43D17A" : ch < -0.5 ? "#FF7A6B" : Styles.Soft));
+                Cell(b == null ? "–" : $"{100.0 * b.Damage / Math.Max(1, B.Damage):0.0}%", 4, Hex(Styles.Soft));
+                Cell(b == null || b.Hits == 0 ? "–" : $"{100.0 * b.Crits / b.Hits:0}%", 5, Hex(Styles.Soft));
+            }
+            cmp.Children.Add(sg);
+            page.Children.Add(Caption(T("Comparación", "Comparison"), 18));
+            page.Children.Add(Card(cmp, new Thickness(16, 14, 16, 14)));
+        }
+        return page;
+    }
+}

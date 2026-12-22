@@ -17,6 +17,10 @@ public static class MeterLook
     public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true;
     public static double Width = 420, Scale = 1, Opacity = 1, RowHeight = 24, Left = double.NaN, Top = double.NaN, DetailLeft = double.NaN, DetailTop = double.NaN;
     public static readonly int[] RefreshMs = { 50, 100, 250, 500, 1000 };
+    /// <summary>Combat detection: what keeps you in combat (see <see cref="Meter.CombatBy"/>) and how long after the last hit.</summary>
+    public static int Combat, After = 1;
+    public static readonly double[] AfterSeconds = { 5, 8, 10, 20, 30, 60 };
+    static void ApplyCombat() { Meter.CombatBy = Combat; Meter.Pause = AfterSeconds[Math.Clamp(After, 0, AfterSeconds.Length - 1)]; }
     public static readonly double[] KeepSeconds = { 10, 30, 60, 120, double.MaxValue };
     public static int Version;
 
@@ -41,22 +45,24 @@ public static class MeterLook
                     case "power": ShowPower = B(); break; case "deaths": ShowDeaths = B(); break; case "dps": ShowDps = B(); break; case "hps": ShowHps = B(); break; case "share": ShowShare = B(); break; case "total": ShowTotal = B(); break;
                     case "icon": ShowIcon = B(); break; case "timer": ShowTimer = B(); break; case "boss": ShowBoss = B(); break; case "footer": ShowFooter = B(); break; case "imagines": ShowImagines = B(); break;
                     case "scale": if (D() is >= .5 and <= 2 and var s) Scale = s; break; case "width": if (D() is >= 300 and <= 800 and var wd) Width = wd; break; case "opacity": if (D() is >= .2 and <= 1 and var o) Opacity = o; break; case "row": if (D() is >= 18 and <= 40 and var r) RowHeight = r; break;
+                    case "combat": Combat = Math.Clamp(I(), 0, 2); break; case "after": After = Math.Clamp(I(), 0, 5); break;
                     case "left": Left = D(); break; case "top": Top = D(); break; case "dleft": DetailLeft = D(); break; case "dtop": DetailTop = D(); break;
                 }
             }
         }
         catch { }
+        finally { ApplyCombat(); }
     }
     public static void Save()
     {
-        Version++;
+        Version++; ApplyCombat();
         string B(bool b) => b ? "1" : "0"; string D(double d) => d.ToString("0.###", Inv);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(File));
             System.IO.File.WriteAllLines(File, new[]
             {
-                "on=" + B(On), "locked=" + B(Locked), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh,
+                "on=" + B(On), "locked=" + B(Locked), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
                 "power=" + B(ShowPower), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),
                 "scale=" + D(Scale), "width=" + D(Width), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
@@ -87,7 +93,9 @@ public sealed class MeterView
     public int Fight = -1; // -1 the current one, otherwise its place in the list of past fights
     public readonly List<Row> Rows = new();
     // Between fights: the card of the session.
-    public int Bosses, Fights; public double BestDps, InCombat; public string MyName = ""; public int MyClass; public long MyPower;
+    public int Bosses, Fights; public double BestDps, InCombat; public string MyName = ""; public int MyClass; public long MyPower, MyLevel, MySeason; public double MyGs;
+    /// <summary>Ping to the game server in ms (-1: not known).</summary>
+    public int Ping = -1;
     public readonly List<(string Boss, DateTime When, double Seconds, double Dps, int Index)> History = new();
     public bool ShowHistory;
 }
@@ -140,7 +148,7 @@ public sealed class MeterPanel : FrameworkElement
     double Measure()
     {
         double h = Head + (MeterLook.ShowBoss && View.Boss != "" && !View.ShowHistory && !View.Card ? BossH : 0);
-        if (View.Card) return h + 64;
+        if (View.Card) return h - 26 + 64 + (View.MyName != "" ? 54 : 0);
         h += Math.Max(1, RowsShown) * (View.ShowHistory ? 34 : MeterLook.RowHeight) + 4;
         if (MeterLook.ShowFooter && !View.ShowHistory) h += Foot;
         return h;
@@ -163,7 +171,7 @@ public sealed class MeterPanel : FrameworkElement
         var ink = B(Styles.Ink); var soft = B(Styles.Soft); var dim = B("#6E737C");
         if (style == 2) d.DrawRoundedRectangle(B("#121418", .82), null, new Rect(0, 0, W, Head - 2), 8, 8);
         Put(d, "LALA", 9.5, dim, 10, 4, 14, Bold);
-        if (MeterLook.ShowTimer) Put(d, (View.Live ? "" : "") + MeterLook.Clock(View.Seconds), 10.5, View.Live ? ink : soft, 40, 4, 14, Bold);
+        if (MeterLook.ShowTimer && !View.Card) Put(d, (View.Live ? "" : "") + MeterLook.Clock(View.Seconds), 10.5, View.Live ? ink : soft, 40, 4, 14, Bold);
         if (View.Old) Put(d, T("ÚLTIMO", "LAST"), 9, B("#F2C230"), 80, 4, 14, Bold);
         // Looking at an earlier fight: say so, and a click goes back to the live one.
         if (View.Fight != -1 && !View.ShowHistory)
@@ -175,7 +183,8 @@ public sealed class MeterPanel : FrameworkElement
             d.DrawRoundedRectangle(live ? B("#E04848") : B("#F2C230"), null, br, 4, 4); d.DrawText(bt, new Point(br.X + 5, br.Y + (16 - bt.Height) / 2));
             spots.Add((br, () => BackClicked?.Invoke()));
         }
-        if (View.Nearby)
+        if (View.Card) { }
+        else if (View.Nearby)
         {
             var cnt = Text(View.Rows.Count.ToString(), 19, B(accent), Bold); d.DrawText(cnt, new Point(10, 18));
             Put(d, T("CERCA · sin pelea · clic para ver su equipo", "NEARBY · no fight · click to see gear"), 9.5, soft, 10 + cnt.Width + 4, 24, 14, Bold);
@@ -199,6 +208,15 @@ public sealed class MeterPanel : FrameworkElement
             if (act != null) spots.Add((r, act));
             bx -= 22;
         }
+        // The ping to the game server: bars and ms, green when low.
+        if (View.Ping >= 0)
+        {
+            var pc = B(View.Ping < 100 ? "#43D17A" : View.Ping < 200 ? "#F2C230" : "#FF7A6B");
+            var pt = Text($"{View.Ping} ms", 10, pc, Bold); double px = bx - 4 - pt.Width;
+            d.DrawText(pt, new Point(px, 3 + (18 - pt.Height) / 2));
+            int lit = View.Ping < 100 ? 4 : View.Ping < 200 ? 3 : View.Ping < 300 ? 2 : 1;
+            for (int i = 0; i < 4; i++) { double bh = 3 + i * 2.2; d.DrawRectangle(i < lit ? pc : B("#FFFFFF", .15), null, new Rect(px - 22 + i * 4.5, 17 - bh, 3, bh)); }
+        }
         // For a moment after locking or unlocking, say what it does.
         if (Environment.TickCount64 < NoticeUntil)
         {
@@ -208,7 +226,7 @@ public sealed class MeterPanel : FrameworkElement
         }
         double y = Head;
 
-        if (View.Card) { Card(d, y, accent); return; }
+        if (View.Card) { Card(d, y - 26, accent); return; } // no fight numbers on the card: it starts right under the top line
         if (View.ShowHistory) { History(d, y, accent); return; }
 
         // The boss and how much life it has.
@@ -375,6 +393,19 @@ public sealed class MeterPanel : FrameworkElement
     void Card(DrawingContext d, double y, Color accent)
     {
         var ink = B(Styles.Ink); var soft = B(Styles.Soft);
+        // Who you are: class, name, level, ability score and gear level.
+        if (View.MyName != "")
+        {
+            var cc = ColorOf(View.MyClass); double s = 38;
+            if (Mask(View.MyClass) is { } mk && View.MyClass != 0) { d.PushOpacityMask(mk); d.DrawRectangle(B(cc), null, new Rect(12, y + 6, s, s)); d.Pop(); }
+            var nm = Text(View.MyName, 15, ink, Bold); var pill = new Rect(58, y + 4, nm.Width + 18, 24);
+            d.DrawRoundedRectangle(B("#0E1014", .9), new Pen(B("#D7DBE2", .85), 1.6), pill, 7, 7); d.DrawText(nm, new Point(pill.X + 9, pill.Y + (pill.Height - nm.Height) / 2));
+            string sub = (View.MyLevel > 0 ? T($"Nv. {View.MyLevel}", $"Lv. {View.MyLevel}") : "") + (View.MySeason > 0 ? $" · +{View.MySeason}" : "");
+            if (sub != "") Put(d, sub, 10.5, soft, 60, y + 30, 16, Semi);
+            if (View.MyPower > 0) Put(d, "◈ " + MeterLook.Short(View.MyPower), 15, ink, W - 12, y + 4, 24, Bold, right: true);
+            if (View.MyGs > 0) Put(d, $"GS {View.MyGs:N0}", 10.5, soft, W - 12, y + 28, 16, Semi, right: true);
+            y += 54;
+        }
         double cw = (W - 16) / 4;
         var stats = new[] { (T("JEFES", "BOSSES"), View.Bosses.ToString()), (T("COMBATES", "FIGHTS"), View.Fights.ToString()), (T("MEJOR DPS", "BEST DPS"), MeterLook.Short(View.BestDps)), (T("EN COMBATE", "IN COMBAT"), MeterLook.Clock(View.InCombat)) };
         for (int i = 0; i < 4; i++)

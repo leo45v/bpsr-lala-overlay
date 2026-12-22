@@ -78,6 +78,9 @@ public static class GameConnections
 /// </summary>
 public class Capture
 {
+    /// <summary>The game server's address (big-endian; 0 unknown or behind a local proxy), for the ping.</summary>
+    public static volatile uint ServerIp;
+    static bool Private(uint a) => a >> 24 is 10 or 127 || a >> 20 == 0xAC1 || a >> 16 == 0xC0A8 || a == 0;
     readonly struct FlowKey : IEquatable<FlowKey>
     {
         public readonly ulong A, B;
@@ -202,7 +205,12 @@ public class Capture
             if (!flows.TryGetValue(k, out var e)) flows[k] = e = new State();
             e.LastSeen = Environment.TickCount;
             if (e.StreamBuffer == null && (IsGameFlow(k) || net != "" && LooksLikeGame(d))) LetGo(e);
-            if (e.StreamBuffer != null) Forward(e.StreamBuffer, seq, syn, d);
+            if (e.StreamBuffer != null)
+            {
+                uint s = BinaryPrimitives.ReadUInt32BigEndian(ip[12..]), t = BinaryPrimitives.ReadUInt32BigEndian(ip[16..]);
+                ServerIp = !Private(s) ? s : !Private(t) ? t : 0;
+                Forward(e.StreamBuffer, seq, syn, d);
+            }
             else if (syn || (e.Pending.Count > 0 && e.Bytes < 4 << 20)) // new connection: kept until we know whether it belongs to the game
             {
                 if (syn) { e.Pending.Clear(); e.Bytes = 0; }
