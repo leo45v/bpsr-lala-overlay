@@ -19,6 +19,17 @@ public sealed class Meter
         public int Id; public bool Buff;
         public readonly long[] Damage = new long[3];
         public long Heal, Hits, Crits, Lucky, Max, Taken;
+        /// <summary>Damage of the critical and lucky hits, the strongest critical and normal hit, the weakest hit.</summary>
+        public long CritDamage, LuckyDamage, MaxCrit, MaxNormal, Min = long.MaxValue;
+        /// <summary>Its strongest hits (at most 5): second of the fight, amount, critical, lucky.</summary>
+        public readonly List<(double At, long Value, bool Crit, bool Lucky)> Top = new(5);
+        internal void Note(double at, long v, bool crit, bool lucky)
+        {
+            if (crit) { CritDamage += v; MaxCrit = Math.Max(MaxCrit, v); } else MaxNormal = Math.Max(MaxNormal, v);
+            if (lucky) LuckyDamage += v;
+            if (v > 0) Min = Math.Min(Min, v);
+            if (Top.Count < 5 || v > Top[^1].Value) { Top.Add((at, v, crit, lucky)); Top.Sort((a, b) => b.Value.CompareTo(a.Value)); if (Top.Count > 5) Top.RemoveAt(5); }
+        }
     }
 
     public sealed class Fighter
@@ -44,7 +55,7 @@ public sealed class Meter
         }
     }
 
-    public sealed class Imagine { public int Id, Tier; public double Used = double.MinValue, LastHit = double.MinValue, Ready; public long Damage; public bool Exact; }
+    public sealed class Imagine { public int Id, Tier = -1; public double Used = double.MinValue, LastHit = double.MinValue, Ready; public long Damage; public bool Exact; }
 
     public sealed class Fight
     {
@@ -60,6 +71,18 @@ public sealed class Meter
     // How long without damage dealt by players before a fight is over.
     public const double Pause = 8;
     public Fight Now;
+    /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
+    public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
+
+    /// <summary>A player used an imagine: the game says so in the skill the player is using, or its hits show it.</summary>
+    public void Cast(long u, int imagine, int tier, double t)
+    {
+        if (!Imagines.ContainsKey(imagine)) return;
+        if (!Seen.TryGetValue(u, out var mine)) Seen[u] = mine = new();
+        if (!mine.TryGetValue(imagine, out var im)) mine[imagine] = im = new Imagine { Id = imagine };
+        if (tier > 0 || tier == 0 && im.Tier < 0) im.Tier = tier;
+        if (t - im.Used > 3 && !im.Exact) { im.Used = t; im.Ready = t + CooldownOf(imagine, im.Tier); Version++; }
+    }
     public readonly List<Fight> Past = new();
     public int Version;
     public int KeepPast = 10; // in memory; the rest is on disk
@@ -72,6 +95,45 @@ public sealed class Meter
     public readonly Dictionary<int, string> BuffNames = new();
     public readonly Dictionary<int, (int Kind, string Name)> Monsters = new();
     public readonly Dictionary<int, (string Name, string Icon, double Cd)> Imagines = new();
+    /// <summary>Gear pieces: slot (200 weapon .. 210 charm), level (GS), quality (1 white .. 6 red) and name.</summary>
+    public readonly Dictionary<int, (int Slot, int Gs, int Quality, string Name, string Basic, string Advanced)> Gear = new();
+    /// <summary>The ranges of each gear attribute id (plain and by school) and the names of sigils and emblem factors, for your own exact build.</summary>
+    public readonly Dictionary<int, string> Libs = new(), SchoolLibs = new(), ItemNames = new();
+    // Many pieces share the same stats: one copy of each text.
+    readonly Dictionary<string, string> texts = new();
+    string Same(string s) { if (s == "") return ""; if (texts.TryGetValue(s, out var x)) return x; texts[s] = s; return s; }
+
+    /// <summary>A player seen nearby: who, their gear and imagines, as the game sends them. Kept across fights and zones.</summary>
+    public sealed class Known { public long Uuid; public string Name = ""; public int Class; public long Power, Season, Level, SeasonLevel; public (int Slot, int Id)[] Gear = Array.Empty<(int, int)>(); public (int Id, int Tier)[] Imagines = Array.Empty<(int, int)>(); public DateTime Seen; }
+    public readonly Dictionary<long, Known> Persons = new();
+    public const int MostPersons = 400;
+
+    public void Levels(long u, long level, long season) { if (Persons.TryGetValue(u, out var p)) { if (level > 0) p.Level = level; if (season > 0) p.SeasonLevel = season; } }
+    public void SeePlayer(long u, string name, int cls, long power, long season, (int, int)[] gear, (int Skill, int Level, int Tier)[] skills)
+    {
+        if (!Persons.TryGetValue(u, out var p))
+        {
+            if (Persons.Count >= MostPersons) Persons.Remove(Persons.Values.MinBy(x => x.Seen).Uuid); // the one not seen for longest goes
+            Persons[u] = p = new Known { Uuid = u };
+        }
+        if (!string.IsNullOrEmpty(name)) p.Name = name; if (cls > 0) p.Class = cls; if (power > 0) p.Power = power; if (season > 0) p.Season = season;
+        if (gear is { Length: > 0 }) p.Gear = gear;
+        if (skills != null)
+        {
+            var im = skills.Where(k => ImagineOf.TryGetValue(k.Skill, out int i) && i > 0).Select(k => (ImagineOf[k.Skill], k.Tier)).DistinctBy(x => x.Item1).ToArray();
+            if (im.Length > 0) p.Imagines = im;
+        }
+        p.Seen = DateTime.Now;
+    }
+
+    /// <summary>A player has an imagine (from the skill list): it shows in their row before its first use, with its tier.</summary>
+    public void Know(long u, int imagine, int tier)
+    {
+        if (!Imagines.ContainsKey(imagine)) return;
+        if (!Seen.TryGetValue(u, out var mine)) Seen[u] = mine = new();
+        if (!mine.TryGetValue(imagine, out var im)) mine[imagine] = im = new Imagine { Id = imagine };
+        if (tier >= 0) im.Tier = tier;
+    }
     /// <summary>An imagine's cooldown by tier: the same steps the game uses (T3 and T4 five sixths, T5 two thirds).</summary>
     public double CooldownOf(int imagine, int tier) { double b = Imagines.TryGetValue(imagine, out var i) ? i.Cd : 0; return tier >= 5 ? b * 2 / 3 : tier >= 3 ? b * 5 / 6 : b; }
 
@@ -88,8 +150,12 @@ public sealed class Meter
             {
                 case "K": SkillNames[id] = (p[2], p.Length > 3 ? p[3] : ""); break;
                 case "B": BuffNames[id] = p[2]; break;
-                case "I": if (p.Length > 4 && double.TryParse(p[4], out double c) && c >= 30) Imagines[id] = (p[2], p[3], c); break;
+                case "I": if (p.Length > 4 && double.TryParse(p[4], out double c) && (c >= 30 || p[3].StartsWith("resonance_skill/"))) Imagines[id] = (p[2], p[3], c >= 30 ? c : 0); break; // a few have no clear cooldown: shown, without a countdown
                 case "M": if (p.Length > 3) Monsters[id] = (int.TryParse(p[2], out int k) ? k : 0, p[3]); break;
+                case "L": Libs[id] = Same(p.Length > 2 ? p[2] : ""); break;
+                case "S": SchoolLibs[id] = Same(p.Length > 2 ? p[2] : ""); break;
+                case "N": ItemNames[id] = p.Length > 2 ? p[2] : ""; break;
+                case "G": if (p.Length > 5 && int.TryParse(p[2], out int gp) && int.TryParse(p[3], out int gs) && int.TryParse(p[4], out int gq)) Gear[id] = (gp, gs, gq, p[5], Same(p.Length > 6 ? p[6] : ""), Same(p.Length > 7 ? p[7] : "")); break;
             }
         }
         // The hits of an imagine come with skills of their own ("Stunt! Blaze Purge (Active)"): they go by name to the imagine.
@@ -129,7 +195,7 @@ public sealed class Meter
         Version++;
     }
     public void Tick(double t) { if (Now != null && !Now.Ended && (t - Now.Last > Pause || t > Now.EndsAt)) End(); }
-    public void Clear() { Now = null; Past.Clear(); Version++; }
+    public void Clear() { Now = null; Past.Clear(); Seen.Clear(); Version++; }
 
     /// <summary>One hit, as the game sends it inside a change of the entity hit.</summary>
     public readonly record struct Hit(long Target, int TargetId, bool TargetIsPlayer, long Attacker, long Source, int Skill, bool Buff, long Value, bool LuckyOnly,
@@ -210,6 +276,7 @@ public sealed class Meter
             if (h.Miss) g.Misses++;
             if (!h.LuckyOnly) { g.Hits++; s.Hits++; if (h.Crit) { g.Crits++; s.Crits++; } if (h.Lucky) { g.Lucky++; s.Lucky++; } }
             else g.LuckyDamage += h.Value;
+            s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
             g.Max = Math.Max(g.Max, h.Value); s.Max = Math.Max(s.Max, h.Value);
             if (h.Killed) { g.Kills++; if (kind == 2) fight.EndsAt = t + 1.5; } // the boss fell: what comes after is another fight
             g.Used(h.Skill, t, fight.Start);
@@ -220,7 +287,7 @@ public sealed class Meter
                 if (!g.Imagines.TryGetValue(imagine, out var im)) g.Imagines[imagine] = im = new Imagine { Id = imagine };
                 if (tier > 0) im.Tier = tier;
                 // A new use: the first hit after a pause. Its cooldown starts then (the game sends the real one only for your own).
-                if (!passive && t - im.LastHit > 1.5 && !im.Exact) { im.Used = t; im.Ready = t + CooldownOf(imagine, im.Tier); }
+                if (!passive && t - im.LastHit > 1.5) Cast(h.Attacker, imagine, tier, t);
                 if (!passive) im.LastHit = t; im.Damage += h.Value;
             }
             var tg = fight.Targets.GetValueOrDefault(h.Target, (h.TargetId, kind, 0));
@@ -256,6 +323,7 @@ static class MeterReport
     {
         m.End();
         var s = new System.Text.StringBuilder();
+        s.AppendLine($"imagines seen for {m.Seen.Count} players: " + string.Join("; ", m.Seen.Select(kv => (m.Past.SelectMany(f => f.People.Values).FirstOrDefault(p => p.Uuid == kv.Key)?.Name ?? kv.Key.ToString()) + " = " + string.Join(", ", kv.Value.Values.Select(i => m.Imagines[i.Id].Name + (i.Tier > 0 ? $" T{i.Tier}" : ""))))));
         s.AppendLine($"player hits {m.AuditHits} ({m.AuditDamage:N0}); identical within 0.2 s: {m.AuditSame} ({m.AuditSameDamage:N0} damage)");
         foreach (var f in Enumerable.Reverse(m.Past))
         {

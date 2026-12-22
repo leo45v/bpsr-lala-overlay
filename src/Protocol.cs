@@ -134,7 +134,7 @@ public static class Protocol
                 ulong service = BinaryPrimitives.ReadUInt64BigEndian(d);
                 uint method = BinaryPrimitives.ReadUInt32BigEndian(d[12..]);
                 if ((uint)service == OutgoingService) { if (method != Movement) continue; }
-                else if (service != GameService || method is not (3 or 6 or 0x2d or 0x2e)) continue; // the only thing the map needs
+                else if (service != GameService || method is not (3 or 6 or 0x15 or 0x2d or 0x2e)) continue; // the only things used (0x15: your full character, once on entering)
                 d = d[16..];
                 arrives(method, z ? Decompress(d) : d);
             }

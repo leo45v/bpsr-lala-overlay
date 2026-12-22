@@ -11,11 +11,11 @@ namespace LalaOverlay;
 /// <summary>How the damage meter looks and counts. Saved in medidor.txt.</summary>
 public static class MeterLook
 {
-    public static bool On, Locked, SoloSkills = true, ClearOnZone = true, SaveFights = true;
+    public static bool On, Locked, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers;
     public static int Targets = Meter.All, Whose = 2, Keep = 4, Between = 0, Style = 0, Rows = 10, Refresh = 2;
     public static bool ShowPower = true, ShowDeaths = true, ShowDps = true, ShowHps = true, ShowShare = true, ShowTotal = true;
     public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true;
-    public static double Scale = 1, Opacity = 1, RowHeight = 24, Left = double.NaN, Top = double.NaN, DetailLeft = double.NaN, DetailTop = double.NaN;
+    public static double Width = 420, Scale = 1, Opacity = 1, RowHeight = 24, Left = double.NaN, Top = double.NaN, DetailLeft = double.NaN, DetailTop = double.NaN;
     public static readonly int[] RefreshMs = { 50, 100, 250, 500, 1000 };
     public static readonly double[] KeepSeconds = { 10, 30, 60, 120, double.MaxValue };
     public static int Version;
@@ -35,12 +35,12 @@ public static class MeterLook
                 bool B() => v == "1"; int I() => int.TryParse(v, out int x) ? x : 0; double D() => double.TryParse(v, NumberStyles.Float, Inv, out double x) ? x : double.NaN;
                 switch (k)
                 {
-                    case "on": On = B(); break; case "locked": Locked = B(); break; case "solo": SoloSkills = B(); break; case "clear": ClearOnZone = B(); break; case "save": SaveFights = B(); break;
+                    case "on": On = B(); break; case "locked": Locked = B(); break; case "solo": SoloSkills = B(); break; case "clear": ClearOnZone = B(); break; case "save": SaveFights = B(); break; case "players": KeepPlayers = B(); break;
                     case "targets": Targets = Math.Clamp(I(), 0, 2); break; case "whose": Whose = Math.Clamp(I(), 0, 2); break; case "keep": Keep = Math.Clamp(I(), 0, 4); break;
                     case "between": Between = Math.Clamp(I(), 0, 1); break; case "style": Style = Math.Clamp(I(), 0, 3); break; case "rows": Rows = Math.Clamp(I(), 3, 24); break; case "refresh": Refresh = Math.Clamp(I(), 0, 4); break;
                     case "power": ShowPower = B(); break; case "deaths": ShowDeaths = B(); break; case "dps": ShowDps = B(); break; case "hps": ShowHps = B(); break; case "share": ShowShare = B(); break; case "total": ShowTotal = B(); break;
                     case "icon": ShowIcon = B(); break; case "timer": ShowTimer = B(); break; case "boss": ShowBoss = B(); break; case "footer": ShowFooter = B(); break; case "imagines": ShowImagines = B(); break;
-                    case "scale": if (D() is >= .5 and <= 2 and var s) Scale = s; break; case "opacity": if (D() is >= .2 and <= 1 and var o) Opacity = o; break; case "row": if (D() is >= 18 and <= 40 and var r) RowHeight = r; break;
+                    case "scale": if (D() is >= .5 and <= 2 and var s) Scale = s; break; case "width": if (D() is >= 300 and <= 800 and var wd) Width = wd; break; case "opacity": if (D() is >= .2 and <= 1 and var o) Opacity = o; break; case "row": if (D() is >= 18 and <= 40 and var r) RowHeight = r; break;
                     case "left": Left = D(); break; case "top": Top = D(); break; case "dleft": DetailLeft = D(); break; case "dtop": DetailTop = D(); break;
                 }
             }
@@ -56,10 +56,10 @@ public static class MeterLook
             Directory.CreateDirectory(Path.GetDirectoryName(File));
             System.IO.File.WriteAllLines(File, new[]
             {
-                "on=" + B(On), "locked=" + B(Locked), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh,
+                "on=" + B(On), "locked=" + B(Locked), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh,
                 "power=" + B(ShowPower), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),
-                "scale=" + D(Scale), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
+                "scale=" + D(Scale), "width=" + D(Width), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
             });
         }
         catch { }
@@ -81,7 +81,7 @@ public static class MeterLook
 public sealed class MeterView
 {
     public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null);
-    public string Boss = ""; public double BossLife = -1, Seconds, Dps; public long Total; public bool Live, Old, Empty = true, Card;
+    public string Boss = ""; public double BossLife = -1, Seconds, Dps, LiveDps; public bool Nearby; public long Total; public bool Live, Old, Empty = true, Card;
     public int Fight = -1; // -1 the current one, otherwise its place in the list of past fights
     public readonly List<Row> Rows = new();
     // Between fights: the card of the session.
@@ -98,7 +98,8 @@ public sealed class MeterPanel : FrameworkElement
 {
     public MeterView View = new();
     public Action<long> RowClicked; public Action<int> FightClicked; public Action HistoryClicked, LockClicked, ResetClicked, SettingsClicked, Drag;
-    const double W = 420, Head = 46, BossH = 22, Foot = 22;
+    static double W => MeterLook.Width;
+    const double Head = 46, BossH = 22, Foot = 22;
     static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
         Semi = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
         Normal = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
@@ -109,6 +110,7 @@ public sealed class MeterPanel : FrameworkElement
     double dpi = 1;
 
     public MeterPanel() { Width = W; ClipToBounds = false; }
+
 
     static SolidColorBrush B(string hex, double a = 1) { var c = Styles.Parse(hex); c.A = (byte)(255 * a); var b = new SolidColorBrush(c); b.Freeze(); return b; }
     static SolidColorBrush B(Color c, double a = 1) { c.A = (byte)(255 * a); var b = new SolidColorBrush(c); b.Freeze(); return b; }
@@ -128,7 +130,11 @@ public sealed class MeterPanel : FrameworkElement
     }
 
     int RowsShown => View.ShowHistory ? Math.Min(View.History.Count + 1, Math.Max(MeterLook.Rows, 6)) : View.Card ? 0 : Math.Min(View.Rows.Count, MeterLook.Rows);
-    public void Refresh() { Height = Measure(); InvalidateVisual(); }
+    /// <summary>Where the lock is: while locked, only that spot still takes the mouse.</summary>
+    public Rect LockSpot;
+    public long NoticeUntil;
+    public Action BackClicked; public Action<int> SkillClicked;
+    public void Refresh() { Width = W; Height = Measure(); InvalidateVisual(); }
     double Measure()
     {
         double h = Head + (MeterLook.ShowBoss && View.Boss != "" && !View.ShowHistory && !View.Card ? BossH : 0);
@@ -157,18 +163,46 @@ public sealed class MeterPanel : FrameworkElement
         Put(d, "LALA", 9.5, dim, 10, 4, 14, Bold);
         if (MeterLook.ShowTimer) Put(d, (View.Live ? "" : "") + MeterLook.Clock(View.Seconds), 10.5, View.Live ? ink : soft, 40, 4, 14, Bold);
         if (View.Old) Put(d, T("ÚLTIMO", "LAST"), 9, B("#F2C230"), 80, 4, 14, Bold);
-        var big = Text(MeterLook.Short(View.Dps), 19, B(accent), Bold); d.DrawText(big, new Point(10, 18));
-        double x = 10 + big.Width + 3; Put(d, "DPS", 9.5, soft, x, 24, 14, Bold); x += 26;
-        var dmg = Text(MeterLook.Short(View.Total), 19, ink, Bold); d.DrawText(dmg, new Point(x, 18));
-        Put(d, T("DAÑO", "DMG"), 9.5, soft, x + dmg.Width + 3, 24, 14, Bold);
+        // Looking at an earlier fight: say so, and a click goes back to the live one.
+        if (View.Fight != -1 && !View.ShowHistory)
+        {
+            // If a fight is going on meanwhile, in red with its DPS.
+            bool live = View.LiveDps > 0;
+            var bt = Text(live ? T($"● EN VIVO {MeterLook.Short(View.LiveDps)} DPS · volver", $"● LIVE {MeterLook.Short(View.LiveDps)} DPS · back") : T("ANTERIOR · volver al vivo", "EARLIER · back to live"), 9.5, live ? Brushes.White : B("#1A1300"), Bold);
+            var br = new Rect(78, 3, bt.Width + 10, 16);
+            d.DrawRoundedRectangle(live ? B("#E04848") : B("#F2C230"), null, br, 4, 4); d.DrawText(bt, new Point(br.X + 5, br.Y + (16 - bt.Height) / 2));
+            spots.Add((br, () => BackClicked?.Invoke()));
+        }
+        if (View.Nearby)
+        {
+            var cnt = Text(View.Rows.Count.ToString(), 19, B(accent), Bold); d.DrawText(cnt, new Point(10, 18));
+            Put(d, T("CERCA · sin pelea · clic para ver su equipo", "NEARBY · no fight · click to see gear"), 9.5, soft, 10 + cnt.Width + 4, 24, 14, Bold);
+        }
+        else
+        {
+            var big = Text(MeterLook.Short(View.Dps), 19, B(accent), Bold); d.DrawText(big, new Point(10, 18));
+            double x = 10 + big.Width + 3; Put(d, "DPS", 9.5, soft, x, 24, 14, Bold); x += 26;
+            var dmg = Text(MeterLook.Short(View.Total), 19, ink, Bold); d.DrawText(dmg, new Point(x, 18));
+            Put(d, T("DAÑO", "DMG"), 9.5, soft, x + dmg.Width + 3, 24, 14, Bold);
+        }
         double bx = W - 8;
         foreach (var (glyph, tip, act, lit) in new (string, string, Action, bool)[] { ("\uE713", "", SettingsClicked, false), ("\uE72C", "", ResetClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", "", LockClicked, MeterLook.Locked), ("\uE81C", "", HistoryClicked, View.ShowHistory) })
         {
             var r = new Rect(bx - 20, 3, 20, 18);
-            if (lit) d.DrawRoundedRectangle(B(accent, .25), null, r, 4, 4);
-            Put(d, glyph, 11, lit ? B(accent) : soft, r.X + 4.5, r.Y, r.Height, Glyphs);
+            bool isLock = act == LockClicked && act != null;
+            if (isLock) LockSpot = r;
+            if (isLock && lit) d.DrawRoundedRectangle(B("#F2C230", .9), null, r, 4, 4);
+            else if (lit) d.DrawRoundedRectangle(B(accent, .25), null, r, 4, 4);
+            Put(d, glyph, 11, isLock && lit ? B("#1A1300") : lit ? B(accent) : soft, r.X + 4.5, r.Y, r.Height, Glyphs);
             if (act != null) spots.Add((r, act));
             bx -= 22;
+        }
+        // For a moment after locking or unlocking, say what it does.
+        if (Environment.TickCount64 < NoticeUntil)
+        {
+            var nt = Text(MeterLook.Locked ? T("Bloqueado: los clics pasan al juego", "Locked: clicks go to the game") : T("Desbloqueado", "Unlocked"), 10, B("#1A1300"), Bold);
+            var nr = new Rect(bx - nt.Width - 12, 3, nt.Width + 10, 18);
+            d.DrawRoundedRectangle(B("#F2C230"), null, nr, 4, 4); d.DrawText(nt, new Point(nr.X + 5, nr.Y + (18 - nt.Height) / 2));
         }
         double y = Head;
 
@@ -189,10 +223,12 @@ public sealed class MeterPanel : FrameworkElement
         // The rows: a bar as long as the share of the best, in the class color.
         double rh = MeterLook.RowHeight, top = View.Rows.Count > 0 ? Math.Max(1, View.Rows[0].Total) : 1;
         int n = RowsShown;
-        if (n == 0) Put(d, View.Empty ? T("Sin combate todavía", "No fight yet") : T("Nadie cuenta con este filtro", "Nobody counts with this filter"), 11.5, soft, 12, y + 2, rh);
+        if (n == 0) Put(d, View.Nearby ? T("Nadie cerca todavía", "Nobody nearby yet") : View.Empty ? T("Sin combate todavía", "No fight yet") : T("Nadie cuenta con este filtro", "Nobody counts with this filter"), 11.5, soft, 12, y + 2, rh);
+        // More rows than fit: the mouse wheel moves the list.
+        scroll = Math.Clamp(scroll, 0, Math.Max(0, View.Rows.Count - n));
         for (int i = 0; i < n; i++)
         {
-            var row = View.Rows[i];
+            var row = View.Rows[i + scroll];
             var c = ColorOf(row.Class);
             var box = new Rect(6, y + 1, W - 12, rh - 2);
             d.DrawRoundedRectangle(B("#FFFFFF", style == 2 ? .0 : .035), null, box, 4, 4);
@@ -218,7 +254,7 @@ public sealed class MeterPanel : FrameworkElement
                 double s = rh - 6;
                 for (int k = 0; k < 2; k++)
                 {
-                    var r = new Rect(cx + k * (s + 3), box.Y + 3, s, s);
+                    var r = new Rect(cx + k * (s + 7), box.Y + 3, s, s);
                     if (row.Imagines == null || k >= row.Imagines.Length) { d.DrawRoundedRectangle(B("#FFFFFF", .04), new Pen(B("#FFFFFF", .08), 1), r, 3, 3); continue; }
                     var im = row.Imagines[k];
                     d.DrawRoundedRectangle(B("#000000", .5), null, r, 3, 3);
@@ -226,22 +262,34 @@ public sealed class MeterPanel : FrameworkElement
                     else Put(d, im.Name.Length > 0 ? im.Name[..1] : "?", s * .5, soft, r.X + s / 2, r.Y, s, Bold, center: true);
                     if (im.Left > 0)
                     {
-                        d.DrawRoundedRectangle(B("#000000", .62), new Pen(B("#F2C230", .6), 1), r, 3, 3);
-                        Put(d, im.Left >= 100 ? ((int)im.Left / 60) + "m" : ((int)Math.Ceiling(im.Left)).ToString(), s * .44, ink, r.X + s / 2, r.Y - s * .08, s, Bold, center: true);
+                        d.DrawRoundedRectangle(B("#000000", .45), new Pen(B("#F2C230", .6), 1), r, 3, 3);
+                        Put(d, ((int)Math.Ceiling(im.Left)).ToString(), s * .44, ink, r.X + s / 2, r.Y - s * .08, s, Bold, center: true);
                     }
                     else d.DrawRoundedRectangle(null, new Pen(B("#5BE08A", .95), 1.3), r, 3, 3);
-                    if (im.Tier > 0)
+                    if (im.Tier >= 0)
                     {
-                        var tb = new Rect(r.Right - s * .42, r.Bottom - s * .46, s * .46, s * .48);
-                        d.DrawRoundedRectangle(B("#F2C230"), new Pen(B("#1A1300"), .8), tb, 2, 2);
-                        Put(d, im.Tier.ToString(), s * .4, B("#1A1300"), tb.X + tb.Width / 2, tb.Y, tb.Height, Bold, center: true);
+                        // Big enough to read at a glance: it sticks out of the corner.
+                        var tb = new Rect(r.Right - s * .38, r.Bottom - s * .5, s * .62, s * .64);
+                        d.DrawRoundedRectangle(B("#F2C230"), new Pen(B("#1A1300"), 1.2), tb, 3, 3);
+                        Put(d, im.Tier.ToString(), s * .58, B("#1A1300"), tb.X + tb.Width / 2, tb.Y - s * .02, tb.Height, Bold, center: true);
                     }
                 }
-                cx += 2 * (s + 3) + 4;
+                cx += 2 * (s + 7) + 4;
             }
             // Columns from the right, each one always in its place: total, share, healing, DPS, deaths and power.
             double rx = box.Right - 6; double fs = Math.Min(12, rh * .5);
             void Col(bool show, string s, Brush b, double width, Typeface f = null) { if (!show) return; Put(d, s, fs, b, rx, box.Y, box.Height, f ?? Semi, right: true); rx -= width; }
+            if (View.Nearby)
+            {
+                // Out of a fight: power and the average level of the gear.
+                Put(d, row.Total > 0 ? T($"Nv. {row.Total}", $"Lv. {row.Total}") : "", fs, B(accent), rx, box.Y, box.Height, Bold, right: true); rx -= 54;
+                if (row.Power > 0) Put(d, row.Power.ToString("N0", CultureInfo.InvariantCulture), fs - .5, soft, rx, box.Y, box.Height, Semi, right: true);
+                else if (row.Total == 0) Put(d, T("sin datos", "no data"), fs - 1.5, dim, rx + 54, box.Y, box.Height, Semi, right: true);
+                rx -= 56;
+                Put(d, row.Name == "" ? "?" : row.Name, fs, B(Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60))), cx, box.Y, box.Height, Semi, max: Math.Max(20, rx - cx - 4));
+                long nu = row.Uuid; spots.Add((box, () => RowClicked?.Invoke(nu)));
+                y += rh; continue;
+            }
             Col(MeterLook.ShowTotal, MeterLook.Short(row.Total), soft, 46);
             Col(MeterLook.ShowShare, (row.Share * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%", soft, 42);
             Col(MeterLook.ShowHps, row.Hps >= 1000 ? MeterLook.Short(row.Hps) : "", B("#5BE08A"), 42);
@@ -253,16 +301,26 @@ public sealed class MeterPanel : FrameworkElement
             }
             if (MeterLook.ShowPower) { if (row.Power > 0) Put(d, MeterLook.Short(row.Power), fs - 1.5, dim, rx, box.Y, box.Height, Semi, right: true); rx -= 40; }
             Put(d, row.Name == "" ? "?" : row.Name, fs, row.Skill ? ink : B(Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60))), cx, box.Y, box.Height, Semi, max: Math.Max(20, rx - cx - 4));
-            long u = row.Uuid; if (!row.Skill) spots.Add((box, () => RowClicked?.Invoke(u)));
+            long u = row.Uuid; if (!row.Skill) spots.Add((box, () => RowClicked?.Invoke(u))); else spots.Add((box, () => SkillClicked?.Invoke((int)u)));
+            if (i == n - 1 && View.Rows.Count > n)
+            {
+                // Where the list is: a thin bar on the edge, like the rest of the app.
+                double all = n * rh, start = y + rh - all, len = Math.Max(14, all * n / View.Rows.Count), at = start + (all - len) * scroll / Math.Max(1, View.Rows.Count - n);
+                d.DrawRoundedRectangle(B("#FFFFFF", .05), null, new Rect(W - 4, start + 2, 2.5, all - 4), 1.25, 1.25);
+                d.DrawRoundedRectangle(B("#FFFFFF", .32), null, new Rect(W - 4, at + 2, 2.5, len - 4), 1.25, 1.25);
+            }
             y += rh;
         }
         y = h - (MeterLook.ShowFooter ? Foot : 0);
         if (MeterLook.ShowFooter)
         {
             d.DrawRectangle(B("#FFFFFF", .06), null, new Rect(8, y, W - 16, 1));
-            Put(d, View.Rows.Count + " " + T("jugadores", "players"), 10.5, dim, 10, y + 1, Foot - 2, Semi);
-            Put(d, MeterLook.Short(View.Dps) + " DPS", 11, B(accent), W - 10, y + 1, Foot - 2, Bold, right: true);
-            Put(d, MeterLook.Short(View.Total) + " " + T("DAÑO", "DMG"), 11, B("#5BE08A"), W - 78, y + 1, Foot - 2, Bold, right: true);
+            Put(d, (View.Rows.Count > RowsShown && !View.ShowHistory ? $"{scroll + 1}–{scroll + RowsShown} {T("de", "of")} " : "") + View.Rows.Count + " " + (View.Rows.Count > 0 && View.Rows.All(x => x.Skill) ? T("habilidades", "skills") : T("jugadores", "players")), 10.5, dim, 10, y + 1, Foot - 2, Semi);
+            if (!View.Nearby)
+            {
+                Put(d, MeterLook.Short(View.Dps) + " DPS", 11, B(accent), W - 10, y + 1, Foot - 2, Bold, right: true);
+                Put(d, MeterLook.Short(View.Total) + " " + T("DAÑO", "DMG"), 11, B("#5BE08A"), W - 78, y + 1, Foot - 2, Bold, right: true);
+            }
         }
     }
 
@@ -310,8 +368,14 @@ public sealed class MeterPanel : FrameworkElement
         var p = e.GetPosition(this);
         if (p.Y < Head && !spots.Any(x => x.Box.Contains(p))) { Drag?.Invoke(); e.Handled = true; }
     }
+    int scroll;
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        if (View.ShowHistory || View.Rows.Count <= RowsShown) return;
+        scroll = Math.Clamp(scroll - Math.Sign(e.Delta) * 2, 0, View.Rows.Count - RowsShown); InvalidateVisual(); e.Handled = true;
+    }
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { SettingsClicked?.Invoke(); e.Handled = true; }
-    protected override Size MeasureOverride(Size s) => new(W, Measure());
+    protected override Size MeasureOverride(Size s) { if (Width != W) Width = W; return new(W, Measure()); }
 
     /// <summary>Made-up data for the preview in the settings.</summary>
     public static MeterView Sample()

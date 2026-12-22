@@ -18,18 +18,93 @@ public partial class World
     public T ReadMeter<T>(Func<Meter, T> look) { lock (gate) { if (meter == null) return default; meter.Tick(Clock()); return look(meter); } }
     public void ChangeMeter(Action<Meter> change) { lock (gate) if (meter != null) change(meter); }
     public double Now => Clock();
+    public static string RawGear, RawSkills;
+    /// <summary>Test: the gear and imagines read from the players around.</summary>
+    public string GearReport()
+    {
+        var s = new System.Text.StringBuilder($"raw gear {RawGear}\nraw skills {RawSkills}\n");
+        foreach (var (u, e) in entities) if (IsPlayer(u) && (e.Gear != null || e.SkillList != null))
+            s.AppendLine($"player {e.Label} gear [{string.Join(" ", (e.Gear ?? Array.Empty<(int, int)>()).Select(g => $"{g.Slot}:{g.Id}"))}] skills [{string.Join(" ", (e.SkillList ?? Array.Empty<(int, int, int)>()).Select(k => $"{k.Skill}/{k.Level}/T{k.Tier}"))}]");
+        return s.ToString();
+    }
     /// <summary>Your own imagine cooldowns are exact: the game sends them. Others' come from when they were used.</summary>
     public void ExactImagines(Meter m)
     {
-        if (m.Now == null || !m.Now.People.TryGetValue(me, out var f)) return;
+        if (me == 0) return;
         foreach (var (id, c) in cooldowns)
         {
             if (!m.Imagines.ContainsKey(id)) continue;
-            if (!f.Imagines.TryGetValue(id, out var im)) f.Imagines[id] = im = new Meter.Imagine { Id = id };
+            if (!m.Seen.TryGetValue(me, out var mine)) m.Seen[me] = mine = new();
+            if (!mine.TryGetValue(id, out var im)) mine[id] = im = new Meter.Imagine { Id = id };
             double reduction = myStats.GetValueOrDefault(11760) / 10000.0, boost = myStats.GetValueOrDefault(11960) / 10000.0;
             var r = LalaOverlay.Tracking.Cooldown(c, 1, Clock(), reduction, boost, 0);
             im.Exact = true; im.Ready = Clock() + (r.Ready > 0 ? 0 : r.Left);
         }
+    }
+
+    /// <summary>A player is using a skill: if it is an imagine, its cooldown starts now (with the tier the game sends with it).</summary>
+    public static bool KeepPlayers;
+    /// <summary>The player is still around (the game has not told us they left).</summary>
+    public bool IsNear(long u) => entities.ContainsKey(u);
+    /// <summary>Notes every player the game has around now (you too), even before their gear arrives: the gear comes only when they appear.</summary>
+    public void KnowNear()
+    {
+        foreach (var (u, e) in entities)
+            if (IsPlayer(u) && (e.Label != "" || u == me) && (!meter.Persons.TryGetValue(u, out var k) || k.Name == "" || k.Gear.Length == 0 && e.Gear != null))
+                meter.SeePlayer(u, e.Label != "" ? e.Label : names.GetValueOrDefault(u, ""), u == me && e.ClassId == 0 ? classId : e.ClassId, e.Power, e.Season, e.Gear, e.SkillList);
+        foreach (var (u, e) in entities) if (IsPlayer(u)) { meter.Levels(u, e.Level, e.SeasonLevel); if (e.Power > 0 && meter.Persons.TryGetValue(u, out var k) && k.Power == 0) k.Power = e.Power; }
+    }
+
+    /// <summary>Gear or skills of a player arrived: their imagines (with tier) go to the meter, and the player to the list of people seen.</summary>
+    void SeePlayer(long u, Entity e)
+    {
+        if (e.SkillList != null)
+            foreach (var (sk, _, tier) in e.SkillList)
+                if (meter.ImagineOf.TryGetValue(sk, out int img) && img > 0) meter.Know(u, img, tier);
+        if (KeepPlayers || u == me) { meter.SeePlayer(u, e.Label, e.ClassId, e.Power, e.Season, e.Gear, e.SkillList); meter.Levels(u, e.Level, e.SeasonLevel); }
+    }
+
+    void UsedSkill(long u, Entity e)
+    {
+        if (meter.ImagineOf.TryGetValue(e.Using, out int img) && img > 0) meter.Cast(u, img, e.Remodel, Clock());
+    }
+
+    /// <summary>A player's gear: field 1 repeated, one piece each (1 = slot 200..210, 2 = the piece).</summary>
+    static (int, int)[] ReadGear(ReadOnlySpan<byte> v)
+    {
+        var list = new List<(int, int)>(11);
+        try
+        {
+            var o = new Pb(v);
+            while (o.Next())
+            {
+                if (o.Field != 1) continue;
+                var r = new Pb(o.Payload); int slot = 0, item = 0;
+                while (r.Next()) { if (r.Field == 1) slot = (int)r.Num; else if (r.Field == 2) item = (int)r.Num; }
+                if (item != 0) list.Add((slot, item));
+            }
+        }
+        catch (System.IO.InvalidDataException) { }
+        return list.ToArray();
+    }
+
+    /// <summary>A player's skills with level and tier (1 = skill, 2 = level, 3 = tier): the imagines are among them.</summary>
+    static (int, int, int)[] ReadSkillList(ReadOnlySpan<byte> v)
+    {
+        var list = new List<(int, int, int)>(24);
+        try
+        {
+            var o = new Pb(v);
+            while (o.Next())
+            {
+                if (o.Field != 1) continue;
+                var r = new Pb(o.Payload); int skill = 0, level = 0, tier = 0;
+                while (r.Next()) { if (r.Field == 1) skill = (int)r.Num; else if (r.Field == 2) level = (int)r.Num; else if (r.Field == 3) tier = (int)r.Num; }
+                if (skill != 0) list.Add((skill, level, tier));
+            }
+        }
+        catch (System.IO.InvalidDataException) { }
+        return list.ToArray();
     }
 
     void Measure(long u, ReadOnlySpan<byte> dm)

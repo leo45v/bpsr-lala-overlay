@@ -93,14 +93,21 @@ public static class Styles
   </Style>
 
   <Style TargetType='ScrollBar'>
-    <Setter Property='Width' Value='8'/>
-    <Setter Property='MinWidth' Value='8'/>
+    <Setter Property='Width' Value='6'/>
+    <Setter Property='MinWidth' Value='6'/>
+    <Setter Property='Margin' Value='4,2,0,2'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='ScrollBar'>
           <Track x:Name='PART_Track' IsDirectionReversed='True'>
             <Track.Thumb>
-              <Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'><Border CornerRadius='4' Background='#3A3C42'/></ControlTemplate></Thumb.Template></Thumb>
+              <Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'>
+                <Border x:Name='T' CornerRadius='3' Background='#FFFFFF' Opacity='.14'/>
+                <ControlTemplate.Triggers>
+                  <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Opacity' Value='.3'/></Trigger>
+                  <Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Opacity' Value='.4'/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate></Thumb.Template></Thumb>
             </Track.Thumb>
           </Track>
         </ControlTemplate>

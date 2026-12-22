@@ -401,7 +401,7 @@ public partial class App : Application
     public static void Main(string[] a)
     {
         World.AlwaysShield = a.Contains("--shield"); if (a.Contains("--english")) English = true; if (a.Contains("--spanish")) English = false; World.WatchTeammate = a.Contains("--replay") && a.Contains("--teammate");
-        if (a.Length > 1 && a[0] == "--replay") { Replay.Execute(a); return; }
+        if (a.Length > 1 && a[0] == "--replay") { World.SaveMine = false; Replay.Execute(a); return; }
         if (a.Length > 1 && a[0] == "--test-disguise") { Replay.Disguises(a[1]); return; }
         if (a.Length > 1 && a[0] == "--meter-photos") { if (Array.IndexOf(a, "--icons-from") is >= 0 and var mi && mi + 1 < a.Length) IconStore.Origin = a[mi + 1]; MeterPhotos(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-icons") { Replay.AllIcons(a[1]); return; }
@@ -476,7 +476,7 @@ public partial class App : Application
         Stats.Load();
         alertWindow = new Overlay(trackAlerts, "Lala tracking alerts (overlay)", SaveEditor, () => T("Avisos de rastreo", "Tracking alerts")) { Left = screenWidth / 2 - 210, Top = screenHeight * .2, Zoom = 1 };
         Tracking.Load(); world.Tracking = Tracking.On;
-        MeterLook.Load(); World.MeterClearsOnZone = MeterLook.ClearOnZone; World.SaveFights = MeterLook.SaveFights; world.MeterOn = MeterLook.On;
+        MeterLook.Load(); World.MeterClearsOnZone = MeterLook.ClearOnZone; World.SaveFights = MeterLook.SaveFights; World.KeepPlayers = MeterLook.KeepPlayers; world.MeterOn = MeterLook.On;
         if (Array.IndexOf(a, "--icons-from") is >= 0 and var ic && ic + 1 < a.Length) IconStore.Origin = a[ic + 1]; // test: icons from a folder
         if (a.Contains("--track-sample")) // test pictures: some picks in memory only, nothing is saved
         {
@@ -1623,7 +1623,9 @@ static class Replay
         c.PlayBack(a[1], Observe); Observe(t0);
         if (meterOnly)
         {
-            string report = m.ReadMeter(MeterReport.Text);
+            var (myP, myE) = m.MyBuild;
+            string mine = "my build: " + (myP == null ? "none" : string.Join("\n  ", myP.Select(x => $"slot {x.Slot} cfg {x.Config} refine {x.Refine} perf {x.Perfection}/{x.MaxPerfection} sigil {x.Sigil} lv {x.SigilLevel} attrs {string.Join(",", x.Attrs.Select(q => $"{q.Kind}{(q.School ? "s" : "")}:{q.Id}@{q.Roll}"))}"))) + "\nemblem: " + (myE == null ? "none" : string.Join(",", myE)) + "\n";
+            string report = mine + m.GearReport() + m.ReadMeter(x => $"players seen {x.Persons.Count}, with gear {x.Persons.Values.Count(k => k.Gear.Length > 0)}, with imagines {x.Persons.Values.Count(k => k.Imagines.Length > 0)}\n" + string.Join("\n", x.Persons.Values.Take(12).Select(k => $"  {k.Name} power {k.Power} gear {k.Gear.Length} gs {(k.Gear.Length > 0 ? k.Gear.Average(g => x.Gear.TryGetValue(g.Id, out var q) ? q.Gs : 0) : 0):0} imagines {string.Join(", ", k.Imagines.Select(i => (x.Imagines.TryGetValue(i.Id, out var n) ? n.Name : i.Id.ToString()) + " T" + i.Tier))}")) + "\n" + MeterReport.Text(x));
             App.MeterReplayPhoto(m, meterOut);
             long withAudit = GC.GetTotalMemory(true);
             m.ChangeMeter(x => x.Audit = null); long withMeter = GC.GetTotalMemory(true);

@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp; public int Remodel; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -149,6 +149,7 @@ public partial class World
                     case 6 when r.Field == 2: { var q = new Pb(r.Payload); while (q.Next()) if (q.Field == 1 && q.Num != me) OnLeave(q.Num); break; }
                     case 0x2d when r.Field == 1: ChangedAt(r.Payload, 0); break;
                     case 0x2e when r.Field == 1: OnOwnUpdate(r.Payload); break;
+                    case 0x15 when r.Field == 1: OnMyCharacter(r.Payload); break;
                     case Protocol.Movement when r.Field == 1: OnOwnMovement(r.Payload); break;
                 }
         }
@@ -322,6 +323,9 @@ public partial class World
             if (id == 10) e.Id = (int)Pb.Varint(v);
             else if (id == 1) { int q0 = 0; int length = (int)Pb.Varint(v, ref q0); if (length > 0 && q0 + length <= v.Length) { var s = System.Text.Encoding.UTF8.GetString(v.Slice(q0, length)); e.Label = BotNames.GetValueOrDefault(s, s); } }
             else if (id == 100) e.Using = (int)Pb.Varint(v);
+            else if (id == 200 && meter != null) { e.Gear = ReadGear(v); if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
+            else if (id == 116 && meter != null && RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]);
+            else if (id == 116 && meter != null) e.SkillList = ReadSkillList(v);
             else if (id == 714 && Pb.Varint(v) == 2) e.WarnedAt = Clock();
             else if (id == 71 && Pb.Varint(v) == 8) e.ChargedAt = Clock();
             else if (id == 220) { e.ClassId = (int)Pb.Varint(v); }
@@ -329,6 +333,8 @@ public partial class World
             else if (id == 11) e.State = (int)Pb.Varint(v);
             else if (id == 121) e.Remodel = (int)Pb.Varint(v);
             else if (id == 11440) e.Season = (long)Pb.Varint(v);
+            else if (id == 10000) e.Level = (long)Pb.Varint(v);
+            else if (id == 10070) e.SeasonLevel = (long)Pb.Varint(v);
             else if (id == 10030) e.Power = (long)Pb.Varint(v);
             else if (id == 11310) e.Hp = (long)Pb.Varint(v);
             else if (id == 11320) e.MaxHp = (long)Pb.Varint(v);
@@ -360,6 +366,8 @@ public partial class World
         if (e.Id == PolarNight || IsLampsis(e.Id)) ResetRaid();
         if (e.Id == Boss3) foreach (var x in entities.Values) x.SinCount = 0; // a new attempt
         if (e.Using != 0) OnRaidSkill(u, e);
+        if (e.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, e);
+        if (meter != null && IsPlayer(u) && (e.Gear != null || e.SkillList != null)) SeePlayer(u, e);
         var b = new Pb(bf);
         while (b.Next()) if (b.Field == 2) Buff(e, b.Payload);
         return u;
@@ -411,6 +419,8 @@ public partial class World
             }
             if (self.Id == Boss.Id && self.Using != 0) boss.OnSkill(self.Using, Clock());
             if (self.Using != 0) OnRaidSkill(u, self);
+            if (self.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, self);
+            if (meter != null && IsPlayer(u) && (self.Gear != null || self.SkillList != null)) SeePlayer(u, self);
             if (own == 1 && self.Using == SearchSkill) searchedAt = Clock();
         }
         if (bf.Length == 0) return;
