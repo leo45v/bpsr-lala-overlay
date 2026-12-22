@@ -13,8 +13,8 @@ namespace LalaOverlay;
 public partial class App
 {
     /// <summary>The classes in the game's order, each with its color (as in resonance-logs).</summary>
-    static readonly (int Id, string Name, string Color)[] Classes = { (1, "Stormblade", "#8E63CF"), (2, "Frost Mage", "#4DE3D1"), (3, "Twin Striker", "#E64A19"), (4, "Wind Knight", "#1FA8D8"), (5, "Verdant Oracle", "#7BC21A"), (9, "Heavy Guardian", "#D1A21C"), (11, "Marksman", "#FFE600"), (12, "Shield Knight", "#93B2BA"), (13, "Beat Performer", "#EE2E48") };
-    static Color ClassColor(int id) => (Color)ColorConverter.ConvertFromString(Classes.FirstOrDefault(c => c.Id == id).Color ?? "#C4C8CF");
+    internal static readonly (int Id, string Name, string Color)[] Classes = { (1, "Stormblade", "#8E63CF"), (2, "Frost Mage", "#4DE3D1"), (3, "Twin Striker", "#E64A19"), (4, "Wind Knight", "#1FA8D8"), (5, "Verdant Oracle", "#7BC21A"), (9, "Heavy Guardian", "#D1A21C"), (11, "Marksman", "#FFE600"), (12, "Shield Knight", "#93B2BA"), (13, "Beat Performer", "#EE2E48") };
+    internal static Color ClassColor(int id) => (Color)ColorConverter.ConvertFromString(Classes.FirstOrDefault(c => c.Id == id).Color ?? "#C4C8CF");
     const int MaxBars = 6, MaxItems = 12, MaxPresets = 5;
 
     readonly List<(int Id, int Stacks, double Ends, double Total)> myBuffs = new();
@@ -225,9 +225,9 @@ public partial class App
         g.Children.Add(Pic(icon, size));
         return new Border { Child = g, CornerRadius = new CornerRadius(size * .18), Background = Hex("#24262B"), ClipToBounds = true, BorderBrush = Hex("#34363C"), BorderThickness = new Thickness(1) };
     }
-    static readonly Dictionary<int, ImageBrush> emblems = new();
+    internal static readonly Dictionary<int, ImageBrush> emblems = new();
     /// <summary>The emblem of a class, painted in one color.</summary>
-    static FrameworkElement Emblem(int cls, Brush fill, double size)
+    internal static FrameworkElement Emblem(int cls, Brush fill, double size)
     {
         if (!emblems.TryGetValue(cls, out var mask))
         {

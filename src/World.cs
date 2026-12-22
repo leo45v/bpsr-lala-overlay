@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp; public int Remodel; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -191,6 +191,7 @@ public partial class World
     {
         sentAt = double.MinValue; skew = double.NaN;
         entities.Clear(); lost = null; scene = null; ResetRaid();
+        if (meter != null) { meter.End(); if (MeterClearsOnZone) meter.Clear(); }
         var r = new Pb(d);
         while (r.Next())
             if (r.Field == 1)
@@ -326,6 +327,11 @@ public partial class World
             else if (id == 220) { e.ClassId = (int)Pb.Varint(v); }
             else if (id == 50) { double q = Pb.Varint(v) / 100.0; if (Math.Abs(q) < 1000) { e.Facing = q; e.FacedAt = Clock(); } }
             else if (id == 11) e.State = (int)Pb.Varint(v);
+            else if (id == 121) e.Remodel = (int)Pb.Varint(v);
+            else if (id == 11440) e.Season = (long)Pb.Varint(v);
+            else if (id == 10030) e.Power = (long)Pb.Varint(v);
+            else if (id == 11310) e.Hp = (long)Pb.Varint(v);
+            else if (id == 11320) e.MaxHp = (long)Pb.Varint(v);
             else if (Stats.IsStat(id) || id == FlatCooldown) readStats.Add((id, Pb.Varint(v)));
             else if (id == 52)
             {
@@ -372,7 +378,7 @@ public partial class World
     {
         ReadOnlySpan<byte> c = default;
         var r = new Pb(d);
-        while (r.Next()) if (r.Field == 5 && r.Num != 0) me = r.Num; else if (r.Field == 1) c = r.Payload; else if (r.Field == 3 && tracking) OnCooldown(r.Payload);
+        while (r.Next()) if (r.Field == 5 && r.Num != 0) me = r.Num; else if (r.Field == 1) c = r.Payload; else if (r.Field == 3 && (tracking || meter != null)) OnCooldown(r.Payload);
         ChangedAt(c, 1);
     }
 
@@ -386,6 +392,7 @@ public partial class World
         if (u == 0) return;
         if (dm.Length > 0 && IsPlayer(u)) OnDamage(u, dm);
         if (dm.Length > 0 && tracking) NoteFight(u, dm);
+        if (dm.Length > 0 && meter != null) Measure(u, dm);
         if (at.Length > 0)
         {
             var self = Get(u); self.Using = 0;

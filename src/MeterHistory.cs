@@ -1,0 +1,133 @@
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace LalaOverlay;
+
+/// <summary>
+/// Past fights, saved on disk (one text file per day), never kept in memory: only the list of fights is read when the page asks for it,
+/// and a fight's numbers only when it is opened. Each fight starts with its format version: an update that changes the format
+/// skips the fights it does not understand instead of breaking.
+/// </summary>
+public static class MeterHistory
+{
+    public const string Format = "v1";
+    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", "peleas");
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    public record Entry(string File, long Offset, DateTime When, double Seconds, string Boss, long Total, double Dps, string Top);
+
+    static string Clean(string s) => (s ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
+
+    /// <summary>Writes a finished fight at the end of today's file.</summary>
+    public static void Save(Meter m, Meter.Fight f, long me)
+    {
+        try
+        {
+            long total = f.Total(Meter.All); if (total <= 0) return;
+            double secs = f.Seconds(Meter.All, f.Last);
+            string boss = f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "";
+            var s = new StringBuilder();
+            s.Append("F|").Append(Format).Append('|').Append(f.When.ToString("s", Inv)).Append('|').Append(secs.ToString("0.0", Inv)).Append('|').Append(Clean(boss)).Append('|').Append(total)
+             .Append('|').Append(f.Seconds(Meter.BossesAndElites, f.Last).ToString("0.0", Inv)).Append('|').Append(f.Seconds(Meter.Bosses, f.Last).ToString("0.0", Inv)).Append('\n');
+            foreach (var p in f.People.Values.Where(p => p.Damage[0] > 0 || p.Heal > 0 || p.Taken > 0).OrderByDescending(p => p.Damage[0]))
+            {
+                s.Append("P|").Append(Clean(p.Name)).Append('|').Append(p.Class).Append('|').Append(p.Power).Append('|').Append(p.Damage[0]).Append('|').Append(p.Damage[1]).Append('|').Append(p.Damage[2])
+                 .Append('|').Append(p.Heal).Append('|').Append(p.Taken).Append('|').Append(p.Deaths).Append('|').Append(p.Hits).Append('|').Append(p.Crits).Append('|').Append(p.Lucky).Append('|').Append(p.Max)
+                 .Append('|').Append(p.Active.ToString("0.0", Inv)).Append('|').Append(p.Uuid == me ? 1 : 0).Append('|').Append(p.Mate ? 1 : 0).Append('\n');
+                foreach (var k in p.Skills.Values.Where(k => k.Damage[0] > 0 || k.Heal > 0).OrderByDescending(k => k.Damage[0] + k.Heal).Take(25))
+                    s.Append("S|").Append(k.Id).Append('|').Append(k.Buff ? 1 : 0).Append('|').Append(k.Damage[0]).Append('|').Append(k.Damage[1]).Append('|').Append(k.Damage[2]).Append('|').Append(k.Heal)
+                     .Append('|').Append(k.Hits).Append('|').Append(k.Crits).Append('|').Append(k.Lucky).Append('|').Append(k.Max).Append('\n');
+            }
+            s.Append('\n');
+            Directory.CreateDirectory(Folder);
+            File.AppendAllText(Path.Combine(Folder, f.When.ToString("yyyy-MM-dd", Inv) + ".txt"), s.ToString());
+        }
+        catch { }
+    }
+
+    /// <summary>The saved fights, newest first: only their first line is read.</summary>
+    public static List<Entry> List(int most = 300)
+    {
+        var all = new List<Entry>();
+        try
+        {
+            if (!Directory.Exists(Folder)) return all;
+            foreach (var file in Directory.GetFiles(Folder, "*.txt").OrderByDescending(x => x))
+            {
+                using var r = new StreamReader(file, Encoding.UTF8);
+                long at = 0; string top = null; Entry open = null;
+                var found = new List<Entry>();
+                for (string l; (l = r.ReadLine()) != null;)
+                {
+                    long here = at; at += Encoding.UTF8.GetByteCount(l) + 1;
+                    var p = l.Split('|');
+                    if (p[0] == "F") { if (open != null) found.Add(open with { Top = top ?? "" }); open = null; top = null; if (p.Length >= 6 && p[1] == Format && DateTime.TryParse(p[2], Inv, DateTimeStyles.None, out var w) && double.TryParse(p[3], NumberStyles.Float, Inv, out double secs) && long.TryParse(p[5], out long tot)) open = new(file, here, w, secs, p[4], tot, tot / Math.Max(1, secs), ""); }
+                    else if (p[0] == "P" && open != null && top == null && p.Length > 1) top = p[1];
+                }
+                if (open != null) found.Add(open with { Top = top ?? "" });
+                found.Reverse(); all.AddRange(found);
+                if (all.Count >= most) break;
+            }
+        }
+        catch { }
+        return all.Take(most).ToList();
+    }
+
+    /// <summary>Reads one saved fight back, to look at it in the meter.</summary>
+    public static Meter.Fight Load(Entry e)
+    {
+        try
+        {
+            using var fs = new FileStream(e.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            fs.Seek(e.Offset, SeekOrigin.Begin);
+            using var r = new StreamReader(fs, Encoding.UTF8);
+            var head = r.ReadLine()?.Split('|'); if (head == null || head[0] != "F" || head[1] != Format) return null;
+            double D(string s) => double.TryParse(s, NumberStyles.Float, Inv, out double v) ? v : 0;
+            long L(string s) => long.TryParse(s, out long v) ? v : 0;
+            var f = new Meter.Fight { Start = 0, Last = D(head[3]), Ended = true, When = e.When };
+            if (head.Length > 7) { f.From[1] = 0; f.To[1] = D(head[6]); f.From[2] = 0; f.To[2] = D(head[7]); }
+            Meter.Fighter p = null; long n = 1;
+            for (string l; (l = r.ReadLine()) != null && l != "";)
+            {
+                var x = l.Split('|');
+                if (x[0] == "P" && x.Length >= 17)
+                {
+                    p = new Meter.Fighter { Uuid = x[15] == "1" ? -1 : n++, Name = x[1], Class = (int)L(x[2]), Power = L(x[3]), Heal = L(x[7]), Taken = L(x[8]), Deaths = L(x[9]), Hits = L(x[10]), Crits = L(x[11]), Lucky = L(x[12]), Max = L(x[13]), Active = D(x[14]), Mate = x[16] == "1" };
+                    p.Damage[0] = L(x[4]); p.Damage[1] = L(x[5]); p.Damage[2] = L(x[6]);
+                    f.People[p.Uuid] = p;
+                }
+                else if (x[0] == "S" && x.Length >= 11 && p != null)
+                {
+                    var k = new Meter.Skill { Id = (int)L(x[1]), Buff = x[2] == "1", Heal = L(x[6]), Hits = L(x[7]), Crits = L(x[8]), Lucky = L(x[9]), Max = L(x[10]) };
+                    k.Damage[0] = L(x[3]); k.Damage[1] = L(x[4]); k.Damage[2] = L(x[5]);
+                    p.Skills[k.Id] = k;
+                }
+            }
+            f.Saved = e.Boss;
+            return f;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>How much the saved fights take on disk.</summary>
+    public static (int Days, long Bytes) Size()
+    {
+        try { if (!Directory.Exists(Folder)) return (0, 0); var fs = Directory.GetFiles(Folder, "*.txt"); return (fs.Length, fs.Sum(x => new FileInfo(x).Length)); }
+        catch { return (0, 0); }
+    }
+
+    /// <summary>Deletes the days older than <paramref name="days"/> (0: all of them). Only this folder's day files.</summary>
+    public static int Forget(int days)
+    {
+        int gone = 0;
+        try
+        {
+            if (!Directory.Exists(Folder)) return 0;
+            var limit = DateTime.Today.AddDays(-days);
+            foreach (var file in Directory.GetFiles(Folder, "????-??-??.txt"))
+                if (days == 0 || DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", Inv, DateTimeStyles.None, out var d) && d < limit) { File.Delete(file); gone++; }
+        }
+        catch { }
+        return gone;
+    }
+}

@@ -314,8 +314,11 @@ public class Overlay : Window
         var h = new WindowInteropHelper(this).Handle;
         if (h == IntPtr.Zero) return;
         int v = GetWindowLong(h, -20) | 0x80 | 0x08000000;
-        SetWindowLong(h, -20, moving ? v & ~0x20 : v | 0x20);
+        SetWindowLong(h, -20, moving || clickable ? v & ~0x20 : v | 0x20);
     }
+    bool clickable;
+    /// <summary>Takes clicks even when not being placed (the meter's rows and buttons), without taking the focus from the game.</summary>
+    public bool Clickable { get => clickable; set { clickable = value; ApplyStyle(); } }
 
     /// <summary>The frame shown while moving takes the accent color picked in the window.</summary>
     public void Recolor()
@@ -356,7 +359,7 @@ public partial class App : Application
         new(MarkerKind.Door, -50, -380, "Katana", false), new(MarkerKind.Door, -70, -400, "Bomb", true), new(MarkerKind.Door, -30, -400, "Campfire", false), new(MarkerKind.Door, -50, -420, "Empty", false)
     }, (-70, -400));
 
-    readonly World world = new();
+    World world = new();
     Capture capture;
     Overlay overlay, arrow, smallWindow, big, partyWindow;
     readonly PartyPanel party = new(); bool showParty = true;
@@ -390,7 +393,7 @@ public partial class App : Application
         ApplyOpacity();
     }
     void ApplyOpacity() { foreach (var w in Panels) w.Opacity = opacity; }
-    Overlay[] Panels => new[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow, alertWindow }.Concat(barWins.Select(b => b.W)).ToArray();
+    Overlay[] Panels => new[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow, alertWindow }.Concat(barWins.Select(b => b.W)).Concat(MeterWindows).ToArray();
     readonly StatsPanel statsPanel = new(); Overlay statsWindow; bool showStats;
     readonly TrackAlerts trackAlerts = new(); Overlay alertWindow; bool showTrackAlerts = true;
 
@@ -400,6 +403,7 @@ public partial class App : Application
         World.AlwaysShield = a.Contains("--shield"); if (a.Contains("--english")) English = true; if (a.Contains("--spanish")) English = false; World.WatchTeammate = a.Contains("--replay") && a.Contains("--teammate");
         if (a.Length > 1 && a[0] == "--replay") { Replay.Execute(a); return; }
         if (a.Length > 1 && a[0] == "--test-disguise") { Replay.Disguises(a[1]); return; }
+        if (a.Length > 1 && a[0] == "--meter-photos") { if (Array.IndexOf(a, "--icons-from") is >= 0 and var mi && mi + 1 < a.Length) IconStore.Origin = a[mi + 1]; MeterPhotos(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-icons") { Replay.AllIcons(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-networks") { Replay.TestNetworks(a[1]); return; }
         if (Array.IndexOf(a, "--updates-from") is >= 0 and var o && o + 1 < a.Length) Updater.Origin = a[o + 1];
@@ -472,6 +476,7 @@ public partial class App : Application
         Stats.Load();
         alertWindow = new Overlay(trackAlerts, "Lala tracking alerts (overlay)", SaveEditor, () => T("Avisos de rastreo", "Tracking alerts")) { Left = screenWidth / 2 - 210, Top = screenHeight * .2, Zoom = 1 };
         Tracking.Load(); world.Tracking = Tracking.On;
+        MeterLook.Load(); World.MeterClearsOnZone = MeterLook.ClearOnZone; World.SaveFights = MeterLook.SaveFights; world.MeterOn = MeterLook.On;
         if (Array.IndexOf(a, "--icons-from") is >= 0 and var ic && ic + 1 < a.Length) IconStore.Origin = a[ic + 1]; // test: icons from a folder
         if (a.Contains("--track-sample")) // test pictures: some picks in memory only, nothing is saved
         {
@@ -597,6 +602,7 @@ public partial class App : Application
             (T("Jefes y mecánicas", "Bosses and mechanics"), "\uE7FC", BuildMechanics()),
             (T("Stats del personaje", "Character stats"), "\uE9D2", BuildStats()),
             (T("Buffs y enfriamientos", "Buffs and cooldowns"), "\uE916", BuildTracking()),
+            (T("Medidor de daño", "Damage meter"), "\uE9D9", BuildMeter()),
             (T("Tamaño de avisos", "Alert size"), "\uE8D3", sizes),
             (T("Apariencia", "Appearance"), "\uE790", BuildLook()),
         };
@@ -613,7 +619,7 @@ public partial class App : Application
         {
             page = i; holder.Content = pages[i].Page; scroller.ScrollToTop();
             for (int k = 0; k < tabs.Count; k++) { tabs[k].Background = k == i ? Hex(Styles.AccentDark) : Brushes.Transparent; tabs[k].BorderBrush = k == i ? Hex(Styles.Accent) : Brushes.Transparent; }
-            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4);
+            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage);
         }
         for (int i = 0; i < pages.Length; i++)
         {
@@ -628,6 +634,7 @@ public partial class App : Application
             System.Windows.Automation.AutomationProperties.SetName(tab, pages[i].Name);
             tabs.Add(tab); nav.Children.Add(tab);
         }
+        openPage = Open;
         // Our own title bar, like the rest of the window: the game state, minimize and close.
         titleDot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = Hex("#6A6E77"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         titleState = new TextBlock { FontSize = 12, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center };
@@ -1281,7 +1288,7 @@ public partial class App : Application
         if (mapOn && !overlay.IsVisible) overlay.Show(); else if (!mapOn && overlay.IsVisible) overlay.Hide();
         var g = moving ? -35 : v?.Turn();
         // All alerts go in their panels: only the arrow stays in the center.
-        bool preview = moving || page == 5 && panel.IsActive;
+        bool preview = moving || page == 6 && panel.IsActive;
         var all = !(visible || preview) || !showTimers ? null : preview ? TimerPanel.Sample : Mechanics.Filter(v?.Room, v?.Bars);
         double seg = Environment.TickCount64 / 1000.0;
         foreach (var (q, w) in new[] { (coming, smallWindow), (current, big) })
@@ -1304,6 +1311,7 @@ public partial class App : Application
         if (statsOn && !statsWindow.IsVisible) statsWindow.Show(); else if (!statsOn && statsWindow.IsVisible) statsWindow.Hide();
         if (statsOn && n % 60 == 0) statsWindow.BringToFront();
         PulseTracking(n);
+        PulseMeter();
         TrimWhenAway(n);
         var who = !(showParty || moving) || !visible ? null : moving ? PartyPanel.Sample : Mechanics.Filter(v?.Room, v?.Party);
         bool anyone = who is { Count: > 0 };
@@ -1550,6 +1558,7 @@ static class Replay
 
     public static void Execute(string[] a) // --replay X.pcap folder
     {
+        bool meterOnly = a.Contains("--meter"); string meterOut = meterOnly && a.Length > 3 ? a[3] : "."; if (meterOnly) a = a.Take(2).ToArray(); // test: only the damage meter, written to meter.txt
         var m = new World(); var c = new Capture(m); var s = new StringWriter();
         if (Array.IndexOf(a, "--people") is >= 0 and var w0 && w0 + 1 < a.Length) m.People = File.ReadAllText(a[w0 + 1]);
         string previous = null; double t0 = 0; int n = 0, k = 0;
@@ -1562,6 +1571,8 @@ static class Replay
         var tracked = Array.IndexOf(a, "--track") is >= 0 and var tr && tr + 1 < a.Length ? a[tr + 1].Split(',').Select(int.Parse).ToArray() : null;
         var track = new StringWriter(); int trackSecond = -1; var buffs = new List<(int Id, int Stacks, double Ends, double Total)>();
         m.Tracking = tracked != null;
+        long memBefore = GC.GetTotalMemory(true);
+        if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = false; m.MeterOn = true; m.ChangeMeter(x => x.Audit = new()); }
         void Observe(double t)
         {
             m.Clock = () => t;
@@ -1610,6 +1621,17 @@ static class Replay
             using var o = File.Create(Path.Combine(a[2], $"nappo{n++}.png")); e.Save(o);
         }
         c.PlayBack(a[1], Observe); Observe(t0);
+        if (meterOnly)
+        {
+            string report = m.ReadMeter(MeterReport.Text);
+            App.MeterReplayPhoto(m, meterOut);
+            long withAudit = GC.GetTotalMemory(true);
+            m.ChangeMeter(x => x.Audit = null); long withMeter = GC.GetTotalMemory(true);
+            m.MeterOn = false; long withoutMeter = GC.GetTotalMemory(true);
+            File.WriteAllText(Path.Combine(meterOut, "meter.txt"), $"managed memory: start {memBefore / 1048576.0:0.0} MB; end with test audit {withAudit / 1048576.0:0.0} MB; meter only {withMeter / 1048576.0:0.0} MB; meter off {withoutMeter / 1048576.0:0.0} MB\n" + report);
+
+            return;
+        }
         if (parties.ToString() != "" && a.Length > 2) File.WriteAllText(Path.Combine(a[2], "party.txt"), parties.ToString());
         File.WriteAllText(Path.Combine(a.Length > 2 ? a[2] : ".", "turns.txt"), turns.ToString());
         int q0 = 0;
