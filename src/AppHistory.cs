@@ -207,14 +207,23 @@ public partial class App
         }
     }
 
-    /// <summary>One fight in a list: boss (or "Fight"), pull, place, outcome, time, group and own DPS.</summary>
+    List<Dummy.Test> savedTests = new(); long savedTestsAt = -10000;
+    /// <summary>The dummy tests done in a saved fight: their name, and what kind ("" with none).</summary>
+    (string Name, string Kind) TestIn(MeterHistory.Entry e)
+    {
+        if (Environment.TickCount64 - savedTestsAt > 2000) { savedTests = world.ReadMeter(m => m.Dummy.Done.ToList()) ?? new Dummy().Done; savedTestsAt = Environment.TickCount64; }
+        return Dummy.Label(Dummy.Within(savedTests, e.When, e.Seconds));
+    }
+    string FightName(MeterHistory.Entry e) => TestIn(e).Name is var n && n != "" ? n : e.Boss == "" ? T("Combate", "Fight") : e.Boss;
+
+    /// <summary>One fight in a list: boss (or "Fight", or the name of the dummy test), pull, place, outcome, time, group and own DPS.</summary>
     UIElement FightRow(MeterHistory.Entry e, HistRun r, int pull, Action again)
     {
         var g = new Grid();
         foreach (var w in new[] { 0.0, 110, 90, 110, 110 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
         var left = new StackPanel();
-        left.Children.Add(Txt((e.Boss == "" ? T("Combate", "Fight") : e.Boss) + (e.Boss != "" && pull > 0 ? $"  ·  pull {pull}" : ""), 13, bold: e.Boss != ""));
-        left.Children.Add(Txt(e.When.ToString("HH:mm") + (r != null ? "  ·  " + r.Place + (r.Difficulty != "" ? " " + r.Difficulty : "") : ""), 11, Styles.Soft));
+        var test = TestIn(e); left.Children.Add(Txt(FightName(e) + (e.Boss != "" && pull > 0 ? $"  ·  pull {pull}" : ""), 13, bold: e.Boss != "" || test.Name != ""));
+        left.Children.Add(Txt((test.Kind != "" ? test.Kind + "  ·  " : "") + e.When.ToString("HH:mm") + (r != null ? "  ·  " + r.Place + (r.Difficulty != "" ? " " + r.Difficulty : "") : ""), 11, Styles.Soft));
         g.Children.Add(left);
         var (o, oc) = Outcome(e);
         if (o != "") { var c = Chip(o, oc); c.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(c, 1); g.Children.Add(c); }

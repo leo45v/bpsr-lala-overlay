@@ -310,7 +310,12 @@ public class Overlay : Window
             grips.Add(grip); root.Children.Add(grip);
         }
         Content = root; Recolor();
-        SourceInitialized += (_, _) => ApplyStyle();
+        SourceInitialized += (_, _) =>
+        {
+            ApplyStyle();
+            // Drawn without the graphics card: a see-through window has to be copied back from it at every change, and that waits its turn behind the game (more so while it makes up frames).
+            if (PresentationSource.FromVisual(this) is HwndSource { CompositionTarget: { } target }) target.RenderMode = RenderMode.SoftwareOnly;
+        };
         MouseLeftButtonDown += (_, _) => { if (moving) { DragMove(); changed(); } };
         MouseWheel += (_, e) => { if (moving) { Zoom += e.Delta > 0 ? .1 : -.1; changed(); } };
     }
@@ -350,7 +355,17 @@ public class Overlay : Window
             return new Size(Math.Max(40, w) * Drawn, Math.Max(40, h) * Drawn);
         }
     }
-    public void BringToFront() { var h = new WindowInteropHelper(this).Handle; if (h != IntPtr.Zero) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
+    /// <summary>Back over the game, only if the game has got in front of it: moving windows about makes Windows compose the whole screen again.</summary>
+    public void BringToFront()
+    {
+        var h = new WindowInteropHelper(this).Handle; if (h == IntPtr.Zero) return;
+        var game = GetForegroundWindow(); bool over = (GetWindowLong(h, -20) & 8) == 0; // it is no longer one of those that stay on top
+        int most = 2000; for (var w = GetWindow(h, 3); !over && w != IntPtr.Zero && most-- > 0; w = GetWindow(w, 3)) over = w == game;
+        if (over) { Raised++; SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+    }
+    internal static int Raised; // tests
 }
 
 public partial class App : Application
@@ -374,7 +389,9 @@ public partial class App : Application
     static readonly string PartyFile = Path.Combine(SettingsFolder, "grupo.txt"), PeopleFile = Path.Combine(SettingsFolder, "jugadores.txt");
     string savedPeople;
     static readonly string CastsFile = System.IO.Path.Combine(SettingsFolder, "casteos.txt"); string savedCasts = "";
-    void SavePeople() { if (MeterLook.On) { var c = world.CastTimes; if (c != savedCasts) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CastsFile, c); savedCasts = c; } catch { } } var x = world.People; if (x == savedPeople || x == "") return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PeopleFile, x); savedPeople = x; } catch { } }
+    static readonly string FoodFile = Path.Combine(SettingsFolder, "comida.txt"); string savedFood = "";
+    void SaveFood() { var f = world.FoodSaved; if (f != savedFood) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(FoodFile, f); savedFood = f; } catch { } }
+    void SavePeople() { SaveFood(); if (MeterLook.On) { var c = world.CastTimes; if (c != savedCasts) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CastsFile, c); savedCasts = c; } catch { } } var x = world.People; if (x == savedPeople || x == "") return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PeopleFile, x); savedPeople = x; } catch { } }
     readonly TimerPanel coming = new(false), current = new(true);
     Expander optionsPanel;
     bool showTimers = true;
@@ -405,8 +422,8 @@ public partial class App : Application
         if (!showTimers) { showComing = showCurrent = false; showTimers = true; } // the old single switch
         ApplyOpacity();
     }
-    void ApplyOpacity() { foreach (var w in Panels) w.Opacity = opacity; }
-    Overlay[] Panels => new[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow, alertWindow, lifeWin, noticeWin }.Concat(barWins.Select(b => b.W)).Concat(MeterWindows).ToArray();
+    void ApplyOpacity() { foreach (var w in Panels) if (w != foodWin) w.Opacity = opacity; } // food has its own background
+    Overlay[] Panels => new[] { overlay, arrow, smallWindow, big, partyWindow, statsWindow, alertWindow, lifeWin, noticeWin, foodWin }.Concat(barWins.Select(b => b.W)).Concat(MeterWindows).ToArray();
     readonly StatsPanel statsPanel = new(); Overlay statsWindow; bool showStats;
     readonly TrackAlerts trackAlerts = new(); Overlay alertWindow; bool showTrackAlerts = true;
 
@@ -509,6 +526,7 @@ public partial class App : Application
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
         LoadPositions(); LoadTimers(); LoadParty(); LoadEditor(); Mechanics.Load();
         try { world.People = File.ReadAllText(PeopleFile); } catch { }
+        try { savedFood = File.ReadAllText(FoodFile); world.FoodSaved = savedFood; } catch { }
         try { if (MeterLook.On) world.CastTimes = savedCasts = File.ReadAllText(CastsFile); } catch { }
         capture = new Capture(world);
         capture.Selected = savedNetwork;
@@ -538,8 +556,8 @@ public partial class App : Application
         };
         panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; Dispatcher.BeginInvoke(AskClose); } };
         panel.Closed += (_, _) => { if (!a.Contains("--photo")) SaveSizes(); SaveMyStats(); tray?.Dispose(); SavePeople(); capture.Halt(); foreach (var w in Panels) w.Close(); };
-        var turn = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
-        turn.Tick += (_, _) => needle.Step();
+        int turns = 0; var turn = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+        turn.Tick += (_, _) => { if (light && !moving && ++turns % 4 != 0) return; needle.Step(light && !moving ? .9 : .5); };
         arrow.IsVisibleChanged += (_, _) => { if (arrow.IsVisible) turn.Start(); else { turn.Stop(); needle.LetGo(); } };
         var clock = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         int n = 0;
@@ -547,8 +565,8 @@ public partial class App : Application
         clock.Tick += (_, _) => { bool idle = !moving && Panels.All(w => !w.IsVisible); if (idle && n % 3 != 0) { n++; return; } Pulse(n++); };
         clock.Start();
         Pulse(0);
-        // Checks for a new version on startup and every 30 minutes.
-        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+        // Checks for a new version on startup and every hour.
+        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         updateTimer.Tick += async (_, _) => { if (fresh != null) return; fresh = await Updater.Search(); if (fresh != null) { ShowUpdate(); NotifyUpdate(); } };
         updateTimer.Start();
         // On opening, a new version installs itself right away (outside dungeons and raids): nobody has to notice the notice.
@@ -1083,6 +1101,7 @@ public partial class App : Application
             case 9: { var q = new MeterPanel { View = MeterPanel.Sample() }; q.Refresh(); e = q; break; }
             case 10: { var q = new LifePanel(); q.Set(LifePanel.Sample(true)); e = q; break; }
             case 11: { var q = new NoticePanel(); q.ShowSample(true); e = q; break; }
+            case 12: { var q = new FoodPanel(); q.Set(FoodPanel.Sample(false), 0); e = q; break; }
             default: { var q = new Needle(); q.Set(-35, 24, null); for (int s = 0; s < 40; s++) q.Step(); e = q; break; }
         }
         e.Measure(new Size(e.Width, e.Height)); e.Arrange(new Rect(0, 0, e.Width, e.Height)); e.UpdateLayout();
@@ -1127,6 +1146,7 @@ public partial class App : Application
             (T("Medidor de daño", "Damage meter"), MeterEditorWindow(), () => MeterLook.On && MeterLook.Shown, x => { if (x && !MeterLook.On) SetMeter(true); else { MeterLook.Shown = x; MeterLook.Save(); } pick(monitor); }, SaveMeterPlace),
             (T("Vida del grupo y la raid", "Party and raid life"), lifeWin, () => MeterLook.On && MeterLook.Life > 0, x => { if (x && !MeterLook.On) { AnyNotice = false; SetMeter(true, false); } MeterLook.Life = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
             (T("Avisos de la pelea", "Fight alerts"), noticeWin, () => MeterLook.On && AnyNotice, x => { if (x && !MeterLook.On) { MeterLook.Life = 0; SetMeter(true, false); } AnyNotice = x; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
+            (T("Comida y serums", "Food and serums"), foodWin, () => MeterLook.On && MeterLook.Food > 0, x => { if (x && !MeterLook.On) { MeterLook.Life = 0; AnyNotice = false; SetMeter(true, false); } MeterLook.Food = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
         }.ToList();
         // The bars of the class you play, each its own panel.
         SyncBars(); var playing = PlayingBars;
@@ -1134,7 +1154,7 @@ public partial class App : Application
         var boxes = new List<Action>(); Action afterResize = null;
         for (int pi = 0; pi < panels.Count; pi++)
         {
-            var p = panels[pi]; var look = pi < 6 ? Preview(pi) : pi == 6 ? Preview(8) : pi < 10 ? Preview(pi + 2) : BarLook(playing[pi - 10]);
+            var p = panels[pi]; var look = pi < 6 ? Preview(pi) : pi == 6 ? Preview(8) : pi < 11 ? Preview(pi + 2) : BarLook(playing[pi - 11]);
             var chip = new Border { Background = Hex("#D9101318"), CornerRadius = new CornerRadius(3), Padding = new Thickness(4, 0, 4, 1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2),
                 Child = new TextBlock { Text = p.Name, FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), TextTrimming = TextTrimming.CharacterEllipsis } };
             // The corner: drag it to make the panel bigger or smaller.
@@ -1350,10 +1370,11 @@ public partial class App : Application
     int noData, statsDrawn = -1;
     void Pulse(int n)
     {
+        LookAtLoading(); bool draw = !light || moving || n % 6 == 0; // light: what moves, five times a second
         VeilInMenus();
         var v = world.Look();
         bool visible = moving || v != null && GameInFront();
-        if (visible) map.Set(moving ? v ?? Sample : v, moving);
+        if (visible && (draw || !overlay.IsVisible)) map.Set(moving ? v ?? Sample : v, moving);
         bool mapOn = visible && (showMap || moving);
         if (mapOn && !overlay.IsVisible) overlay.Show(); else if (!mapOn && overlay.IsVisible) overlay.Hide();
         var g = moving ? -35 : v?.Turn();
@@ -1366,7 +1387,7 @@ public partial class App : Application
             bool on = q == coming ? showComing : showCurrent;
             var mineList = all == null || !on && !moving ? null : q.PickMine(all);
             bool any = mineList is { Count: > 0 };
-            if (any) q.Set(mineList, seg);
+            if (any && (draw || !w.IsVisible)) q.Set(mineList, seg);
             if (any && !w.IsVisible) w.Show(); else if (!any && w.IsVisible) { q.Set(new(), seg); w.Hide(); }
             if (any && n % 60 == 0) w.BringToFront();
         }
@@ -1387,7 +1408,7 @@ public partial class App : Application
         TrimWhenAway(n);
         var who = !(showParty || moving) || !visible ? null : moving ? PartyPanel.Sample : Mechanics.Filter(v?.Room, v?.Party);
         bool anyone = who is { Count: > 0 };
-        if (anyone) party.Set(who);
+        if (anyone && (draw || !partyWindow.IsVisible)) party.Set(who);
         if (anyone && !partyWindow.IsVisible) partyWindow.Show(); else if (!anyone && partyWindow.IsVisible) partyWindow.Hide();
         if (anyone && n % 60 == 0) partyWindow.BringToFront();
         bool aiming = visible && (showArrow || moving) && (g != null || (v?.BlockCue ?? BlockCue.No) != BlockCue.No);
@@ -1461,7 +1482,15 @@ public partial class App : Application
 
     /// <summary>All panels hidden with Ctrl+Shift+H.</summary>
     static bool overlaysHidden;
-    static bool GameInFront() { if (overlaysHidden) return false; GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
+    /// <summary>The game is on a loading screen: nothing over it until it ends.</summary>
+    static bool gameLoading;
+    /// <summary>What to do when a loading screen begins or ends: the panels go away (each one's clock hides and shows it), and this program lets the game go first.</summary>
+    void LookAtLoading()
+    {
+        bool now = world.Loading; if (now == gameLoading) return; gameLoading = now;
+        try { using var me = Process.GetCurrentProcess(); me.PriorityClass = now ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; } catch { }
+    }
+    static bool GameInFront() { if (overlaysHidden || gameLoading) return false; GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
     static uint lastPid; static bool lastIsGame;
 
     void ToggleMove()

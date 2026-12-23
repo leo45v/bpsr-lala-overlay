@@ -53,6 +53,10 @@ public sealed class Meter
         public readonly List<HitMark> Log = new();
         /// <summary>The counters that make a skill of yours come out: each change.</summary>
         public readonly List<Charges.Change> Charged = new();
+        /// <summary>Their class, unless they fought as another one and stopped a while ago: people change it between pulls, with the fight still open, and that must not rename what they did.</summary>
+        public void Plays(int cls, double t) { if (cls > 0 && (Class == 0 || double.IsNaN(First) || t - Last <= 5)) Class = cls; }
+        /// <summary>The counters of the class, each time they filled up (see <see cref="LalaOverlay.Cycles"/>): of every player.</summary>
+        public readonly List<Cycles.Mark> Cycled = new();
         /// <summary>Hits of the skills that come out by a counter, once for each time they landed, however many enemies they reached.</summary>
         public readonly List<(float At, int Skill)> Landed = new();
         /// <summary>The skills pressed, whether they hit or not: kept for the same players as the hits.</summary>
@@ -93,6 +97,8 @@ public sealed class Meter
         public readonly Dictionary<int, BuffTime> Buffs = new();
         /// <summary>Seconds this player's buffs were looked at (alive and in sight): what the share of each buff is measured against.</summary>
         public double Watched; int look;
+        /// <summary>Of those, the seconds in which only changes were known, not everything that was on them (the app was opened with them already in sight).</summary>
+        public double Blind;
         internal void Look(List<(int Id, int Stacks)> now, double dt)
         {
             Watched += dt; look++;
@@ -159,6 +165,8 @@ public sealed class Meter
         public readonly List<float> BreakCurve = new();
         /// <summary>What your group put on the boss, only when it is chosen (see <see cref="World.MarkBoss"/>).</summary>
         public readonly Dictionary<int, BossMark> Marks = new();
+        /// <summary>For a dummy test cut out of a fight: the fight it comes from, the second it starts at and whose it is.</summary>
+        public Fight Whole; public double WholeFrom; public Fighter WholeOf;
         public long BossUuid; public bool Ended; public double EndsAt = double.MaxValue; public string Saved;
         /// <summary>Seconds of pauses (more than <see cref="Pause"/> without anyone's damage, like a boss phase): they do not count, so the DPS does not fall in them.</summary>
         public double Idle;
@@ -332,8 +340,8 @@ public sealed class Meter
         Version++;
     }
     Dummy.Test closed;
-    /// <summary>The clock. A dummy test that has just ended also ends its fight, so its detail is saved at once; what you hit after it is another fight.</summary>
-    public void Tick(double t) { Clock = t; Dummy.Tick(t, Pause); if (!ReferenceEquals(Dummy.Ended, closed)) { closed = Dummy.Ended; End(); } if (Now != null && !Now.Ended && Over(t)) End(); }
+    /// <summary>The clock. A dummy test that has just ended also ends its fight (with several players, when the last one ends), so its detail is saved at once; what you hit after it is another fight.</summary>
+    public void Tick(double t) { Clock = t; Dummy.Tick(t, Pause); if (!ReferenceEquals(Dummy.Ended, closed) && Dummy.Fresh) { closed = Dummy.Ended; End(); } if (Now != null && !Now.Ended && Over(t)) End(); }
     /// <summary>The last time the meter was looked at or ticked.</summary>
     public double Clock;
     /// <summary>Training dummy tests (the damage of one player on dummies).</summary>
@@ -399,6 +407,13 @@ public sealed class Meter
         p.Charged.Add(new((float)(t - Now.Start), c.Rule, c.Up));
     }
 
+    /// <summary>A counter of a class changed: kept when it filled up, went away before or lost charges.</summary>
+    public void Cycle(long who, int buff, int was, int now, bool gone, double t)
+    {
+        if (Now == null || Now.Ended || Cycles.Read(buff, was, now, gone) is not { } c || !Now.People.TryGetValue(who, out var p) || p.Cycled.Count >= 3000) return;
+        p.Cycled.Add(new((float)(t - Now.Start), c.Rule, c.Value));
+    }
+
     /// <summary>Counts one hit. <paramref name="who"/> gives name, class, power and whether a player is in your group.</summary>
     public void Add(in Hit h, double t, int? scene, Func<long, Fighter, bool> who, int imagine = 0, int tier = 0)
     {
@@ -422,13 +437,13 @@ public sealed class Meter
         if (fromPlayer && !h.TargetIsPlayer)
         {
             // The game says what a monster is only when it comes into view: if the app was opened next to the dummy, it is not known, and with a test waiting it can only be the dummy.
-            bool testing = (Dummy.Armed || Dummy.Running) && (Dummy.Of == 0 ? IsMe?.Invoke(h.Attacker) == true : h.Attacker == Dummy.Of) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64);
+            long tested = IsMe?.Invoke(h.Attacker) == true && Dummy.Has(0) ? 0 : h.Attacker; bool testing = Dummy.Has(tested) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64);
             // Somebody else's hits may not have been kept until now: their test starts a fight of its own, so its detail is whole.
-            if (testing && Dummy.Of != 0 && Dummy.Fresh && Now is { Ended: false } && Now.People.TryGetValue(h.Attacker, out var before) && before.Hits > 0) End();
+            if (testing && Dummy.Fresh && Now is { Ended: false } && (Dummy.Party.Count > 1 ? Now.People.Values.Any(p => p.Hits > 0) : tested != 0 && Now.People.TryGetValue(h.Attacker, out var before) && before.Hits > 0)) End();
             var fight = Current(t, scene); if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
             bool mine = IsMe?.Invoke(h.Attacker) == true;
             if (mine) fight.LastMine = t;
-            if (testing) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly);
+            if (testing) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly, tested);
             int kind = KindOf(h.TargetId);
             var g = Person(fight, h.Attacker, who); if (testing && !mine) g.Tested = true;
             if (double.IsNaN(g.First)) g.First = t; else if (t - g.Last <= 3) g.Active += t - g.Last;
@@ -444,7 +459,7 @@ public sealed class Meter
             if (!h.LuckyOnly) { g.Hits++; s.Hits++; if (h.Crit) { g.Crits++; s.Crits++; } if (h.Lucky) { g.Lucky++; s.Lucky++; if (h.Crit) { g.Both++; s.Both++; } } }
             else { g.LuckyDamage += h.Value; s.Extra++; }
             if (mine) g.Own = true; bool kept = mine || g.Tested || Charges.Knows(g.Class) || g.Class == 0 && Charges.Knows(ClassOfSkill(h.Skill));
-            if (kept && !h.LuckyOnly && !h.Buff && Charges.Lands(h.Skill)) g.Land(h.Skill, h.Target, t - fight.Start);
+            if (kept && !h.LuckyOnly && !h.Buff && (Charges.Lands(h.Skill) || Cycles.Lands(h.Skill))) g.Land(h.Skill, h.Target, t - fight.Start);
             if (kept && g.Log.Count < (mine ? MostHits : MostHitsOthers)) g.Log.Add(new((float)(t - fight.Start), h.Skill, (uint)Math.Clamp(h.Value, 0, uint.MaxValue), (byte)((h.Crit ? 1 : 0) | (h.Lucky && !h.LuckyOnly ? 2 : 0) | (h.LuckyOnly ? 4 : 0) | (h.Buff ? 8 : 0))));
             s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
             g.Max = Math.Max(g.Max, h.Value); s.Max = Math.Max(s.Max, h.Value);

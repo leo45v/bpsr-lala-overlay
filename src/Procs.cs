@@ -21,6 +21,8 @@ public static class Procs
     public sealed record Summary(Rule Rule, int Fired, int[] ByStage, int Blades, int Short, long Damage, List<Source> From, Dictionary<int, Source> BySkill, List<Half> Halves)
     {
         public int Missing => Halves.Sum(h => h.Missing);
+        /// <summary>Most blows came with a hit of the rule. If not, it is another way of playing the class (Crimson has them too) and what sets them off is not known.</summary>
+        public bool Known => From.Sum(f => f.Fired) * 2 >= Fired;
         /// <summary>The damage of the hits that did not come: their own, and the blows they would have set off.</summary>
         public (long Own, long Added) Lost()
         {

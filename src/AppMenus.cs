@@ -46,7 +46,7 @@ public partial class App
     IEnumerable<(string Key, Overlay W)> MenuPanels()
     {
         yield return ("map", overlay); yield return ("now", big); yield return ("next", smallWindow); yield return ("party", partyWindow); yield return ("arrow", arrow); yield return ("stats", statsWindow);
-        yield return ("tracking", alertWindow); yield return ("meter", meterWin); yield return ("life", lifeWin); yield return ("alerts", noticeWin);
+        yield return ("tracking", alertWindow); yield return ("meter", meterWin); yield return ("life", lifeWin); yield return ("alerts", noticeWin); yield return ("food", foodWin);
         foreach (var (_, w) in barWins) yield return ("bars", w);
     }
 
@@ -73,7 +73,7 @@ public partial class App
         s.Children.Add(new TextBlock { Text = T("Los que marques desaparecen mientras tengas abierto el perfil, la mochila, el mapa u otra ventana, y vuelven al cerrarla. Mantener Alt para usar el puntero no los oculta.", "The ones you pick go away while the profile, the bag, the map or another window is open, and come back when you close it. Holding Alt to use the pointer does not hide them."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 9) });
         var row = new WrapPanel(); var draw = new List<Action>();
         (string Key, string Name)[] all = { ("meter", T("Medidor de daño", "Damage meter")), ("stats", T("Stats del personaje", "Character stats")), ("bars", T("Barras de buffs", "Buff bars")), ("map", T("Mapa", "Map")), ("party", T("Lista del grupo", "Party list")), ("life", T("Vida del grupo y la raid", "Party and raid life")),
-            ("arrow", T("Flecha", "Arrow")), ("next", T("Lo que viene", "Coming up")), ("now", T("Lo que está por salir", "About to happen")), ("alerts", T("Avisos de la pelea", "Fight alerts")), ("tracking", T("Avisos de rastreo", "Tracking alerts")) };
+            ("arrow", T("Flecha", "Arrow")), ("next", T("Lo que viene", "Coming up")), ("now", T("Lo que está por salir", "About to happen")), ("alerts", T("Avisos de la pelea", "Fight alerts")), ("food", T("Comida y serums", "Food and serums")), ("tracking", T("Avisos de rastreo", "Tracking alerts")) };
         void Add(string name, Func<bool> on, Action click)
         {
             var t = new TextBlock { FontSize = 12 }; var b = new Border { Child = t, CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 4, 10, 5), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, BorderThickness = new Thickness(1) };

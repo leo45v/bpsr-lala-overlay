@@ -16,7 +16,10 @@ public static class MeterLook
     public static bool ShowPower = true, ShowDeaths = true, ShowDps = true, ShowHps = true, ShowShare = true, ShowTotal = true;
     public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, RaidAll = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowAim = true, ShowCast = true, ShowBreak = true;
     /// <summary>The team's life over the game: 0 off, 1 in raids, 2 in parties too. And the alerts of the fight: a debuff on several, what killed you, a new record.</summary>
-    public static int Life = 1; public static bool WarnShared = true, WarnDeath = true, WarnRecord = true;
+    public static int Life = 1;
+    /// <summary>Who has food and serum, over the game: 0 off, 1 out of combat, 2 always.</summary>
+    public static int Food, FoodStyle; /* 0 dark, 1 black, 2 floating: no box, only the rows */ public static double FoodBack = 1; public static readonly double[] FoodAt = { double.NaN, double.NaN, 1 };
+    public static bool WarnShared = true, WarnDeath = true, WarnRecord = true;
     /// <summary>The deeper look at a fight, off until it is chosen: the debuffs on the boss, the moments of most damage and who took each mechanic.</summary>
     public static bool BossMarks, Burst, Mechanics;
     /// <summary>Whether its own window shows. Hidden, it still counts, for the history and the panels that need it.</summary>
@@ -66,7 +69,8 @@ public static class MeterLook
                     case "layout": Layout = Math.Clamp(I(), 0, 5); break; case "raidlayout": RaidLayout = Math.Clamp(I(), 0, 5); break; case "rank": ShowRank = B(); break; case "raidall": RaidAll = B(); break;
                     case "crit": ShowCrit = B(); break; case "luck": ShowLuck = B(); break; case "recap": ShowRecap = B(); break; case "ping": ShowPing = B(); break; case "aim": ShowAim = B(); break; case "cast": ShowCast = B(); break; case "break": ShowBreak = B(); break;
                     case "life": Life = Math.Clamp(I(), 0, 2); break; case "shared": WarnShared = B(); break; case "death": WarnDeath = B(); break; case "record": WarnRecord = B(); break;
-                    case "lifeat": case "noticeat": { var q = v.Split(','); var to = k == "lifeat" ? LifeAt : NoticeAt; if (q.Length == 3 && q.All(z => double.TryParse(z, NumberStyles.Float, Inv, out _))) for (int n = 0; n < 3; n++) to[n] = double.Parse(q[n], Inv); break; }
+                    case "food": Food = Math.Clamp(I(), 0, 2); break; case "foodstyle": FoodStyle = Math.Clamp(I(), 0, 2); break; case "foodback": if (D() is >= 0 and <= 1 and var fb) FoodBack = fb; break;
+                    case "lifeat": case "noticeat": case "foodat": { var q = v.Split(','); var to = k == "lifeat" ? LifeAt : k == "foodat" ? FoodAt : NoticeAt; if (q.Length == 3 && q.All(z => double.TryParse(z, NumberStyles.Float, Inv, out _))) for (int n = 0; n < 3; n++) to[n] = double.Parse(q[n], Inv); break; }
                     case "shown": Shown = B(); break; case "marks": BossMarks = B(); break; case "burst": Burst = B(); break; case "mechanics": Mechanics = B(); break;
                     case "pulls": Pulls = Math.Clamp(I(), 0, 2); break;
                     case "order": { var q = v.Split(',').Where(AllColumns.Contains).Distinct().ToList(); q.AddRange(AllColumns.Except(q)); Order.Clear(); Order.AddRange(q); break; }
@@ -93,7 +97,7 @@ public static class MeterLook
             {
                 "on=" + B(On), "locked=" + B(Locked), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
                 "power=" + B(ShowPower), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
-                "aim=" + B(ShowAim), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
+                "aim=" + B(ShowAim), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),
                 "scale=" + D(Scale), "width=" + D(Widths[0]), "widths=" + string.Join(",", Widths.Select(D)), "layout=" + Layout, "raidlayout=" + RaidLayout, "raidrow=" + D(RaidRowHeight), "rank=" + B(ShowRank), "raidall=" + B(RaidAll), "crit=" + B(ShowCrit), "luck=" + B(ShowLuck), "recap=" + B(ShowRecap), "ping=" + B(ShowPing), "pulls=" + Pulls, "order=" + string.Join(",", Order), "bar=" + D(Bar), "back=" + D(Back), "text=" + D(TextSize), "corner=" + D(Corner), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
             });
@@ -136,10 +140,24 @@ public sealed class MeterView
     public int Bosses, Fights; public double BestDps, InCombat; public string MyName = ""; public int MyClass; public long MyPower, MyLevel, MySeason; public double MyGs;
     /// <summary>Ping to the game server in ms (-1: not known).</summary>
     public int Ping = -1;
-    public readonly List<(string Boss, DateTime When, double Seconds, double Dps, int Index)> History = new();
+    public readonly List<(string Boss, DateTime When, double Seconds, double Dps, int Index, string Test, string Kind)> History = new();
+    /// <summary>The line of the list that is being looked at, when it is a saved fight (-1: none).</summary>
+    public int Lit = -1;
     public bool ShowHistory;
     /// <summary>The training dummy test (null: none). Step: 0 waiting for the first hit, 1 going on, 2 just ended. Only your own damage.</summary>
     public DummyTest Test;
+    /// <summary>With several players tested at once, one for each (empty with one).</summary>
+    public readonly List<DummyTest> Tests = new();
+    /// <summary>A number that changes when anything shown does.</summary>
+    public int Stamp()
+    {
+        var h = new HashCode(); void Of<TX>(TX x) => h.Add(x);
+        Of(Raid); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
+        Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(ShowHistory); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
+        foreach (var x in Marks) Of(x); foreach (var x in Dodge) Of(x); foreach (var x in Recap) Of(x); foreach (var x in History) Of(x);
+        foreach (var r in Rows) { Of(r with { Imagines = null }); if (r.Imagines != null) foreach (var i in r.Imagines) Of(i); }
+        return h.ToHashCode();
+    }
     public sealed record DummyTest(int Step, string Name, double Seconds, long Damage, double Dps, int Goal, double Limit, long Target, string Who = "", bool Away = false, bool Died = false);
 }
 
@@ -187,7 +205,14 @@ public sealed partial class MeterPanel : FrameworkElement
     public Rect LockSpot;
     public long NoticeUntil;
     public Action BackClicked; public Action<int> SkillClicked;
-    public void Refresh() { Width = W; Height = Measure(); InvalidateVisual(); }
+    int drawn; long drawnAt;
+    /// <summary>Draws again. When it is only the clock asking (force off) and nothing that is seen has changed, it leaves the window as it is: each repaint makes Windows put the game and the panel together again.</summary>
+    public void Refresh(bool force = true)
+    {
+        long t = Environment.TickCount64; int now = View.Stamp();
+        if (!force && now == drawn && t >= NoticeUntil + 1500 && t - drawnAt < 2000) return; // every two seconds anyway, for what the view does not say (a setting, a picture that arrived)
+        drawn = now; drawnAt = t; Width = W; Height = Measure(); InvalidateVisual();
+    }
     double Measure()
     {
         double h = HeadH + (MeterLook.ShowBoss && !(Layout == BarsOnly && !View.Nearby) && View.Boss != "" && !View.ShowHistory && !View.Card ? BossH + DoingH : 0);
@@ -199,10 +224,30 @@ public sealed partial class MeterPanel : FrameworkElement
         return h;
     }
 
-    const double TestH = 40;
+    double TestH => View.Tests.Count > 1 ? 26 + 19 * View.Tests.Count : 40;
     /// <summary>The dummy test over the rows: its name, the time gone out of the time it lasts (or the damage), your own DPS in it, and a bar that fills.</summary>
+    /// <summary>Several players at once: a line for each, with their own time, damage and DPS; the best in green.</summary>
+    void DrawTests(DrawingContext d, double y, Color accent)
+    {
+        var l = View.Tests; var a = l[0]; var ink = B(Styles.Ink); var soft = B(Styles.Soft); var red = B("#FF7A6B"); var good = B("#43D17A"); bool over = l.All(t => t.Step == 2);
+        var r = new Rect(8, y, W - 16, TestH - 5); d.DrawRoundedRectangle(B("#121418", .8), null, r, 5, 5); d.DrawRoundedRectangle(B(accent, .12), new Pen(B(accent, .45), 1), r, 5, 5);
+        string tag = T("MUÑECO", "DUMMY"), goal = a.Goal == 1 ? MeterLook.Short(a.Target) : a.Limit > 0 ? MeterLook.Clock(a.Limit) : T("sin límite", "no limit"); var tt = Text(tag, 9.5, ink, Bold); var gt = Text(goal, 11, ink, Bold);
+        Put(d, tag, 9.5, over ? good : B(accent), r.X + 7, r.Y + 2, 15, Bold); Put(d, goal, 11, ink, r.Right - 7, r.Y + 2, 15, Bold, right: true); Put(d, a.Name, 11, ink, r.X + 13 + tt.Width, r.Y + 2, 15, Semi, max: Math.Max(20, r.Width - tt.Width - gt.Width - 32));
+        double best = l.Max(t => t.Dps), y0 = r.Y + 19;
+        foreach (var t in l)
+        {
+            double part = Math.Clamp(t.Step == 0 ? 0 : t.Goal == 1 && t.Target > 0 ? (double)t.Damage / t.Target : t.Limit > 0 ? t.Seconds / t.Limit : t.Step == 2 ? 1 : 0, 0, 1); var row = new Rect(r.X + 5, y0, r.Width - 10, 17);
+            d.DrawRoundedRectangle(B("#FFFFFF", .05), null, row, 3, 3); if (part > 0) d.DrawRoundedRectangle(B(t.Step == 2 ? Styles.Parse("#43D17A") : accent, .22), null, new Rect(row.X, row.Y, row.Width * part, row.Height), 3, 3);
+            string state = t.Died ? "☠ " + MeterLook.Clock(t.Seconds) : t.Away ? T("no se le ve", "out of sight") : t.Step == 0 ? T("esperando su golpe", "waiting for a hit") : MeterLook.Clock(t.Seconds), dps = t.Step == 0 ? "" : $"{MeterLook.Short(t.Damage)} · {MeterLook.Short(t.Dps)} DPS";
+            double right = row.Right - 5; if (dps != "") { var m = Text(dps, 10.5, ink, Semi); Put(d, dps, 10.5, t.Dps >= best && best > 0 ? good : ink, right, y0, 17, Semi, right: true); right -= m.Width + 9; }
+            var st = Text(state, 10.5, soft, Semi); Put(d, state, 10.5, t.Died || t.Away ? red : soft, right, y0, 17, Semi, right: true); right -= st.Width + 8;
+            Put(d, t.Who == "" ? T("Tú", "You") : t.Who, 11, ink, row.X + 6, y0, 17, Semi, max: Math.Max(20, right - row.X - 6)); y0 += 19;
+        }
+    }
+
     void DrawTest(DrawingContext d, double y, Color accent)
     {
+        if (View.Tests.Count > 1) { DrawTests(d, y, accent); return; }
         var t = View.Test; var ink = B(Styles.Ink); var soft = B(Styles.Soft); var on = B(t.Step == 2 ? Styles.Parse("#43D17A") : accent);
         var r = new Rect(8, y, W - 16, TestH - 5);
         d.DrawRoundedRectangle(B("#121418", .8), null, r, 5, 5); d.DrawRoundedRectangle(B(accent, .12), new Pen(B(accent, .45), 1), r, 5, 5);
@@ -484,10 +529,13 @@ public sealed partial class MeterPanel : FrameworkElement
             spots.Add((r, act)); y += 34;
         }
         Line(T("Combate actual", "Current fight"), T("en vivo", "live"), "", View.Fight == -1, () => FightClicked?.Invoke(-1));
-        foreach (var f in View.History.Take(RowsShown - 1))
+        // More than fit: the mouse wheel moves the list, and a thin mark at the side says where it is.
+        int fit = RowsShown - 1, more = View.History.Count - fit; histScroll = Math.Clamp(histScroll, 0, Math.Max(0, more));
+        if (more > 0) { double all = fit * 34 - 4, tall = Math.Max(14, all * fit / View.History.Count); d.DrawRoundedRectangle(B("#FFFFFF", .28), null, new Rect(W - 4, y + 2 + (all - tall) * histScroll / more, 2.5, tall), 1.2, 1.2); }
+        foreach (var f in View.History.Skip(histScroll).Take(fit))
         {
             int i = f.Index;
-            Line(f.Boss == "" ? T("Combate", "Fight") : f.Boss, f.When.ToString("t", CultureInfo.CurrentCulture) + " · " + MeterLook.Clock(f.Seconds), MeterLook.Short(f.Dps), View.Fight == i, () => FightClicked?.Invoke(i));
+            Line(f.Test != "" ? f.Test : f.Boss == "" ? T("Combate", "Fight") : f.Boss, (f.Kind != "" ? f.Kind + " · " : "") + (f.When.Date == DateTime.Today ? "" : f.When.Date == DateTime.Today.AddDays(-1) ? T("ayer ", "yesterday ") : f.When.ToString("d MMM ", CultureInfo.CurrentCulture)) + f.When.ToString("t", CultureInfo.CurrentCulture) + " · " + MeterLook.Clock(f.Seconds), MeterLook.Short(f.Dps), View.Fight == i || View.Lit == i, () => FightClicked?.Invoke(i));
         }
     }
 
@@ -531,10 +579,11 @@ public sealed partial class MeterPanel : FrameworkElement
         if (edge > 0 && !spots.Any(x => x.Box.Contains(p))) { pulling = edge; CaptureMouse(); e.Handled = true; return; }
         if (p.Y < HeadH && !spots.Any(x => x.Box.Contains(p))) { Drag?.Invoke(); e.Handled = true; }
     }
-    int scroll;
+    int scroll, histScroll;
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
-        if (View.ShowHistory || View.Rows.Count <= RowsShown) return;
+        if (View.ShowHistory) { histScroll = Math.Clamp(histScroll - Math.Sign(e.Delta) * 2, 0, Math.Max(0, View.History.Count - RowsShown + 1)); InvalidateVisual(); e.Handled = true; return; }
+        if (View.Rows.Count <= RowsShown) return;
         scroll = Math.Clamp(scroll - Math.Sign(e.Delta) * 2, 0, View.Rows.Count - RowsShown); InvalidateVisual(); e.Handled = true;
     }
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { SettingsClicked?.Invoke(); e.Handled = true; }

@@ -80,7 +80,7 @@ public partial class App
             page.Children.Add(strip);
         }
         var title = new StackPanel { Orientation = Orientation.Horizontal };
-        title.Children.Add(Txt((e.Boss == "" ? T("Combate", "Fight") : e.Boss) + (pull > 0 ? $"  ·  pull {pull}" : ""), 20, bold: true));
+        title.Children.Add(Txt(FightName(e) + (pull > 0 ? $"  ·  pull {pull}" : ""), 20, bold: true));
         var (o, oc) = Outcome(e);
         if (o != "" && o != "?") { var c = Chip(o, oc); c.Margin = new Thickness(10, 3, 0, 0); title.Children.Add(c); }
         if (e.Killed == 1 && e.MyDamage > 0 && all.Where(x => x.Boss == e.Boss && x.MyDamage > 0).Max(MyDps) <= MyDps(e)) { var c = Chip(T("Tu mejor DPS", "Your best DPS"), Styles.Accent); c.Margin = new Thickness(6, 3, 0, 0); title.Children.Add(c); }
@@ -98,6 +98,7 @@ public partial class App
             };
             return b;
         }
+        if (people.Count(p => p.Damage[0] > 0) > 1) { var vs = MakeButton(T("Comparar jugadores", "Compare players"), (_, _) => CompareFight(f, people.Any(p => p.Uuid == -1 && p.Damage[0] > 0) ? -1 : people[0].Uuid, e.Boss)); vs.Margin = new Thickness(0); share.Children.Add(vs); }
         share.Children.Add(Copy(T("Copiar imagen", "Copy picture"), T("Para pegarla en Discord", "To paste it in Discord"), () => Clipboard.SetImage(SharePicture(e, f, people, where, pull))));
         share.Children.Add(Copy(T("Copiar texto", "Copy text"), T("Para pegarlo en el chat", "To paste it in the chat"), () => Clipboard.SetText(ShareText(e, people))));
         page.Children.Add(Spread(names, share));
@@ -106,9 +107,9 @@ public partial class App
         page.Children.Add(Tiles((T("DURACIÓN", "DURATION"), MeterLook.Clock(e.Seconds), null), (T("DPS DEL GRUPO", "GROUP DPS"), MeterLook.Short(e.Total / secs), null), (T("CURACIÓN /S", "HEALING /S"), MeterLook.Short(heal / secs), null),
             (T("RECIBIDO /S", "TAKEN /S"), MeterLook.Short(taken / secs), null), (T("MUERTES", "DEATHS"), deaths.ToString(), deaths > 0 ? Bad : null), (T("TU DPS", "YOUR DPS"), e.MyDamage > 0 ? MeterLook.Short(MyDps(e)) : "–", Styles.Accent)));
 
-        string[] tabs = { T("Daño", "Damage"), T("Curación", "Healing"), T("Daño recibido", "Damage taken"), "Buffs", "Casts", T("Muertes", "Deaths") + (deaths > 0 ? $" · {deaths}" : ""), T("Cronología", "Timeline"), T("Comparar", "Compare"), "Burst", T("Mecánicas", "Mechanics"), T("Mis golpes", "My hits") };
+        string[] tabs = { T("Daño", "Damage"), T("Curación", "Healing"), T("Daño recibido", "Damage taken"), "Buffs", "Casts", T("Muertes", "Deaths") + (deaths > 0 ? $" · {deaths}" : ""), T("Cronología", "Timeline"), T("Otros intentos", "Other pulls"), "Burst", T("Mecánicas", "Mechanics"), T("Mis golpes", "My hits"), T("Comida y serums", "Food and serums") };
         // The deeper ones only when they are turned on.
-        var order = new List<int> { 0, 1, 2, 3, 4, 5, 6, 7 }; if (MeterLook.Mechanics) order.Insert(4, HitsTab); if (MeterLook.Burst) order.Insert(4, BurstTab);
+        var order = new List<int> { 0, 1, 2, 3, FoodFightTab, 4, 5, 6, 7 }; if (MeterLook.Mechanics) order.Insert(5, HitsTab); if (MeterLook.Burst) order.Insert(5, BurstTab);
         var mine = f.People.Values.FirstOrDefault(p => p.Log.Count > 0 && (p.Own || p.Uuid == -1)); if (mine != null) order.Insert(1, LogTab);
         if (!order.Contains(fightTab)) fightTab = 0;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 2, 0, 10) };
@@ -131,18 +132,20 @@ public partial class App
             case BurstTab: BurstPage(body, f, people, secs); break;
             case HitsTab: HitsPage(body, e, f, again); break;
             case LogTab: { var log = new HitLog(); log.Show(mine.Log.ToArray(), histNames); body.Children.Add(Card(log)); break; }
+            case FoodFightTab: body.Children.Add(Card(FoodOfFight(people))); break;
             case 3: BuffsTab(body, f, people, e.Boss, secs, again); break;
             case 4: CastsTab(body, f, people, secs, again); break;
             case 5: FallsTab(body, f, again); break;
             case 6: TimelineTab(body, f, secs); break;
             default: CompareTab(body, e, f, pulls, all, again); break;
         }
+        var foot = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         if (MeterLook.On)
         {
             var open = MakeButton(T("Abrir en el medidor", "Open in the meter"), (_, _) => { opened = MeterHistory.Load(e); detailOf = 0; ShowDetail(); MakeMeterWindows(); DrawMeter(true); meterWin.Show(); });
-            open.HorizontalAlignment = HorizontalAlignment.Left; open.Margin = new Thickness(0, 12, 0, 0);
-            page.Children.Add(open);
+            open.Margin = new Thickness(foot.Children.Count > 0 ? 8 : 0, 0, 0, 0); foot.Children.Add(open);
         }
+        page.Children.Add(foot);
     }
 
     /// <summary>Damage (0), healing (1) or damage taken (2): the chart of everybody and the table under it, each player with their skills when opened.</summary>
@@ -153,11 +156,12 @@ public partial class App
         if (people.Count == 0) { body.Children.Add(Empty(what == 1 ? T("Nadie curó en esta pelea.", "Nobody healed in this fight.") : T("Nada que mostrar.", "Nothing to show."))); return; }
         if (people.Any(p => Series(p).Count > 1)) body.Children.Add(ChartCard(f, people.Where(p => Of(p) > 0).Select(p => (p.Name == "" ? "?" : p.Name, MeterPanel.ColorOf(p.Class), p.Uuid == -1, Series(p), false)).ToList(), again));
         long total = Math.Max(1, people.Sum(Of)), top = Math.Max(1, Of(people[0]));
-        double[] widths = what == 2 ? new double[] { 30, 0, 90, 80, 70, 80, 80, 80, 70 } : new double[] { 30, 0, 90, 90, 70, 60, 60, 90, 70 };
+        double[] widths = what == 2 ? new double[] { 30, 0, 82, 74, 62, 80, 74, 74, 66, 0.1, 74 } : what == 1 ? new double[] { 30, 0, 82, 82, 62, 58, 0.1, 76, 66, 0.1, 74 } : new double[] { 30, 0, 76, 76, 56, 52, 58, 72, 58, 78, 74 };
+        var lost = what == 0 ? LostIn(f, people) : null;
         var head = Cols(widths); head.Margin = new Thickness(12, 10, 12, 4);
         Cells(head, true, what switch
         {
-            0 => new (string, string)[] { (null, null), (T("JUGADOR", "PLAYER"), null), ("DPS", null), (T("DAÑO", "DAMAGE"), null), ("%", null), (T("CRÍT.", "CRIT"), null), (T("SUERTE", "LUCKY"), null), (T("MÁXIMO", "MAX HIT"), null), (T("ACTIVO", "ACTIVE"), null) },
+            0 => new (string, string)[] { (null, null), (T("JUGADOR", "PLAYER"), null), ("DPS", null), (T("DAÑO", "DAMAGE"), null), ("%", null), (T("CRÍT.", "CRIT"), null), (T("SUERTE", "LUCKY"), null), (T("MÁXIMO", "MAX HIT"), null), (T("ACTIVO", "ACTIVE"), null), (T("PERDIDO /S", "LOST /S"), null) },
             1 => new (string, string)[] { (null, null), (T("JUGADOR", "PLAYER"), null), ("HPS", null), (T("CURACIÓN", "HEALING"), null), ("%", null), (T("CRÍT.", "CRIT"), null), (null, null), (T("RECIBIDA", "RECEIVED"), null), (T("MUERTES", "DEATHS"), null) },
             _ => new (string, string)[] { (null, null), (T("JUGADOR", "PLAYER"), null), (T("RECIBIDO", "TAKEN"), null), (T("POR SEG.", "PER SEC."), null), (T("GOLPES", "HITS"), null), (T("EN ESCUDO", "SHIELDED"), null), (T("BLOQUEOS", "BLOCKS"), null), (T("MÁXIMO", "MAX HIT"), null), (T("MUERTES", "DEATHS"), null) },
         });
@@ -170,15 +174,42 @@ public partial class App
             string S = Styles.Soft, dead = p.Deaths > 0 ? Bad : S, deaths = p.Deaths > 0 ? p.Deaths.ToString() : "–";
             Cells(g, false, what switch
             {
-                0 => new[] { (null, null), (name, me ? Styles.Accent : Styles.Ink), (MeterLook.Short(p.Damage[0] / secs), null), (MeterLook.Short(p.Damage[0]), S), ($"{100.0 * p.Damage[0] / total:0.0}%", S), (p.Hits > 0 ? $"{100.0 * p.Crits / p.Hits:0}%" : "–", S), (p.Hits > 0 ? $"{100.0 * p.Lucky / p.Hits:0}%" : "–", S), (MeterLook.Short(p.Max), S), ($"{100 * Math.Clamp(p.Active / secs, 0, 1):0}%", S) },
+                0 => new[] { (null, null), (name, me ? Styles.Accent : Styles.Ink), (MeterLook.Short(p.Damage[0] / secs), null), (MeterLook.Short(p.Damage[0]), S), ($"{100.0 * p.Damage[0] / total:0.0}%", S), (p.Hits > 0 ? $"{100.0 * p.Crits / p.Hits:0}%" : "–", S), (p.Hits > 0 ? $"{100.0 * p.Lucky / p.Hits:0}%" : "–", S), (MeterLook.Short(p.Max), S), ($"{100 * Math.Clamp(p.Active / secs, 0, 1):0}%", S), lost.TryGetValue(p.Uuid, out long gone) ? gone > 0 ? ("−" + MeterLook.Short(gone / secs), Hurt) : ("0", Heal_) : ("–", S) },
                 1 => new[] { (null, null), (name, me ? Styles.Accent : Styles.Ink), (MeterLook.Short(p.Heal / secs), null), (MeterLook.Short(p.Heal), Heal_), ($"{100.0 * p.Heal / total:0.0}%", S), (HealCrit(p), S), (null, null), (p.Healed > 0 ? MeterLook.Short(p.Healed) : "–", S), (deaths, dead) },
                 _ => new (string, string)[] { (null, null), (name, me ? Styles.Accent : Styles.Ink), (MeterLook.Short(p.Taken), Hurt), (MeterLook.Short(p.Taken / secs), null), (p.TakenHits > 0 ? p.TakenHits.ToString() : "–", S), (p.Shield > 0 && p.Taken > 0 ? $"{100.0 * p.Shield / p.Taken:0}%" : "–", S), (p.Blocks > 0 ? p.Blocks.ToString() : "–", S), (p.TakenMax > 0 ? MeterLook.Short(p.TakenMax) : "–", S), (deaths, dead) },
             });
+            var see = SeeButton(f, p); Grid.SetColumn(see, 10); g.Children.Add(see);
             var outer = new StackPanel(); outer.Children.Add(g);
             outer.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(34, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Width = Math.Max(2, 790.0 * Of(p) / top), Background = new SolidColorBrush(Color.FromArgb(0xB0, color.R, color.G, color.B)) });
             if (histOpen.Contains(key)) outer.Children.Add(what == 0 ? SkillTable(p, secs) : SmallTable(what == 1 ? p.Skills.Values.Where(k => k.Heal > 0).Select(k => (k, k.Heal)) : p.Wounds.Values.Select(k => (k, k.Taken)), Of(p), secs, what == 2));
             body.Children.Add(Clickable(outer, () => { if (!histOpen.Remove(key)) histOpen.Add(key); again(); }, what == 2 ? T("Ver qué le pegó", "See what hit them") : T("Ver sus habilidades", "View their skills")));
         }
+        if (lost != null) { var note = Txt(T("Perdido /s: DPS de los golpes que tenían que salir y no salieron. «–»: de esa clase o esa pelea todavía no se puede saber.", "Lost /s: DPS of the hits that should have come out and did not. “–”: not known yet for that class or that fight."), 11, Styles.Soft); note.Margin = new Thickness(12, 4, 12, 0); note.TextWrapping = TextWrapping.Wrap; body.Children.Add(note); }
+    }
+    /// <summary>The damage each one lost with hits that did not come, for those whose class it is known of.</summary>
+    Dictionary<long, long> LostIn(Meter.Fight f, List<Meter.Fighter> people)
+    {
+        if (lostFight == histFight && lostFound != null) return lostFound;
+        lostFight = histFight; return lostFound = FromMeter(m =>
+        {
+            var all = new Dictionary<long, long>();
+            foreach (var p in people)
+            {
+                if (p.Damage[0] <= 0 || Details(m, p.Uuid, f, which: Meter.All) is not { } d) continue;
+                if (MeterDetail.LossOf(d) is { } l) all[p.Uuid] = l.Hits + l.More; else if (MeterDetail.CycleLoss(d) is { } c) all[p.Uuid] = c;
+            }
+            return all;
+        }) ?? new();
+    }
+    MeterHistory.Entry lostFight; Dictionary<long, long> lostFound;
+    /// <summary>Opens everything about one player of the fight, in its own window.</summary>
+    Border SeeButton(Meter.Fight f, Meter.Fighter p)
+    {
+        var b = new Border { Child = Txt(T("Detalle", "Detail"), 11.5, Styles.Ink, align: TextAlignment.Center), Tag = "see", Margin = new Thickness(10, -2, 0, -2), Padding = new Thickness(0, 2, 0, 3), CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1), BorderBrush = Hex(Styles.Accent), Background = Hex(Styles.AccentDark), Cursor = Cursors.Hand, ToolTip = T("Todo sobre esta persona: golpes, daño perdido, rotación, buffs. Se pueden abrir varias a la vez", "Everything about this player: hits, damage lost, rotation, buffs. Several can be open at once") };
+        var key = (histFight, p.Uuid); string boss = histFight?.Boss ?? "";
+        b.MouseEnter += (_, _) => b.Background = Hex(Styles.Accent); b.MouseLeave += (_, _) => b.Background = Hex(Styles.AccentDark);
+        b.MouseLeftButtonUp += (_, x) => { x.Handled = true; OpenExtra(m => Details(m, p.Uuid, f, which: Meter.All), null, key, d => CompareFight(f, d.Uuid, boss)); };
+        return b;
     }
     static string HealCrit(Meter.Fighter p) { long h = 0, c = 0; foreach (var k in p.Skills.Values) if (k.Heal > 0 && k.Damage[0] == 0) { h += k.Hits; c += k.Crits; } return h > 0 ? $"{100.0 * c / h:0}%" : "–"; }
 
@@ -398,14 +429,14 @@ public partial class App
         }
         // The numbers under the mouse.
         var hair = new Line { Y1 = 12, Y2 = H, Stroke = Hex("#6E737C"), StrokeThickness = 1, Visibility = Visibility.Collapsed, IsHitTestVisible = false }; c.Children.Add(hair);
-        var tip = new Border { Background = Hex("#101114"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 6, 9, 7), Visibility = Visibility.Collapsed, IsHitTestVisible = false, MinWidth = 150, Opacity = .96 }; Panel.SetZIndex(tip, 5); c.Children.Add(tip);
+        var tip = new Border { Background = Hex("#101114"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 6, 9, 7), Visibility = Visibility.Collapsed, IsHitTestVisible = false, MinWidth = 150 }; Panel.SetZIndex(tip, 5); Panel.SetZIndex(c, 1); /* over the names under the chart, that come after it */ c.Children.Add(tip);
         c.MouseMove += (_, e) =>
         {
             double x = e.GetPosition(c).X; if (x < L || x > W - R) { hair.Visibility = tip.Visibility = Visibility.Collapsed; return; }
             int i = Math.Clamp((int)((x - L) / (W - L - R) * n), 0, n - 1); hair.X1 = hair.X2 = x; hair.Visibility = tip.Visibility = Visibility.Visible;
             var s = new StackPanel(); s.Children.Add(Txt(MeterLook.Clock(i * step), 12, bold: true));
-            foreach (var (l, v) in lines.Zip(data, (l, v) => (l, v[i])).OrderByDescending(z => z.Item2).Take(12)) { var g = Cols(14, 0, 60); g.Children.Add(new Border { Width = 9, Height = 3, Background = new SolidColorBrush(l.Color), HorizontalAlignment = HorizontalAlignment.Left }); Cells(g, false, (null, null), (l.Name, l.Main ? Styles.Ink : Styles.Soft), (MeterLook.Short(v), Styles.Ink)); s.Children.Add(g); }
             if (i < f.BossCurve.Count && f.BossCurve[i] >= 0) s.Children.Add(Txt(T("Vida del jefe ", "Boss life ") + $"{f.BossCurve[i] * 100:0.0}%", 12, "#E05555"));
+            foreach (var (l, v) in lines.Zip(data, (l, v) => (l, v[i])).OrderByDescending(z => z.Item2).Take(12)) { var g = Cols(14, 0, 60); g.Children.Add(new Border { Width = 9, Height = 3, Background = new SolidColorBrush(l.Color), HorizontalAlignment = HorizontalAlignment.Left }); Cells(g, false, (null, null), (l.Name, l.Main ? Styles.Ink : Styles.Soft), (MeterLook.Short(v), Styles.Ink)); s.Children.Add(g); }
             tip.Child = s; tip.Measure(new Size(400, 600)); Canvas.SetLeft(tip, x + 14 + tip.DesiredSize.Width > W ? x - 14 - tip.DesiredSize.Width : x + 14); Canvas.SetTop(tip, 8);
         };
         c.MouseLeave += (_, _) => hair.Visibility = tip.Visibility = Visibility.Collapsed;

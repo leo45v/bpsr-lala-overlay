@@ -153,6 +153,7 @@ public partial class World
         {
             if (!entities.TryGetValue(p.Uuid, out var e) || e.State == Dead) continue;
             sampled.Clear(); foreach (var (i, id) in e.Buffs) sampled.Add((id, e.Stacks.GetValueOrDefault(i, 1)));
+            if (!e.Known) { p.Blind += dt; foreach (var x in FoodOf(e)) if (sampled.All(q => q.Id != x.Id)) sampled.Add((x.Id, 1)); }
             p.Look(sampled, dt);
         }
     }
@@ -162,7 +163,7 @@ public partial class World
         if (entities.TryGetValue(u, out var e))
         {
             if (e.Label != "") f.Name = e.Label;
-            if (e.ClassId != 0) f.Class = e.ClassId;
+            f.Plays(e.ClassId, Clock());
             if (e.Power != 0) f.Power = e.Power;
             if (e.Season != 0) f.Season = e.Season;
         }

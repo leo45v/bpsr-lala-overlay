@@ -51,12 +51,17 @@ public static class GameConnections
         try { using var p = Process.GetProcessById((int)pid); return GameNames.Contains(p.ProcessName); } catch { return false; }
     }
 
+    static HashSet<int> games = new(); static long lookedAt = -100000;
     public static List<Link> ReadTable()
     {
         var r = new List<Link>();
-        var pids = new HashSet<int>();
-        foreach (var n in GameNames) foreach (var p in Process.GetProcessesByName(n)) { pids.Add(p.Id); p.Dispose(); }
-        if (pids.Count == 0) return r;
+        // Going through every program of the PC is the slow part: once every two seconds, and in a single pass.
+        if (Environment.TickCount64 - lookedAt >= 2000)
+        {
+            var found = new HashSet<int>(); foreach (var p in Process.GetProcesses()) using (p) try { if (GameNames.Contains(p.ProcessName)) found.Add(p.Id); } catch { } // it closed meanwhile
+            games = found; lookedAt = Environment.TickCount64;
+        }
+        var pids = games; if (pids.Count == 0) return r;
         int length = 0;
         GetExtendedTcpTable(null, ref length, false, 2, 5, 0);
         var b = new byte[length += 8192];

@@ -27,8 +27,23 @@ public static class TestFight
         }
         if (from < 0 || off > x.Damage * .02) return null; // the fight was cut in two, or there were other enemies: better nothing than something else
         var kept = Exact(log, x) ?? log[from..(to + 1)];
-        double start = kept[0].At, last = double.NaN;
-        var r = new Meter.Fight { Start = 0, Last = x.Seconds, Ended = true, When = x.When, Step = 1, Saved = "" };
+        return Build(f, p, kept, kept[0].At, x.Seconds, x.When);
+    }
+
+    /// <summary>The players that can be put next to a test: those whose hits were kept and who hit in its same seconds.</summary>
+    public static IEnumerable<Meter.Fighter> Others(Meter.Fight cut) => cut.Whole == null ? Array.Empty<Meter.Fighter>()
+        : cut.Whole.People.Values.Where(p => p != cut.WholeOf && p.Log.Any(h => h.At >= cut.WholeFrom && h.At <= cut.WholeFrom + cut.Last));
+    /// <summary>The same seconds of a test, for another player of its fight; null when they did not hit in them.</summary>
+    public static Meter.Fight Beside(Meter.Fight cut, Meter.Fighter p)
+    {
+        var kept = p.Log.Where(h => h.At >= cut.WholeFrom && h.At <= cut.WholeFrom + cut.Last).OrderBy(h => h.At).ToArray();
+        return kept.Length == 0 ? null : Build(cut.Whole, p, kept, cut.WholeFrom, cut.Last, cut.When);
+    }
+
+    static Meter.Fight Build(Meter.Fight f, Meter.Fighter p, Meter.HitMark[] kept, double start, double seconds, DateTime when)
+    {
+        double last = double.NaN;
+        var r = new Meter.Fight { Start = 0, Last = seconds, Ended = true, When = when, Step = 1, Saved = "", Whole = f, WholeFrom = start, WholeOf = p };
         var me = new Meter.Fighter { Uuid = -1, Name = p.Name, Class = p.Class, Power = p.Power, Season = p.Season };
         foreach (var hit in kept)
         {
@@ -39,12 +54,13 @@ public static class TestFight
             if (!double.IsNaN(last) && h.At - last <= 3) me.Active += h.At - last; last = h.At;
             while (me.PerSecond.Count <= (int)h.At) me.PerSecond.Add(0); me.PerSecond[(int)h.At] += v;
         }
-        double end = Math.Max(x.Seconds, last);
+        double end = Math.Max(seconds, last);
         me.Casts.AddRange(p.Casts.Where(c => c.T >= start - .3 && c.T <= start + end).Select(c => ((float)Math.Max(0, c.T - start), c.Skill)));
         me.Charged.AddRange(p.Charged.Where(c => c.At >= start - .3 && c.At <= start + end).Select(c => c with { At = (float)(c.At - start) }));
-        me.Landed.AddRange(p.Landed.Where(c => c.At >= start - .05 && c.At <= start + x.Seconds + .05).Select(c => ((float)(c.At - start), c.Skill)));
+        me.Cycled.AddRange(p.Cycled.Where(c => c.At >= start - .3 && c.At <= start + end).Select(c => c with { At = (float)(c.At - start) }));
+        me.Landed.AddRange(p.Landed.Where(c => c.At >= start - .05 && c.At <= start + seconds + .05).Select(c => ((float)(c.At - start), c.Skill)));
         me.Pressed.AddRange(p.Pressed.Where(c => c.At >= start - 1.5 && c.At <= start + end).Select(c => ((float)(c.At - start), c.Skill)));
-        foreach (var d in p.Falls.Where(d => d.At >= start && d.At <= start + x.Seconds + .05)) { me.Deaths++; me.Falls.Add(new Meter.Fall { At = d.At - start, Blows = d.Blows.Select(b => b with { At = b.At - start }).ToArray() }); }
+        foreach (var d in p.Falls.Where(d => d.At >= start && d.At <= start + seconds + .05)) { me.Deaths++; me.Falls.Add(new Meter.Fall { At = d.At - start, Blows = d.Blows.Select(b => b with { At = b.At - start }).ToArray() }); }
         r.People[-1] = me; return r;
     }
 

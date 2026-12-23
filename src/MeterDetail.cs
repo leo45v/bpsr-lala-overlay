@@ -20,6 +20,8 @@ public sealed class DetailData
     public readonly Dictionary<int, long> Strikes = new(), SkillBoth = new(); public long Both = -1; public Func<Meter.HitMark[]> Log;
     /// <summary>What made your skills come out (null: nothing known for this class or player).</summary>
     public Func<List<Charges.Summary>> Charged;
+    /// <summary>The counters of the class (see <see cref="LalaOverlay.Cycles"/>).</summary>
+    public Func<List<Cycles.Summary>> Cycles;
     /// <summary>Times each of those skills landed, on one enemy or on many (null: a saved fight that did not keep it).</summary>
     public Dictionary<int, long> Landed; public Func<Echoes.Summary> Echo; public Func<float[], float[]> Eaten;
     /// <summary>The name of the finished dummy test it shows, frozen as it ended ("": a fight).</summary>
@@ -35,6 +37,8 @@ public sealed class DetailData
     public bool GearOnly;
     /// <summary>Somebody else who is here now: a dummy test can be made of them.</summary>
     public bool CanTest;
+    /// <summary>There is somebody else in that fight to compare them with.</summary>
+    public bool CanCompare;
     public long Level, SeasonLevel;
     /// <summary>Your own build: exact values, and per slot the refine, perfection, reforged and special stats and the sigil; the emblem's factors.</summary>
     public bool ExactGear;
@@ -57,9 +61,9 @@ public sealed class DetailData
 }
 
 /// <summary>The details of one player, like the panel that opens on a row of game meters: numbers, skills, hits, a graph, defense and rotation.</summary>
-public sealed class MeterDetail : Border
+public sealed partial class MeterDetail : Border
 {
-    public Action Closed; public Action<DetailData> TestClicked;
+    public Action Closed; public Action<DetailData> TestClicked, CompareClicked;
     public int Tab, OpenSkill;
     /// <summary>How tall the list can get before it scrolls (a normal window lets it grow).</summary>
     public double ListHeight = 330;
@@ -68,9 +72,9 @@ public sealed class MeterDetail : Border
     readonly StackPanel body = new(); readonly HitLog hitLog = new(); readonly DpsGraph graph = new() { Margin = new Thickness(0, 4, 0, 8) };
     DetailData last;
 
-    static Brush Hex(string h, double a = 1) { var c = Styles.Parse(h); c.A = (byte)(255 * a); var b = new SolidColorBrush(c); b.Freeze(); return b; }
-    static TextBlock Txt(string s, double size, string color, FontWeight? w = null, TextAlignment al = TextAlignment.Left) => new() { Text = s, FontSize = size, Foreground = Hex(color), FontWeight = w ?? FontWeights.Normal, TextAlignment = al, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-    static string Pct(double v) => (v * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+    internal static Brush Hex(string h, double a = 1) { var c = Styles.Parse(h); c.A = (byte)(255 * a); var b = new SolidColorBrush(c); b.Freeze(); return b; }
+    internal static TextBlock Txt(string s, double size, string color, FontWeight? w = null, TextAlignment al = TextAlignment.Left) => new() { Text = s, FontSize = size, Foreground = Hex(color), FontWeight = w ?? FontWeights.Normal, TextAlignment = al, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    internal static string Pct(double v) => (v * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%";
 
     public MeterDetail()
     {
@@ -102,13 +106,14 @@ public sealed class MeterDetail : Border
         var x = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         x.MouseEnter += (_, _) => x.Background = Hex("#2A2C31"); x.MouseLeave += (_, _) => x.Background = Brushes.Transparent; x.MouseLeftButtonDown += (_, e) => { e.Handled = true; Closed?.Invoke(); };
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top }; Grid.SetColumn(right, 2); head.Children.Add(right);
-        if (d.CanTest && TestClicked != null)
+        void Button(string text, string tip, string tag, Action click)
         {
-            var b = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = Hex(Styles.Line), Background = Brushes.Transparent, Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Tag = "test",
-                Child = Txt(T("Medir en muñeco", "Test on a dummy"), 11.5, Styles.Ink), ToolTip = T("Hacer una prueba en el muñeco con los golpes de esta persona", "Make a dummy test with this player's hits") };
-            b.MouseEnter += (_, _) => b.Background = Hex("#2A2C31"); b.MouseLeave += (_, _) => b.Background = Brushes.Transparent; b.MouseLeftButtonDown += (_, e) => e.Handled = true; b.MouseLeftButtonUp += (_, e) => { e.Handled = true; TestClicked(d); };
+            var b = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = Hex(Styles.Line), Background = Brushes.Transparent, Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, Tag = tag, Child = Txt(text, 11.5, Styles.Ink), ToolTip = tip };
+            b.MouseEnter += (_, _) => b.Background = Hex("#2A2C31"); b.MouseLeave += (_, _) => b.Background = Brushes.Transparent; b.MouseLeftButtonDown += (_, e) => e.Handled = true; b.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
             right.Children.Add(b);
         }
+        if (d.CanCompare && CompareClicked != null) Button(T("Comparar", "Compare"), T("Ponerlo al lado de otros de la misma pelea", "Put them next to others of the same fight"), "compare", () => CompareClicked(d));
+        if (d.CanTest && TestClicked != null) Button(T("Medir en muñeco", "Test on a dummy"), T("Hacer una prueba en el muñeco con los golpes de esta persona", "Make a dummy test with this player's hits"), "test", () => TestClicked(d));
         right.Children.Add(x);
         body.Children.Add(head);
 
@@ -161,7 +166,7 @@ public sealed class MeterDetail : Border
                     s.Children.Add(App.FallTable(d.Names, f, true)); content.Children.Add(Card(s));
                 }
                 break;
-            case 7: if (d.Buffs != null) content.Children.Add(App.BuffTable(d.Buffs, false, 90, true)); break;
+            case 7: if (d.Buffs != null) content.Children.Add(Card(App.FoodOfOne(d.Buffs))); if (d.Buffs != null) content.Children.Add(App.BuffTable(d.Buffs, false, 90, true)); break;
             case 1: content.Children.Add(Txt(T($"DPS en pelea {MeterLook.Short(d.Dps)} · DPS activo {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}", $"Fight DPS {MeterLook.Short(d.Dps)} · active DPS {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}"), 11.5, Styles.Soft)); (graph.Parent as Panel)?.Children.Remove(graph); graph.Show(d, c); content.Children.Add(graph); Imagines(content, d); break;
             case 2: Hits(content, d); EachHit(content, d); break;
             case 3: Defense(content, d); break;
@@ -169,13 +174,13 @@ public sealed class MeterDetail : Border
         }
     }
 
-    static Grid Row(params (UIElement E, double W)[] cols)
+    internal static Grid Row(params (UIElement E, double W)[] cols)
     {
         var g = new Grid();
         foreach (var (e, w) in cols) { g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) }); Grid.SetColumn(e, g.Children.Count); g.Children.Add(e); }
         return g;
     }
-    static UIElement Icon(string icon, string name, double size)
+    internal static UIElement Icon(string icon, string name, double size)
     {
         var g = new Grid { Width = size, Height = size, Margin = new Thickness(0, 0, 7, 0) };
         g.Children.Add(new Border { Background = Hex("#2A2C31"), CornerRadius = new CornerRadius(4) });
@@ -283,7 +288,8 @@ public sealed class MeterDetail : Border
             foreach (var c in d.Charged().Where(c => c.Rule.Gives.Contains(s.Id) || c.Rule.Sources.Contains(s.Id))) all.Children.Insert(place++, ChargeCard(c, d, s.Id));
         if (d.Log != null && Procs.All.Any(r => r.Stages.Contains(s.Id) || r.Sources.Any(f => f.Contains(s.Id))) && Procs.Sum(d.Log()) is { } proc)
         {
-            if (proc.Rule.Stages.Contains(s.Id)) { var pc = ProcCard(proc, d); ((FrameworkElement)pc).Margin = new Thickness(6, 4, 6, 6); all.Children.Insert(place, pc); }
+            if (!proc.Known) { }
+            else if (proc.Rule.Stages.Contains(s.Id)) { var pc = ProcCard(proc, d); ((FrameworkElement)pc).Margin = new Thickness(6, 4, 6, 6); all.Children.Insert(place, pc); }
             else if (proc.BySkill.TryGetValue(s.Id, out var mine)) all.Children.Insert(place, SetOff(proc, mine, d));
         }
         if (d.Echo != null && Echoes.About(s.Id) && d.Echo() is { } echo) { var ec = EchoCard(echo, d); ec.Margin = new Thickness(6, 4, 6, 6); all.Children.Insert(place, ec); }
@@ -306,7 +312,7 @@ public sealed class MeterDetail : Border
 
     static Border Tag(string text, string color) => new() { Padding = new Thickness(5, 0, 5, 1), Margin = new Thickness(0, 0, 5, 0), CornerRadius = new CornerRadius(3), Background = Hex(color, .18), Child = Txt(text, 9.5, color, FontWeights.Bold) };
 
-    static string StatName(string n) => n switch
+    internal static string StatName(string n) => n switch
     {
         "Crit" => T("Crítico", "Crit"), "Haste" => T("Celeridad", "Haste"), "Luck" => T("Suerte", "Luck"), "Mastery" => T("Maestría", "Mastery"), "Versatility" => T("Versatilidad", "Versatility"),
         "Agility" => T("Agilidad", "Agility"), "Strength" => T("Fuerza", "Strength"), "Intellect" => T("Intelecto", "Intellect"), "Endurance" => T("Aguante", "Endurance"), "Armor" => T("Armadura", "Armor"),
@@ -321,8 +327,8 @@ public sealed class MeterDetail : Border
         return StatName(p[0]) + " " + (lo == hi ? F(lo) : F(lo) + "–" + F(hi));
     }));
 
-    static readonly string[] QualityColor = { "#9AA0A8", "#D8DCE2", "#5BE08A", "#4FA3FF", "#B57BFF", "#F2C230", "#EE6B6B" };
-    static string SlotName(int slot) => slot switch
+    internal static readonly string[] QualityColor = { "#9AA0A8", "#D8DCE2", "#5BE08A", "#4FA3FF", "#B57BFF", "#F2C230", "#EE6B6B" };
+    internal static string SlotName(int slot) => slot switch
     {
         200 => T("Arma", "Weapon"), 201 => T("Cabeza", "Head"), 202 => T("Pecho", "Chest"), 203 => T("Manos", "Hands"), 204 => T("Botas", "Boots"),
         205 => T("Aretes", "Earring"), 206 => T("Collar", "Necklace"), 207 => T("Anillo", "Ring"), 208 => T("Brazal izq.", "Bracelet L"), 209 => T("Brazal der.", "Bracelet R"), 210 => T("Amuleto", "Charm"), _ => "?"
@@ -587,12 +593,12 @@ public sealed class MeterDetail : Border
         return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size * .22), Background = Hex(color, .13), BorderBrush = Hex(color, .35), BorderThickness = new Thickness(1), Child = shape, ToolTip = SlotName(slot), VerticalAlignment = VerticalAlignment.Center };
     }
 
-    static Border Card(UIElement child) => new() { Child = child, Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 4, 0, 4), CornerRadius = new CornerRadius(8), Background = Hex("#FFFFFF", .035), BorderBrush = Hex("#FFFFFF", .06), BorderThickness = new Thickness(1) };
+    internal static Border Card(UIElement child) => new() { Child = child, Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 4, 0, 4), CornerRadius = new CornerRadius(8), Background = Hex("#FFFFFF", .035), BorderBrush = Hex("#FFFFFF", .06), BorderThickness = new Thickness(1) };
 
-    static List<(string Name, double Lo, double Hi, bool Pct)> Parse(string s) => s.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':')).Where(x => x.Length >= 4)
+    internal static List<(string Name, double Lo, double Hi, bool Pct)> Parse(string s) => s.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':')).Where(x => x.Length >= 4)
         .Select(x => (x[0], double.Parse(x[1], CultureInfo.InvariantCulture), double.Parse(x[2], CultureInfo.InvariantCulture), x[3] == "1")).ToList();
 
-    static string Value(double lo, double hi, bool pct)
+    internal static string Value(double lo, double hi, bool pct)
     {
         string F(double v) => pct ? (v / 100).ToString("0.#", CultureInfo.InvariantCulture) + "%" : v.ToString("N0", CultureInfo.InvariantCulture);
         return lo == hi ? F(lo) : F(lo) + " – " + F(hi);
@@ -738,10 +744,10 @@ public sealed class MeterDetail : Border
     }
 
     /// <summary>Damage lost: hits done and those there should be, the damage of the missing ones, and what else they would have brought.</summary>
-    sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null);
+    internal sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null);
     /// <summary>Hits the game ate, of one skill: how many of those there should be, their damage and when.</summary>
-    sealed record Gone(int Skill, long Should, long Missing, long Damage, float[] When);
-    static Loss LossOf(DetailData d)
+    internal sealed record Gone(int Skill, long Should, long Missing, long Damage, float[] When);
+    internal static Loss LossOf(DetailData d)
     {
         if (d.Damage <= 0) return null;
         if (d.Charged?.Invoke().FirstOrDefault(x => x.Rule.Lands && x.Times > 0) is { } c) { var (did, should, _, hits, luck) = Lost(c, d); return did == 0 ? null : new(c.Rule.Gives[0], c.Rule.Name, did, should, hits, luck, c, new() { new(c.Rule.Gives[0], should, should - did, hits + luck, d.Eaten?.Invoke(c.At) ?? Array.Empty<float>()) }); }
@@ -754,7 +760,7 @@ public sealed class MeterDetail : Border
         return null;
     }
     /// <summary>A skill's name without what goes in brackets.</summary>
-    static string Named(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*\((Talent|Leap|Crash Down)\)$", "");
+    internal static string Named(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*\((Talent|Leap|Crash Down)\)$", "");
     static string StageName(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*-\s*Stage \d+$", "");
 
     /// <summary>The damage lost with the hits that reached nobody, and the DPS there would be with them.</summary>
@@ -917,20 +923,21 @@ public sealed class MeterDetail : Border
         return new Border { Child = s, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 0, 0, 8) };
     }
 
+    /// <summary>The skills that are pressed: without the blows that come out by themselves.</summary>
+    internal static List<(string Icon, string Name, float T)> Uses(DetailData d, Echoes.Summary echo, Procs.Summary proc)
+    {
+        var alone = (echo?.Rule.Alone ?? Array.Empty<int>()).Concat(proc == null ? Array.Empty<int>() : proc.Rule.Stages.Concat(proc.Rule.Alone)).Select(id => d.Names?.SkillName(id, false)).ToHashSet();
+        return alone.Count == 0 ? d.Casts : d.Casts.Where(x => !alone.Contains(x.Name)).ToList();
+    }
+
     void Rotation(StackPanel p, DetailData d)
     {
         if (d.Charged != null) foreach (var c in d.Charged()) p.Children.Add(ChargeCard(c, d));
-        var casts = d.Casts;
-        if (d.Echo?.Invoke() is { } echo)
-        {
-            p.Children.Add(EchoCard(echo, d));
-            var alone = echo.Rule.Alone.Select(id => d.Names?.SkillName(id, false)).ToHashSet(); casts = casts.Where(x => !alone.Contains(x.Name)).ToList(); // only what is pressed
-        }
-        if (d.Log?.Invoke() is { Length: > 0 } log && Procs.Sum(log) is { } proc)
-        {
-            p.Children.Add(ProcCard(proc, d));
-            var alone = proc.Rule.Stages.Concat(proc.Rule.Alone).Select(id => d.Names?.SkillName(id, false)).ToHashSet(); casts = casts.Where(x => !alone.Contains(x.Name)).ToList(); // only what you press
-        }
+        var echo = d.Echo?.Invoke(); var proc = d.Log?.Invoke() is { Length: > 0 } log ? Procs.Sum(log) : null;
+        CycleCards(p, d);
+        if (echo != null) p.Children.Add(EchoCard(echo, d));
+        if (proc is { Known: true }) p.Children.Add(ProcCard(proc, d));
+        var casts = Uses(d, echo, proc);
         var w = new WrapPanel();
         // Between uses, the dead time: more than 2 s without using anything shows as a gray block with the seconds lost.
         double lost = 0; float prev = -1;
@@ -1021,7 +1028,7 @@ public sealed class DpsGraph : FrameworkElement
         }
     }
     static string T(string es, string en) => LalaOverlay.Language.T(es, en);
-    static double[] Smooth(double[] s, int w)
+    internal static double[] Smooth(double[] s, int w)
     {
         var r = new double[s.Length]; double sum = 0;
         for (int i = 0; i < s.Length; i++) { sum += s[i]; if (i >= w) sum -= s[i - w]; r[i] = sum / Math.Min(i + 1, w); }

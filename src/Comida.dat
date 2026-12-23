@@ -1,0 +1,395 @@
+965208	X	3600	Main stat +300	Stat principal +300
+2010003	X	7200	Final DMG +5%, Final DMG Reduction +5%	Daño final +5%, Reducción final de daño +5%
+2010022	X	1800	Main stat +1%, Max HP +3%	Stat principal +1%, Vida máxima +3%
+2010024	X	1800	1.5% HP per second	1.5% de vida por segundo
+2010071	X	7200	Luck +2%	Suerte +2%
+2010072	X	7200	Crit +2%	Crítico +2%
+2010073	X	7200	Haste +2%	Prisa +2%
+2010074	X	7200	Mastery +2%	Maestría +2%
+2010075	X	7200	Versatility +2%	Versatilidad +2%
+2010076	X	7200	Armor +10%, 2% HP per second	Armadura +10%, 2% de vida por segundo
+2010077	X	7200	Strength +5%	Fuerza +5%
+2010078	X	7200	Intellect +5%	Intelecto +5%
+2010079	X	7200	Agility +5%	Agilidad +5%
+2010081	X	7200	Armor +10%, 2% HP per second	Armadura +10%, 2% de vida por segundo
+2010082	X	7200	Main stat +2%, Crit +1%	Stat principal +2%, Crítico +1%
+2010083	X	7200	Main stat +2%, Luck +1%	Stat principal +2%, Suerte +1%
+2010084	X	7200	Main stat +2%, Haste +1%	Stat principal +2%, Prisa +1%
+2010085	X	7200	Main stat +2%, Mastery +1%	Stat principal +2%, Maestría +1%
+2010086	X	7200	Main stat +2%, Versatility +1%	Stat principal +2%, Versatilidad +1%
+2032011	F	1800	ATK +15	Ataque físico +15
+2032012	F	1800	ATK +30	Ataque físico +30
+2032013	F	1800	ATK +45	Ataque físico +45
+2032014	F	1800	ATK +60	Ataque físico +60
+2032015	F	1800	ATK +75	Ataque físico +75
+2032016	F	1800	ATK +105	Ataque físico +105
+2032017	F	1800	ATK +120	Ataque físico +120
+2032018	F	1800	ATK +150	Ataque físico +150
+2032021	F	1800	MATK +15	Ataque mágico +15
+2032022	F	1800	MATK +30	Ataque mágico +30
+2032023	F	1800	MATK +45	Ataque mágico +45
+2032024	F	1800	MATK +60	Ataque mágico +60
+2032025	F	1800	MATK +75	Ataque mágico +75
+2032026	F	1800	MATK +105	Ataque mágico +105
+2032027	F	1800	MATK +120	Ataque mágico +120
+2032028	F	1800	MATK +150	Ataque mágico +150
+2032031	F	1800	Armor +80	Armadura +80
+2032032	F	1800	Armor +160	Armadura +160
+2032033	F	1800	Armor +240	Armadura +240
+2032034	F	1800	Armor +320	Armadura +320
+2032035	F	1800	Armor +400	Armadura +400
+2032036	F	1800	Armor +560	Armadura +560
+2032037	F	1800	Armor +640	Armadura +640
+2032038	F	1800	Armor +800	Armadura +800
+2032041	F	1800	Endurance +45	Aguante +45
+2032042	F	1800	Endurance +90	Aguante +90
+2032043	F	1800	Endurance +135	Aguante +135
+2032044	F	1800	Endurance +225	Aguante +225
+2032045	F	1800	Endurance +450	Aguante +450
+2032046	F	1800	Endurance +825	Aguante +825
+2032047	F	1800	Endurance +1050	Aguante +1050
+2032048	F	1800	Endurance +1500	Aguante +1500
+2032051	F	1800	105 HP per second	105 de vida por segundo
+2032052	F	1800	210 HP per second	210 de vida por segundo
+2032053	F	1800	315 HP per second	315 de vida por segundo
+2032054	F	1800	525 HP per second	525 de vida por segundo
+2032055	F	1800	1050 HP per second	1050 de vida por segundo
+2032056	F	1800	1925 HP per second	1925 de vida por segundo
+2032057	F	1800	2450 HP per second	2450 de vida por segundo
+2032058	F	1800	3500 HP per second	3500 de vida por segundo
+2032065	F	1800	ATK +75, +5% damage to elites and bosses	Ataque físico +75, +5% de daño a élites y jefes
+2032067	F	1800	ATK +120, +10% damage to elites and bosses	Ataque físico +120, +10% de daño a élites y jefes
+2032075	F	1800	MATK +75, +5% damage to elites and bosses	Ataque mágico +75, +5% de daño a élites y jefes
+2032077	F	1800	MATK +120, +10% damage to elites and bosses	Ataque mágico +120, +10% de daño a élites y jefes
+2032086	F	1800	Armor +400, -5% damage from elites and bosses	Armadura +400, -5% de daño recibido de élites y jefes
+2032088	F	1800	Armor +640, -10% damage from elites and bosses	Armadura +640, -10% de daño recibido de élites y jefes
+2032111	F	1800	ATK +90	Ataque físico +90
+2032112	F	1800	ATK +115	Ataque físico +115
+2032113	F	1800	ATK +140	Ataque físico +140
+2032114	F	1800	ATK +165	Ataque físico +165
+2032115	F	1800	ATK +195	Ataque físico +195
+2032116	F	1800	ATK +225	Ataque físico +225
+2032121	F	1800	MATK +90	Ataque mágico +90
+2032122	F	1800	MATK +115	Ataque mágico +115
+2032123	F	1800	MATK +140	Ataque mágico +140
+2032124	F	1800	MATK +165	Ataque mágico +165
+2032125	F	1800	MATK +195	Ataque mágico +195
+2032126	F	1800	MATK +225	Ataque mágico +225
+2032131	F	1800	Armor +480	Armadura +480
+2032132	F	1800	Armor +615	Armadura +615
+2032133	F	1800	Armor +750	Armadura +750
+2032134	F	1800	Armor +885	Armadura +885
+2032135	F	1800	Armor +1040	Armadura +1040
+2032136	F	1800	Armor +1200	Armadura +1200
+2032141	F	1800	Endurance +1050	Aguante +1050
+2032142	F	1800	Endurance +1350	Aguante +1350
+2032143	F	1800	Endurance +1650	Aguante +1650
+2032144	F	1800	Endurance +1950	Aguante +1950
+2032145	F	1800	Endurance +2325	Aguante +2325
+2032146	F	1800	Endurance +2700	Aguante +2700
+2032151	F	1800	2500 HP per second	2500 de vida por segundo
+2032152	F	1800	3200 HP per second	3200 de vida por segundo
+2032153	F	1800	3900 HP per second	3900 de vida por segundo
+2032154	F	1800	4600 HP per second	4600 de vida por segundo
+2032155	F	1800	5450 HP per second	5450 de vida por segundo
+2032156	F	1800	6300 HP per second	6300 de vida por segundo
+2032161	F	1800	ATK +90, +5% damage to elites and bosses	Ataque físico +90, +5% de daño a élites y jefes
+2032162	F	1800	ATK +115, +5% damage to elites and bosses	Ataque físico +115, +5% de daño a élites y jefes
+2032163	F	1800	ATK +140, +5% damage to elites and bosses	Ataque físico +140, +5% de daño a élites y jefes
+2032164	F	1800	ATK +140, +10% damage to elites and bosses	Ataque físico +140, +10% de daño a élites y jefes
+2032165	F	1800	ATK +195, +10% damage to elites and bosses	Ataque físico +195, +10% de daño a élites y jefes
+2032166	F	1800	ATK +225, +5% damage to elites and bosses	Ataque físico +225, +5% de daño a élites y jefes
+2032171	F	1800	MATK +90, +5% damage to elites and bosses	Ataque mágico +90, +5% de daño a élites y jefes
+2032172	F	1800	MATK +115, +5% damage to elites and bosses	Ataque mágico +115, +5% de daño a élites y jefes
+2032173	F	1800	MATK +140, +5% damage to elites and bosses	Ataque mágico +140, +5% de daño a élites y jefes
+2032174	F	1800	MATK +140, +10% damage to elites and bosses	Ataque mágico +140, +10% de daño a élites y jefes
+2032175	F	1800	MATK +195, +10% damage to elites and bosses	Ataque mágico +195, +10% de daño a élites y jefes
+2032176	F	1800	MATK +225, +5% damage to elites and bosses	Ataque mágico +225, +5% de daño a élites y jefes
+2032181	F	1800	Armor +480, -5% damage from elites and bosses	Armadura +480, -5% de daño recibido de élites y jefes
+2032182	F	1800	Armor +615, -5% damage from elites and bosses	Armadura +615, -5% de daño recibido de élites y jefes
+2032183	F	1800	Armor +750, -5% damage from elites and bosses	Armadura +750, -5% de daño recibido de élites y jefes
+2032184	F	1800	Armor +750, -10% damage from elites and bosses	Armadura +750, -10% de daño recibido de élites y jefes
+2032185	F	1800	Armor +1040, -10% damage from elites and bosses	Armadura +1040, -10% de daño recibido de élites y jefes
+2032186	F	1800	Armor +1200, -5% damage from elites and bosses	Armadura +1200, -5% de daño recibido de élites y jefes
+2032211	F	1800	ATK +150	Ataque físico +150
+2032212	F	1800	ATK +180	Ataque físico +180
+2032213	F	1800	ATK +210	Ataque físico +210
+2032214	F	1800	ATK +240	Ataque físico +240
+2032215	F	1800	ATK +270	Ataque físico +270
+2032216	F	1800	ATK +315	Ataque físico +315
+2032221	F	1800	MATK +150	Ataque mágico +150
+2032222	F	1800	MATK +180	Ataque mágico +180
+2032223	F	1800	MATK +210	Ataque mágico +210
+2032224	F	1800	MATK +240	Ataque mágico +240
+2032225	F	1800	MATK +270	Ataque mágico +270
+2032226	F	1800	MATK +315	Ataque mágico +315
+2032231	F	1800	Armor +900	Armadura +900
+2032232	F	1800	Armor +1100	Armadura +1100
+2032233	F	1800	Armor +1300	Armadura +1300
+2032234	F	1800	Armor +1500	Armadura +1500
+2032235	F	1800	Armor +1700	Armadura +1700
+2032236	F	1800	Armor +2000	Armadura +2000
+2032241	F	1800	Endurance +2500	Aguante +2500
+2032242	F	1800	Endurance +3000	Aguante +3000
+2032243	F	1800	Endurance +3500	Aguante +3500
+2032244	F	1800	Endurance +4000	Aguante +4000
+2032245	F	1800	Endurance +4500	Aguante +4500
+2032246	F	1800	Endurance +5500	Aguante +5500
+2032251	F	1800	5,000 HP per second	5,000 de vida por segundo
+2032252	F	1800	5,500 HP per second	5,500 de vida por segundo
+2032253	F	1800	6,000 HP per second	6,000 de vida por segundo
+2032254	F	1800	6,500 HP per second	6,500 de vida por segundo
+2032255	F	1800	7,000 HP per second	7,000 de vida por segundo
+2032256	F	1800	8,000 HP per second	8,000 de vida por segundo
+2032261	F	1800	ATK +150, +5% damage to elites and bosses	Ataque físico +150, +5% de daño a élites y jefes
+2032262	F	1800	ATK +210, +10% damage to elites and bosses	Ataque físico +210, +10% de daño a élites y jefes
+2032263	F	1800	ATK +210, +5% damage to elites and bosses	Ataque físico +210, +5% de daño a élites y jefes
+2032264	F	1800	ATK +270, +10% damage to elites and bosses	Ataque físico +270, +10% de daño a élites y jefes
+2032271	F	1800	MATK +150, +5% damage to elites and bosses	Ataque mágico +150, +5% de daño a élites y jefes
+2032272	F	1800	MATK +210, +10% damage to elites and bosses	Ataque mágico +210, +10% de daño a élites y jefes
+2032273	F	1800	MATK +210, +5% damage to elites and bosses	Ataque mágico +210, +5% de daño a élites y jefes
+2032274	F	1800	MATK +270, +10% damage to elites and bosses	Ataque mágico +270, +10% de daño a élites y jefes
+2032281	F	1800	Armor +900, -5% damage from elites and bosses	Armadura +900, -5% de daño recibido de élites y jefes
+2032282	F	1800	Armor +1300, -10% damage from elites and bosses	Armadura +1300, -10% de daño recibido de élites y jefes
+2032283	F	1800	Armor +1300, -5% damage from elites and bosses	Armadura +1300, -5% de daño recibido de élites y jefes
+2032284	F	1800	Armor +1700, -10% damage from elites and bosses	Armadura +1700, -10% de daño recibido de élites y jefes
+2032311	F	1800	ATK +250	Ataque físico +250
+2032312	F	1800	ATK +325	Ataque físico +325
+2032313	F	1800	ATK +400	Ataque físico +400
+2032321	F	1800	MATK +250	Ataque mágico +250
+2032322	F	1800	MATK +325	Ataque mágico +325
+2032323	F	1800	MATK +400	Ataque mágico +400
+2032331	F	1800	Armor +1600	Armadura +1600
+2032332	F	1800	Armor +2175	Armadura +2175
+2032333	F	1800	Armor +2750	Armadura +2750
+2032341	F	1800	Endurance +4300	Aguante +4300
+2032342	F	1800	Endurance +5525	Aguante +5525
+2032343	F	1800	Endurance +6750	Aguante +6750
+2032351	F	1800	6800 HP per second	6800 de vida por segundo
+2032352	F	1800	8400 HP per second	8400 de vida por segundo
+2032353	F	1800	10000 HP per second	10000 de vida por segundo
+2032361	F	1800	ATK +220, +5% damage to elites and bosses	Ataque físico +220, +5% de daño a élites y jefes
+2032362	F	1800	ATK +280, +10% damage to elites and bosses	Ataque físico +280, +10% de daño a élites y jefes
+2032363	F	1800	ATK +355, +10% damage to elites and bosses	Ataque físico +355, +10% de daño a élites y jefes
+2032371	F	1800	MATK +220, +5% damage to elites and bosses	Ataque mágico +220, +5% de daño a élites y jefes
+2032372	F	1800	MATK +280, +10% damage to elites and bosses	Ataque mágico +280, +10% de daño a élites y jefes
+2032373	F	1800	MATK +355, +10% damage to elites and bosses	Ataque mágico +355, +10% de daño a élites y jefes
+2032381	F	1800	Armor +1400, -5% damage from elites and bosses	Armadura +1400, -5% de daño recibido de élites y jefes
+2032382	F	1800	Armor +1800, -10% damage from elites and bosses	Armadura +1800, -10% de daño recibido de élites y jefes
+2032383	F	1800	Armor +2375, -10% damage from elites and bosses	Armadura +2375, -10% de daño recibido de élites y jefes
+2033011	S	600	Fire Strength +240	Fuerza de fuego +240
+2033012	S	600	Fire Strength +500	Fuerza de fuego +500
+2033013	S	600	Fire Strength +750	Fuerza de fuego +750
+2033014	S	600	Fire Strength +550	Fuerza de fuego +550
+2033015	S	600	Fire Strength +900	Fuerza de fuego +900
+2033016	S	600	Fire Strength +1250	Fuerza de fuego +1250
+2033017	S	600	Fire Strength +950	Fuerza de fuego +950
+2033018	S	600	Fire Strength +1500	Fuerza de fuego +1500
+2033019	S	600	Fire Strength +2000	Fuerza de fuego +2000
+2033021	S	600	Ice Strength +240	Fuerza de hielo +240
+2033022	S	600	Ice Strength +500	Fuerza de hielo +500
+2033023	S	600	Ice Strength +750	Fuerza de hielo +750
+2033024	S	600	Ice Strength +550	Fuerza de hielo +550
+2033025	S	600	Ice Strength +900	Fuerza de hielo +900
+2033026	S	600	Ice Strength +1250	Fuerza de hielo +1250
+2033027	S	600	Ice Strength +950	Fuerza de hielo +950
+2033028	S	600	Ice Strength +1500	Fuerza de hielo +1500
+2033029	S	600	Ice Strength +2000	Fuerza de hielo +2000
+2033031	S	600	Forest Strength +240	Fuerza de bosque +240
+2033032	S	600	Forest Strength +500	Fuerza de bosque +500
+2033033	S	600	Forest Strength +750	Fuerza de bosque +750
+2033034	S	600	Forest Strength +550	Fuerza de bosque +550
+2033035	S	600	Forest Strength +900	Fuerza de bosque +900
+2033036	S	600	Forest Strength +1250	Fuerza de bosque +1250
+2033037	S	600	Forest Strength +950	Fuerza de bosque +950
+2033038	S	600	Forest Strength +1500	Fuerza de bosque +1500
+2033039	S	600	Forest Strength +2000	Fuerza de bosque +2000
+2033041	S	600	Rock Strength +240	Fuerza de roca +240
+2033042	S	600	Rock Strength +500	Fuerza de roca +500
+2033043	S	600	Rock Strength +750	Fuerza de roca +750
+2033044	S	600	Rock Strength +550	Fuerza de roca +550
+2033045	S	600	Rock Strength +900	Fuerza de roca +900
+2033046	S	600	Rock Strength +1250	Fuerza de roca +1250
+2033047	S	600	Rock Strength +950	Fuerza de roca +950
+2033048	S	600	Rock Strength +1500	Fuerza de roca +1500
+2033049	S	600	Rock Strength +2000	Fuerza de roca +2000
+2033051	S	600	Wind Strength +240	Fuerza de viento +240
+2033052	S	600	Wind Strength +500	Fuerza de viento +500
+2033053	S	600	Wind Strength +750	Fuerza de viento +750
+2033054	S	600	Wind Strength +550	Fuerza de viento +550
+2033055	S	600	Wind Strength +900	Fuerza de viento +900
+2033056	S	600	Wind Strength +1250	Fuerza de viento +1250
+2033057	S	600	Wind Strength +950	Fuerza de viento +950
+2033058	S	600	Wind Strength +1500	Fuerza de viento +1500
+2033059	S	600	Wind Strength +2000	Fuerza de viento +2000
+2033061	S	600	Thunder Strength +240	Fuerza de trueno +240
+2033062	S	600	Thunder Strength +500	Fuerza de trueno +500
+2033063	S	600	Thunder Strength +750	Fuerza de trueno +750
+2033064	S	600	Thunder Strength +550	Fuerza de trueno +550
+2033065	S	600	Thunder Strength +900	Fuerza de trueno +900
+2033066	S	600	Thunder Strength +1250	Fuerza de trueno +1250
+2033067	S	600	Thunder Strength +950	Fuerza de trueno +950
+2033068	S	600	Thunder Strength +1500	Fuerza de trueno +1500
+2033069	S	600	Thunder Strength +2000	Fuerza de trueno +2000
+2033071	S	600	Light Strength +240	Fuerza de luz +240
+2033072	S	600	Light Strength +500	Fuerza de luz +500
+2033073	S	600	Light Strength +750	Fuerza de luz +750
+2033074	S	600	Light Strength +550	Fuerza de luz +550
+2033075	S	600	Light Strength +900	Fuerza de luz +900
+2033076	S	600	Light Strength +1250	Fuerza de luz +1250
+2033077	S	600	Light Strength +950	Fuerza de luz +950
+2033078	S	600	Light Strength +1500	Fuerza de luz +1500
+2033079	S	600	Light Strength +2000	Fuerza de luz +2000
+2033081	S	600	Dark Strength +240	Fuerza de oscuridad +240
+2033082	S	600	Dark Strength +500	Fuerza de oscuridad +500
+2033083	S	600	Dark Strength +750	Fuerza de oscuridad +750
+2033084	S	600	Dark Strength +550	Fuerza de oscuridad +550
+2033085	S	600	Dark Strength +900	Fuerza de oscuridad +900
+2033086	S	600	Dark Strength +1250	Fuerza de oscuridad +1250
+2033087	S	600	Dark Strength +950	Fuerza de oscuridad +950
+2033088	S	600	Dark Strength +1500	Fuerza de oscuridad +1500
+2033089	S	600	Dark Strength +2000	Fuerza de oscuridad +2000
+2033091	S	600	Fire Resistance +500	Resistencia de fuego +500
+2033092	S	600	Fire Resistance +1150	Resistencia de fuego +1150
+2033093	S	600	Fire Resistance +1950	Resistencia de fuego +1950
+2033094	S	600	Fire Resistance +1300	Resistencia de fuego +1300
+2033095	S	600	Fire Resistance +2200	Resistencia de fuego +2200
+2033096	S	600	Fire Resistance +3000	Resistencia de fuego +3000
+2033097	S	600	Fire Resistance +2300	Resistencia de fuego +2300
+2033098	S	600	Fire Resistance +3500	Resistencia de fuego +3500
+2033099	S	600	Fire Resistance +4500	Resistencia de fuego +4500
+2033101	S	600	Ice Resistance +500	Resistencia de hielo +500
+2033102	S	600	Ice Resistance +1150	Resistencia de hielo +1150
+2033103	S	600	Ice Resistance +1950	Resistencia de hielo +1950
+2033104	S	600	Ice Resistance +1300	Resistencia de hielo +1300
+2033105	S	600	Ice Resistance +2200	Resistencia de hielo +2200
+2033106	S	600	Ice Resistance +3000	Resistencia de hielo +3000
+2033107	S	600	Ice Resistance +2300	Resistencia de hielo +2300
+2033108	S	600	Ice Resistance +3500	Resistencia de hielo +3500
+2033109	S	600	Ice Resistance +4500	Resistencia de hielo +4500
+2033111	S	600	Forest Resistance +500	Resistencia de bosque +500
+2033112	S	600	Forest Resistance +1150	Resistencia de bosque +1150
+2033113	S	600	Forest Resistance +1950	Resistencia de bosque +1950
+2033114	S	600	Forest Resistance +1300	Resistencia de bosque +1300
+2033115	S	600	Forest Resistance +2200	Resistencia de bosque +2200
+2033116	S	600	Forest Resistance +3000	Resistencia de bosque +3000
+2033117	S	600	Forest Resistance +2300	Resistencia de bosque +2300
+2033118	S	600	Forest Resistance +3500	Resistencia de bosque +3500
+2033119	S	600	Forest Resistance +4500	Resistencia de bosque +4500
+2033121	S	600	Rock Resistance +500	Resistencia de roca +500
+2033122	S	600	Rock Resistance +1150	Resistencia de roca +1150
+2033123	S	600	Rock Resistance +1950	Resistencia de roca +1950
+2033124	S	600	Rock Resistance +1300	Resistencia de roca +1300
+2033125	S	600	Rock Resistance +2200	Resistencia de roca +2200
+2033126	S	600	Rock Resistance +3000	Resistencia de roca +3000
+2033127	S	600	Rock Resistance +2300	Resistencia de roca +2300
+2033128	S	600	Rock Resistance +3500	Resistencia de roca +3500
+2033129	S	600	Rock Resistance +4500	Resistencia de roca +4500
+2033131	S	600	Wind Resistance +500	Resistencia de viento +500
+2033132	S	600	Wind Resistance +1150	Resistencia de viento +1150
+2033133	S	600	Wind Resistance +1950	Resistencia de viento +1950
+2033134	S	600	Wind Resistance +1300	Resistencia de viento +1300
+2033135	S	600	Wind Resistance +2200	Resistencia de viento +2200
+2033136	S	600	Wind Resistance +3000	Resistencia de viento +3000
+2033137	S	600	Wind Resistance +2300	Resistencia de viento +2300
+2033138	S	600	Wind Resistance +3500	Resistencia de viento +3500
+2033139	S	600	Wind Resistance +4500	Resistencia de viento +4500
+2033141	S	600	Thunder Resistance +500	Resistencia de trueno +500
+2033142	S	600	Thunder Resistance +1150	Resistencia de trueno +1150
+2033143	S	600	Thunder Resistance +1950	Resistencia de trueno +1950
+2033144	S	600	Thunder Resistance +1300	Resistencia de trueno +1300
+2033145	S	600	Thunder Resistance +2200	Resistencia de trueno +2200
+2033146	S	600	Thunder Resistance +3000	Resistencia de trueno +3000
+2033147	S	600	Thunder Resistance +2300	Resistencia de trueno +2300
+2033148	S	600	Thunder Resistance +3500	Resistencia de trueno +3500
+2033149	S	600	Thunder Resistance +4500	Resistencia de trueno +4500
+2033151	S	600	Light Resistance +500	Resistencia de luz +500
+2033152	S	600	Light Resistance +1150	Resistencia de luz +1150
+2033153	S	600	Light Resistance +1950	Resistencia de luz +1950
+2033154	S	600	Light Resistance +1300	Resistencia de luz +1300
+2033155	S	600	Light Resistance +2200	Resistencia de luz +2200
+2033156	S	600	Light Resistance +3000	Resistencia de luz +3000
+2033157	S	600	Light Resistance +2300	Resistencia de luz +2300
+2033158	S	600	Light Resistance +3500	Resistencia de luz +3500
+2033159	S	600	Light Resistance +4500	Resistencia de luz +4500
+2033161	S	600	Dark Resistance +500	Resistencia de oscuridad +500
+2033162	S	600	Dark Resistance +1150	Resistencia de oscuridad +1150
+2033163	S	600	Dark Resistance +1950	Resistencia de oscuridad +1950
+2033164	S	600	Dark Resistance +1300	Resistencia de oscuridad +1300
+2033165	S	600	Dark Resistance +2200	Resistencia de oscuridad +2200
+2033166	S	600	Dark Resistance +3000	Resistencia de oscuridad +3000
+2033167	S	600	Dark Resistance +2300	Resistencia de oscuridad +2300
+2033168	S	600	Dark Resistance +3500	Resistencia de oscuridad +3500
+2033169	S	600	Dark Resistance +4500	Resistencia de oscuridad +4500
+2033171	S	600	PHY Boost +360	Potencia física +360
+2033172	S	600	PHY Boost +360	Potencia física +360
+2033173	S	600	PHY Boost +360	Potencia física +360
+2033174	S	600	PHY Boost +360	Potencia física +360
+2033175	S	600	PHY Boost +575	Potencia física +575
+2033176	S	600	PHY Boost +800	Potencia física +800
+2033177	S	600	PHY Boost +640	Potencia física +640
+2033178	S	600	PHY Boost +1000	Potencia física +1000
+2033179	S	600	PHY Boost +1350	Potencia física +1350
+2033181	S	600	MAG Boost +360	Potencia mágica +360
+2033182	S	600	MAG Boost +360	Potencia mágica +360
+2033183	S	600	MAG Boost +360	Potencia mágica +360
+2033184	S	600	MAG Boost +360	Potencia mágica +360
+2033185	S	600	MAG Boost +575	Potencia mágica +575
+2033186	S	600	MAG Boost +800	Potencia mágica +800
+2033187	S	600	MAG Boost +640	Potencia mágica +640
+2033188	S	600	MAG Boost +1000	Potencia mágica +1000
+2033189	S	600	MAG Boost +1350	Potencia mágica +1350
+2033211	S	600	Fire Strength +1600	Fuerza de fuego +1600
+2033212	S	600	Fire Strength +2500	Fuerza de fuego +2500
+2033213	S	600	Fire Strength +3200	Fuerza de fuego +3200
+2033221	S	600	Ice Strength +1600	Fuerza de hielo +1600
+2033222	S	600	Ice Strength +2500	Fuerza de hielo +2500
+2033223	S	600	Ice Strength +3200	Fuerza de hielo +3200
+2033231	S	600	Forest Strength +1600	Fuerza de bosque +1600
+2033232	S	600	Forest Strength +2500	Fuerza de bosque +2500
+2033233	S	600	Forest Strength +3200	Fuerza de bosque +3200
+2033241	S	600	Rock Strength +1600	Fuerza de roca +1600
+2033242	S	600	Rock Strength +2500	Fuerza de roca +2500
+2033243	S	600	Rock Strength +3200	Fuerza de roca +3200
+2033251	S	600	Wind Strength +1600	Fuerza de viento +1600
+2033252	S	600	Wind Strength +2500	Fuerza de viento +2500
+2033253	S	600	Wind Strength +3200	Fuerza de viento +3200
+2033261	S	600	Thunder Strength +1600	Fuerza de trueno +1600
+2033262	S	600	Thunder Strength +2500	Fuerza de trueno +2500
+2033263	S	600	Thunder Strength +3200	Fuerza de trueno +3200
+2033271	S	600	Light Strength +1600	Fuerza de luz +1600
+2033272	S	600	Light Strength +2500	Fuerza de luz +2500
+2033273	S	600	Light Strength +3200	Fuerza de luz +3200
+2033281	S	600	Dark Strength +1600	Fuerza de oscuridad +1600
+2033282	S	600	Dark Strength +2500	Fuerza de oscuridad +2500
+2033283	S	600	Dark Strength +3200	Fuerza de oscuridad +3200
+2033291	S	600	Fire Resistance +3700	Resistencia de fuego +3700
+2033292	S	600	Fire Resistance +6000	Resistencia de fuego +6000
+2033293	S	600	Fire Resistance +8000	Resistencia de fuego +8000
+2033301	S	600	Ice Resistance +3700	Resistencia de hielo +3700
+2033302	S	600	Ice Resistance +6000	Resistencia de hielo +6000
+2033303	S	600	Ice Resistance +8000	Resistencia de hielo +8000
+2033311	S	600	Forest Resistance +3700	Resistencia de bosque +3700
+2033312	S	600	Forest Resistance +6000	Resistencia de bosque +6000
+2033313	S	600	Forest Resistance +8000	Resistencia de bosque +8000
+2033321	S	600	Rock Resistance +3700	Resistencia de roca +3700
+2033322	S	600	Rock Resistance +6000	Resistencia de roca +6000
+2033323	S	600	Rock Resistance +8000	Resistencia de roca +8000
+2033331	S	600	Wind Resistance +3700	Resistencia de viento +3700
+2033332	S	600	Wind Resistance +6000	Resistencia de viento +6000
+2033333	S	600	Wind Resistance +8000	Resistencia de viento +8000
+2033341	S	600	Thunder Resistance +3700	Resistencia de trueno +3700
+2033342	S	600	Thunder Resistance +6000	Resistencia de trueno +6000
+2033343	S	600	Thunder Resistance +8000	Resistencia de trueno +8000
+2033351	S	600	Light Resistance +3700	Resistencia de luz +3700
+2033352	S	600	Light Resistance +6000	Resistencia de luz +6000
+2033353	S	600	Light Resistance +8000	Resistencia de luz +8000
+2033361	S	600	Dark Resistance +3700	Resistencia de oscuridad +3700
+2033362	S	600	Dark Resistance +6000	Resistencia de oscuridad +6000
+2033363	S	600	Dark Resistance +8000	Resistencia de oscuridad +8000
+2033371	S	600	PHY Boost +1100	Potencia física +1100
+2033372	S	600	PHY Boost +1600	Potencia física +1600
+2033373	S	600	PHY Boost +2000	Potencia física +2000
+2033381	S	600	MAG Boost +1100	Potencia mágica +1100
+2033382	S	600	MAG Boost +1600	Potencia mágica +1600
+2033383	S	600	MAG Boost +2000	Potencia mágica +2000

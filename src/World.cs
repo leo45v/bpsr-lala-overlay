@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public long Uuid; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public long Uuid; public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -121,7 +121,7 @@ public partial class World
     public int? Scene { get { lock (gate) return scene; } }
     public bool Reading { get; private set; }
 
-    public void Forget() { lock (gate) { sentAt = double.MinValue; entities.Clear(); lost = null; scene = null; me = 0; classId = 0; Reading = false; } }
+    public void Forget() { lock (gate) { sentAt = double.MinValue; entities.Clear(); lost = null; scene = null; me = 0; classId = 0; Reading = false; loadingSince = double.NaN; } }
 
     Entity Get(long u) { if (!entities.TryGetValue(u, out var e)) { entities[u] = e = new Entity { Uuid = u }; if (IsPlayer(u)) Recall(u, e); } return e; }
 
@@ -141,7 +141,7 @@ public partial class World
         classes[u] = e.ClassId; if (u == me) classId = e.ClassId;
         if (meter == null) return;
         if (meter.Persons.TryGetValue(u, out var k)) k.Class = e.ClassId;
-        if (meter.Now is { Ended: false } f && f.People.TryGetValue(u, out var p)) p.Class = e.ClassId;
+        if (meter.Now is { Ended: false } f && f.People.TryGetValue(u, out var p)) p.Plays(e.ClassId, Clock());
         meter.Version++;
     }
     /// <summary>Known players, one per line: id, class and name.</summary>
@@ -151,10 +151,18 @@ public partial class World
         set { lock (gate) foreach (var x in value.Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))) if (x.Length == 3 && long.TryParse(x[0], out long u) && int.TryParse(x[1], out int c) && x[2] != "") { names[u] = x[2]; if (c > 0) classes[u] = c; } }
     }
 
+    // A loading screen, from the moment the server sends you to another place until the game says it is ready. If that word is missed, moving or a few minutes end it.
+    double loadingSince = double.NaN; const double LongestLoading = 300;
+    /// <summary>The game is on a loading screen.</summary>
+    public bool Loading { get { lock (gate) return Clock() - loadingSince is >= 0 and < LongestLoading; } }
+
     public void HandleMessage(uint method, ReadOnlySpan<byte> d)
     {
         lock (gate)
         {
+            if (method == Protocol.LoadingStarts) { loadingSince = Clock(); return; }
+            if (method == Protocol.LoadingEnds) { loadingSince = double.NaN; return; }
+            if (method == 3) loadingSince = Clock(); else if (method == Protocol.Movement) loadingSince = double.NaN;
             if (method < Protocol.TeamMethods && method != Protocol.Movement) Reading = true;
             var r = new Pb(d);
             if (meter != null) SampleBuffs();
@@ -211,7 +219,7 @@ public partial class World
     void OnEnterScene(ReadOnlySpan<byte> d)
     {
         sentAt = double.MinValue; skew = double.NaN;
-        entities.Clear(); lost = null; scene = null; ResetRaid();
+        KeepFood(); entities.Clear(); lost = null; scene = null; ResetRaid();
         if (meter != null) { meter.End(); if (MeterClearsOnZone) meter.Clear(); }
         var r = new Pb(d);
         while (r.Next())
@@ -225,6 +233,7 @@ public partial class World
 
     void OnLeave(long u)
     {
+        if (entities.TryGetValue(u, out var gone)) KeepFood(gone);
         if (entities.Remove(u, out var e) && IsNappo(e.Id) && e.HasPosition && e.State != Dead) { lost = e; lostAt = Clock(); }
     }
 
@@ -394,7 +403,7 @@ public partial class World
         if (meter != null && IsPlayer(u) && (e.Gear != null || e.SkillList != null)) SeePlayer(u, e);
         var b = new Pb(bf);
         while (b.Next()) if (b.Field == 2) Buff(e, b.Payload);
-        return u;
+        e.Known = true; return u;
     }
 
     /// <summary>The bosses' hard enrage timers (buff → seconds, from the game's buff table).</summary>
@@ -408,6 +417,8 @@ public partial class World
         // A boss's hard enrage timer ("Power Seal"): when it runs out the boss gets "Power Release".
         if (EnrageTimers.TryGetValue(id, out double table) && (duration > 0 || table > 0)) { Skew(created); e.EnrageTotal = duration > 0 ? duration / 1000.0 : table; e.EnrageAt = (created > 0 ? Local(created) : Clock()) + e.EnrageTotal; }
         if (id != 0 && meter != null && Charges.Counts(id) && IsPlayer(e.Uuid)) meter.Charge(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, Clock());
+        if (id != 0 && meter != null && Cycles.Counts(id) && IsPlayer(e.Uuid) && e.Buffs.GetValueOrDefault(instance) == id) meter.Cycle(e.Uuid, id, e.Stacks.GetValueOrDefault(instance), stacks, false, Clock());
+        if (id != 0 && IsPlayer(e.Uuid)) NoteFood(e, instance, id, created, duration);
         if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; } if (marking) NoteMark(e, instance, id, by, created, duration); }
         if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
@@ -501,7 +512,9 @@ public partial class World
                         var c = new Pb(v); Mark mk = null; if (marking) e.Marks?.TryGetValue(instance, out mk);
                         while (c.Next())
                         {
+                            if (c.Field is 2 or 3 && e.Eaten != null && e.Eaten.TryGetValue(instance, out var ate)) e.Eaten[instance] = c.Field == 2 ? ate with { Duration = (int)c.Num } : ate with { Created = c.Num };
                             if (mk != null) { if (c.Field == 2) mk.Total = c.Num > 0 ? c.Num / 1000.0 : 0; else if (c.Field == 3) mk.Created = c.Num; }
+                            if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int cycle) && Cycles.Counts(cycle) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, cycle, e.Stacks.GetValueOrDefault(instance), (int)c.Num, false, Clock());
                             if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int counter) && Charges.Counts(counter) && IsPlayer(e.Uuid)) meter.Charge(e.Uuid, counter, e.Stacks.GetValueOrDefault(instance), (int)c.Num, Clock());
                             if (c.Field == 1) { if (e.Buffs.TryGetValue(instance, out int kept) && e.Stacks.GetValueOrDefault(instance) != (int)c.Num) e.Applied[kept] = Clock(); e.Stacks[instance] = (int)c.Num; buffsVersion++; }
                             else if (tracking && c.Field == 2 && e.Timing != null && e.Timing.TryGetValue(instance, out var o)) { e.Timing[instance] = (o.Created, (int)c.Num); buffsVersion++; }
@@ -510,8 +523,9 @@ public partial class World
                     }
                 }
             // A counter that spends all it had goes away: that counts as coming out too.
+            if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int filled) && Cycles.Counts(filled) && IsPlayer(u)) meter.Cycle(u, filled, e.Stacks.GetValueOrDefault(instance), 0, true, Clock());
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int spent) && Charges.Counts(spent) && IsPlayer(u)) meter.Charge(u, spent, e.Stacks.GetValueOrDefault(instance), 0, Clock());
-            if (kind == 2) { e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Marks?.Remove(instance); buffsVersion++; }
+            if (kind == 2) { e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Marks?.Remove(instance); e.Eaten?.Remove(instance); if (eatenBefore.TryGetValue(u, out var ate)) ate.RemoveAll(x => x.Instance == instance); buffsVersion++; }
         }
     }
 

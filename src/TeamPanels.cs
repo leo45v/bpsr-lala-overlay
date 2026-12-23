@@ -9,11 +9,13 @@ namespace LalaOverlay;
 public sealed class LifePanel : FrameworkElement
 {
     const double CW = 122, CH = 34, Gap = 5, Top = 24, Head = 17, Foot = 21;
-    List<World.Mate> mates = new();
+    List<World.Mate> mates = new(); int drawn; long drawnAt;
     public LifePanel() { Width = 144; Height = 120; RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality); }
     public void Set(List<World.Mate> l)
     {
-        mates = l; var groups = l.GroupBy(m => m.Group).ToList(); bool several = groups.Count > 1;
+        var sum = new HashCode(); foreach (var m in l) { sum.Add(m with { Harm = null }); if (m.Harm != null) foreach (var x in m.Harm) sum.Add(x); }
+        int now = sum.ToHashCode(); if (now == drawn && Environment.TickCount64 - drawnAt < 2000) return; // nothing new to show
+        drawn = now; drawnAt = Environment.TickCount64; mates = l; var groups = l.GroupBy(m => m.Group).ToList(); bool several = groups.Count > 1;
         double w = 16 + Math.Max(1, groups.Count) * (CW + Gap) - Gap, h = Top + (several ? Head : 0) + Math.Max(1, groups.Count == 0 ? 1 : groups.Max(g => g.Count())) * (CH + 4) + Foot;
         if (w != Width) Width = w; if (h != Height) Height = h;
         InvalidateVisual();

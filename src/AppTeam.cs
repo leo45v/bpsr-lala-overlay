@@ -16,12 +16,13 @@ public partial class App
         Overlay Make(FrameworkElement e, string title, string es, string en, double[] at, double left, double top) =>
             new(e, title, SaveTeamPlaces, () => T(es, en)) { Left = double.IsNaN(at[0]) ? left : at[0], Top = double.IsNaN(at[1]) ? top : at[1], Zoom = at[2] };
         lifeWin = Make(lifePanel, "Lala team life (overlay)", "Vida del grupo y la raid", "Party and raid life", MeterLook.LifeAt, sw - 560, sh * .12);
+        foodWin = Make(foodPanel, "Lala food and serums (overlay)", "Comida y serums", "Food and serums", MeterLook.FoodAt, sw - 300, sh * .42);
         noticeWin = Make(notices, "Lala fight alerts (overlay)", "Avisos de la pelea", "Fight alerts", MeterLook.NoticeAt, sw / 2 + 190, sh * .45);
     }
     void SaveTeamPlaces()
     {
-        if (lifeWin == null || noticeWin == null) return;
-        foreach (var (w, at) in new[] { (lifeWin, MeterLook.LifeAt), (noticeWin, MeterLook.NoticeAt) }) { at[0] = w.Left; at[1] = w.Top; at[2] = w.Zoom; }
+        if (lifeWin == null || noticeWin == null || foodWin == null) return;
+        foreach (var (w, at) in new[] { (lifeWin, MeterLook.LifeAt), (noticeWin, MeterLook.NoticeAt), (foodWin, MeterLook.FoodAt) }) { at[0] = w.Left; at[1] = w.Top; at[2] = w.Zoom; }
         MeterLook.Save();
     }
     static bool AnyNotice { get => MeterLook.WarnShared || MeterLook.WarnDeath || MeterLook.WarnRecord; set => MeterLook.WarnShared = MeterLook.WarnDeath = MeterLook.WarnRecord = value; }
@@ -31,11 +32,12 @@ public partial class App
     {
         if (moving)
         {
-            if (!teamShown) { teamShown = true; lifePanel.Set(LifePanel.Sample(true)); notices.ShowSample(true); }
-            if (!lifeWin.IsVisible) lifeWin.Show(); if (!noticeWin.IsVisible) noticeWin.Show(); return;
+            if (!teamShown) { teamShown = true; lifePanel.Set(LifePanel.Sample(true)); foodPanel.Set(FoodPanel.Sample(false), 0); notices.ShowSample(true); }
+            if (!lifeWin.IsVisible) lifeWin.Show(); if (!noticeWin.IsVisible) noticeWin.Show(); if (!foodWin.IsVisible) foodWin.Show(); return;
         }
         if (teamShown) { teamShown = false; notices.ShowSample(false); }
-        if (n % 6 != 0) return; // five times a second is enough
+        PulseFood(n);
+        if (n % (light ? 30 : 6) != 0) return; // five times a second is enough
         bool on = MeterLook.On && world.Reading && GameInFront(), life = false;
         if (MeterLook.On && world.Reading && (MeterLook.Life > 0 || MeterLook.WarnShared))
         {

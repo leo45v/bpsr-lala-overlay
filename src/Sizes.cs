@@ -14,8 +14,13 @@ public partial class App
     static readonly string SizeFile = Path.Combine(SettingsFolder, "tamano.txt");
     double windowScale = 1, windowW = 1210, windowH = 780;
 
+    /// <summary>Light mode: the panels are drawn again as little as possible.</summary>
+    static bool light; static readonly string LightFile = Path.Combine(SettingsFolder, "ligero.txt");
+    static void SaveLight() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(LightFile, light ? "1" : "0"); } catch { } }
+
     void LoadSizes()
     {
+        try { light = File.Exists(LightFile) && File.ReadAllText(LightFile).Trim() == "1"; } catch { }
         try
         {
             var x = File.ReadAllText(SizeFile).Split(';').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
@@ -65,6 +70,13 @@ public partial class App
             }
              SaveSizes(); });
         Row(T("Tamaño de todos los paneles", "Size of every panel"), T("Agranda o achica a la vez todo lo que se ve sobre el juego. Cada panel conserva además su propio tamaño.", "Makes everything shown over the game bigger or smaller at once. Each panel also keeps its own size."), .5, 2, Overlay.Everything, v => { Overlay.Everything = v; ApplyPanelScale(); }, SaveSizes);
+        var mode = new Grid { Margin = new Thickness(0, 6, 0, 8) }; mode.ColumnDefinitions.Add(new ColumnDefinition()); mode.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var about = new StackPanel { Margin = new Thickness(0, 0, 24, 0) };
+        about.Children.Add(new TextBlock { Text = T("Modo ligero", "Light mode"), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
+        about.Children.Add(new TextBlock { Text = T("Los paneles se actualizan menos veces: el medidor, una por segundo. Pruébalo si el juego va lento con la app abierta, sobre todo con la generación de fotogramas (DLSS o FSR).", "The panels refresh less often: the meter, once a second. Try it if the game runs slowly with the app open, above all with frame generation (DLSS or FSR)."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        mode.Children.Add(about);
+        var pick = Segmented(new[] { T("Apagado", "Off"), T("Encendido", "On") }, light ? 1 : 0, i => { light = i == 1; SaveLight(); }); if (pick is FrameworkElement pe) pe.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(pick, 1); mode.Children.Add(pick); box.Children.Add(mode);
         return new Border { Child = box, Background = Hex(Styles.Card), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 10, 18, 10), Margin = new Thickness(0, 14, 0, 0) };
     }
 

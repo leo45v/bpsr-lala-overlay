@@ -19,6 +19,8 @@ public partial class App
     static readonly double[] DummyLimits = { 0, 30, 60, 120, 180, 300 };
     static readonly long[] DummyTargets = { 10_000_000, 50_000_000, 100_000_000, 500_000_000, 1_000_000_000 };
     bool dummyOther; long dummyWho; string dummyWhoName = ""; int dummyWhoClass; // whose hits count: yours, or those of the player chosen
+    /// <summary>Several at once: those chosen (0: you), up to <see cref="CompareView.Most"/>.</summary>
+    bool dummySeveral; readonly List<(long Id, string Name, int Class)> dummyMany = new() { (0, "", 0) };
     readonly List<Dummy.Test> dummyPicked = new(); bool dummyCompare;
 
     UIElement BuildDummy()
@@ -46,7 +48,7 @@ public partial class App
     /// <summary>From somebody's detail: the dummy page, ready to test them.</summary>
     void TestOther(DetailData d)
     {
-        dummyOther = true; dummyWho = d.Uuid; dummyWhoName = d.Name; dummyWhoClass = d.Class;
+        dummyOther = true; dummySeveral = false; dummyWho = d.Uuid; dummyWhoName = d.Name; dummyWhoClass = d.Class;
         panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; openPage?.Invoke(DummyPage); panel.Activate();
     }
     /// <summary>The name of a test, with whose it is when it is not yours.</summary>
@@ -91,37 +93,45 @@ public partial class App
         if (dummyGoal == 0) row.Children.Add(Field(T("Límite de tiempo", "Time limit"), Segmented(DummyLimits.Select(x => x == 0 ? T("Ninguno", "None") : MeterLook.Clock(x)).ToArray(), dummyLimit, i => { dummyLimit = i; again(); })));
         else row.Children.Add(Field(T("Daño a llegar", "Damage to reach"), Segmented(DummyTargets.Select(x => MeterLook.Short(x)).ToArray(), dummyTarget, i => { dummyTarget = i; again(); })));
         bool busy = running || armed;
-        row.Children.Add(Field(T("¿De quién?", "Whose?"), Segmented(new[] { T("Yo", "Me"), T("Otro", "Someone else") }, dummyOther ? 1 : 0, i => { dummyOther = i == 1; again(); })));
+        row.Children.Add(Field(T("¿De quién?", "Whose?"), Segmented(new[] { T("Yo", "Me"), T("Otro", "Someone else"), T("Varios", "Several") }, dummySeveral ? 2 : dummyOther ? 1 : 0, i => { dummyOther = i >= 1; dummySeveral = i == 2; if (dummySeveral && dummyWho != 0 && dummyMany.Count == 1) dummyMany.Add((dummyWho, dummyWhoName, dummyWhoClass)); again(); })));
         setup.Children.Add(row);
         // Who is around, to choose one.
         const int MostAround = 24; var chips = new WrapPanel(); string around = null;
         void Chips()
         {
             if (!dummyOther || busy) return;
-            var all = Around(); string key = dummyWho + "|" + string.Join(',', all.Select(p => p.Id + (p.Hitting ? "*" : "") + p.Class)); if (key == around) return; around = key; chips.Children.Clear();
-            if (dummyWho != 0 && all.All(p => p.Id != dummyWho)) all.Insert(0, (dummyWho, dummyWhoName, dummyWhoClass, false)); // the one chosen stays, even if they go away for a moment
+            var all = Around(); string key = dummyWho + "|" + (dummySeveral ? string.Join(',', dummyMany.Select(p => p.Id)) : "") + "|" + string.Join(',', all.Select(p => p.Id + (p.Hitting ? "*" : "") + p.Class)); if (key == around) return; around = key; chips.Children.Clear();
+            if (dummySeveral)
+            {
+                // You first, then those chosen (they stay even if they go away for a moment), then the rest.
+                all = dummyMany.Where(p => p.Id != 0 && all.All(q => q.Id != p.Id)).Select(p => (p.Id, p.Name, p.Class, false)).Concat(all).OrderBy(p => dummyMany.Any(q => q.Id == p.Id) ? 0 : 1).ToList();
+                all.Insert(0, (0, T("Yo", "Me"), world.MyClass, false));
+            }
+            else if (dummyWho != 0 && all.All(p => p.Id != dummyWho)) all.Insert(0, (dummyWho, dummyWhoName, dummyWhoClass, false)); // the one chosen stays, even if they go away for a moment
             else if (all.FindIndex(p => p.Id == dummyWho) is var at && at >= MostAround) { var p = all[at]; all.RemoveAt(at); all.Insert(0, p); }
             foreach (var p in all.Take(MostAround))
             {
-                bool on = p.Id == dummyWho; var s = new StackPanel { Orientation = Orientation.Horizontal };
+                bool on = dummySeveral ? dummyMany.Any(q => q.Id == p.Id) : p.Id == dummyWho; var s = new StackPanel { Orientation = Orientation.Horizontal };
                 var pic = ClassPic(p.Class, 16); pic.Margin = new Thickness(0, 0, 6, 0); s.Children.Add(pic);
                 s.Children.Add(new TextBlock { Text = p.Name, FontSize = 12.5, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center });
                 if (p.Hitting) s.Children.Add(new TextBlock { Text = T("pegando", "hitting"), FontSize = 10.5, Foreground = Hex("#43D17A"), Margin = new Thickness(7, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center });
                 var b = new Border { Child = s, Padding = new Thickness(9, 5, 10, 6), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), BorderBrush = Hex(on ? Styles.Accent : Styles.Line), Background = Hex(on ? Styles.AccentDark : "#1C1D21"), Cursor = Cursors.Hand, Tag = "who" };
                 System.Windows.Automation.AutomationProperties.SetName(b, p.Name);
-                b.MouseLeftButtonUp += (_, _) => { dummyWho = p.Id; dummyWhoName = p.Name; dummyWhoClass = p.Class; again(); };
+                b.MouseLeftButtonUp += (_, _) => { if (dummySeveral) { if (dummyMany.RemoveAll(q => q.Id == p.Id) == 0 && dummyMany.Count < CompareView.Most) dummyMany.Add((p.Id, p.Id == 0 ? "" : p.Name, p.Class)); again(); return; }
+                    dummyWho = p.Id; dummyWhoName = p.Name; dummyWhoClass = p.Class; again(); };
                 chips.Children.Add(b);
             }
-            string note = all.Count == 0 ? T("No hay nadie cerca. Acércate a la persona que quieres medir.", "Nobody is near. Get close to the player you want to test.")
+            string note = all.Count == (dummySeveral ? 1 : 0) ? dummySeveral ? T("No hay nadie más cerca. Acércate a quienes quieres medir.", "Nobody else is near. Get close to those you want to test.") : T("No hay nadie cerca. Acércate a la persona que quieres medir.", "Nobody is near. Get close to the player you want to test.")
                 : all.Count > MostAround ? T($"y {all.Count - MostAround} más. Si no está aquí, abre su detalle en el medidor y toca «Medir en muñeco».", $"and {all.Count - MostAround} more. If they are not here, open their detail in the meter and click «Test on a dummy».") : "";
             if (note != "") chips.Children.Add(new TextBlock { Text = note, FontSize = 12, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 5, 0, 8), VerticalAlignment = VerticalAlignment.Center });
         }
         if (dummyOther && !busy)
         {
             Chips(); setup.Children.Add(chips);
+            if (dummySeveral) setup.Children.Add(new TextBlock { Text = T($"Marca hasta {CompareView.Most} personas. El tiempo de cada una empieza con su primer golpe, y al terminar todas se abre la comparación.", $"Mark up to {CompareView.Most} players. Each one's time starts with their first hit, and when all have ended the comparison opens."), FontSize = 11.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
             setup.Children.Add(new TextBlock { Text = T("Quédate cerca hasta que termine: si te alejas, el juego deja de mandar sus golpes.", "Stay close until it ends: if you go away, the game stops sending their hits."), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 0, 0, 8) });
         }
-        bool ready = busy || !dummyOther || dummyWho != 0;
+        bool ready = busy || !dummyOther || (dummySeveral ? dummyMany.Count > 1 : dummyWho != 0);
         var go = MakeButton(running || armed ? T("Detener", "Stop") : T("Empezar prueba", "Start test"), (_, _) =>
         {
             if (running || armed) world.ReadMeter(m => { m.Dummy.Stop(m.Clock); return 0; });
@@ -129,15 +139,16 @@ public partial class App
             else
             {
                 string n = dummyName.Trim() == "" ? T($"Prueba {tests.Count + 1}", $"Test {tests.Count + 1}") : dummyName.Trim();
-                world.ReadMeter(m => { m.Dummy.Arm(n, dummyGoal, dummyGoal == 0 ? DummyLimits[dummyLimit] : 0, dummyGoal == 1 ? DummyTargets[dummyTarget] : 0, !dummyOnHit, m.Clock, dummyOther ? dummyWho : 0, dummyWhoName, dummyWhoClass); return 0; });
+                if (dummySeveral) world.ReadMeter(m => { m.Dummy.ArmAll(n, dummyGoal, dummyGoal == 0 ? DummyLimits[dummyLimit] : 0, dummyGoal == 1 ? DummyTargets[dummyTarget] : 0, !dummyOnHit, m.Clock, dummyMany); return 0; });
+                else world.ReadMeter(m => { m.Dummy.Arm(n, dummyGoal, dummyGoal == 0 ? DummyLimits[dummyLimit] : 0, dummyGoal == 1 ? DummyTargets[dummyTarget] : 0, !dummyOnHit, m.Clock, dummyOther ? dummyWho : 0, dummyWhoName, dummyWhoClass); return 0; });
                 dummyName = "";
             }
             again();
-        }, !busy); if (!ready) { go.Opacity = .45; go.ToolTip = T("Elige primero a quién medir", "Choose first who to test"); }
+        }, !busy); if (!ready) { go.Opacity = .45; go.ToolTip = dummySeveral ? T("Marca al menos a dos", "Mark at least two") : T("Elige primero a quién medir", "Choose first who to test"); }
         go.HorizontalAlignment = HorizontalAlignment.Left; go.Margin = new Thickness(0, 4, 0, 0);
         var onHit = Switch(dummyOnHit, x => dummyOnHit = x);
         var hitRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 10) };
-        hitRow.Children.Add(onHit); hitRow.Children.Add(new TextBlock { Text = dummyOther ? T("Empezar la prueba con su primer golpe a un muñeco", "Start the test with their first hit on a dummy") : T("Empezar la prueba con tu primer golpe a un muñeco", "Start the test with your first hit on a dummy"), FontSize = 12.5, Foreground = Hex(Styles.Ink), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        hitRow.Children.Add(onHit); hitRow.Children.Add(new TextBlock { Text = dummySeveral ? T("Empezar el tiempo de cada uno con su primer golpe a un muñeco", "Start each one's time with their first hit on a dummy") : dummyOther ? T("Empezar la prueba con su primer golpe a un muñeco", "Start the test with their first hit on a dummy") : T("Empezar la prueba con tu primer golpe a un muñeco", "Start the test with your first hit on a dummy"), FontSize = 12.5, Foreground = Hex(Styles.Ink), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
         setup.Children.Add(hitRow);
         setup.Children.Add(go);
         // What is going on right now.
@@ -150,7 +161,10 @@ public partial class App
             Chips();
             var (who, away) = world.ReadMeter(m => ((m.Dummy.Now ?? m.Dummy.Waiting)?.WhoName ?? "", m.Dummy.Of != 0 && !world.IsNear(m.Dummy.Of)));
             var (now, isArmed, version) = world.ReadMeter(m => (m.Dummy.Now is { } x ? (x.Name, x.Seconds, x.Damage, x.Dps, x.Goal, x.Limit, x.Target) : default((string Name, double Seconds, long Damage, double Dps, int Goal, double Limit, long Target)?), m.Dummy.Armed, m.Dummy.Version));
-            if (now is { } t)
+            // Several at once: a line for each.
+            var group = world.ReadMeter(m => m.Dummy.Party.Count > 1 && (m.Dummy.Armed || m.Dummy.Running) ? m.Dummy.Party.Select(x => (Name: x.Mine ? T("Tú", "You") : x.WhoName, Step: m.Dummy.IsWaiting(x) ? 0 : m.Dummy.IsRunning(x) ? 1 : 2, x.Seconds, x.Damage, x.Dps, x.Died, Away: x.Who != 0 && !world.IsNear(x.Who))).ToList() : null);
+            if (group != null) { live.Text = string.Join("\n", group.Select(x => x.Step == 0 ? $"○ {x.Name}: " + (x.Away ? T("no se le ve, acércate", "out of sight, get closer") : T("esperando su primer golpe", "waiting for their first hit")) : $"{(x.Step == 1 ? "●" : x.Died ? "☠" : "✓")} {x.Name}: {MeterLook.Clock(x.Seconds)} · {MeterLook.Short(x.Damage)} {T("daño", "damage")} · {MeterLook.Short(x.Dps)} DPS")); live.Foreground = Hex(now == null ? Styles.Accent : "#FF7A6B"); }
+            else if (now is { } t)
             {
                 string left = t.Goal == 0 && t.Limit > 0 ? T($" · quedan {MeterLook.Clock(Math.Max(0, t.Limit - t.Seconds))}", $" · {MeterLook.Clock(Math.Max(0, t.Limit - t.Seconds))} left") : t.Goal == 1 ? $" · {Math.Min(100, 100.0 * t.Damage / Math.Max(1, t.Target)):0}%" : "";
                 live.Text = $"● {(who != "" ? who : t.Name)}: {MeterLook.Clock(t.Seconds)}{left} · {MeterLook.Short(t.Damage)} {T("daño", "damage")} · {MeterLook.Short(t.Dps)} DPS"; live.Foreground = Hex("#FF7A6B");
@@ -175,7 +189,7 @@ public partial class App
     /// <summary>The finished tests, each with its detail, and two of them side by side: in the dummy page and in the history.</summary>
     void TestList(StackPanel page, List<Dummy.Test> tests, Action again)
     {
-        page.Children.Add(Spread(Caption(T("Pruebas", "Tests"), 18), new TextBlock { Text = T("Marca dos pruebas para compararlas.", "Mark two tests to compare them."), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 18, 2, 6) }));
+        page.Children.Add(Spread(Caption(T("Pruebas", "Tests"), 18), new TextBlock { Text = T($"Marca de dos a {CompareView.Most} pruebas para compararlas.", $"Mark two to {CompareView.Most} tests to compare them."), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 18, 2, 6) }));
         if (tests.Count == 0)
         {
             var empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 26) };
@@ -203,7 +217,7 @@ public partial class App
             {
                 var mark = new CheckBox { IsChecked = dummyPicked.Contains(x), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
                 System.Windows.Automation.AutomationProperties.SetName(mark, T("Comparar ", "Compare ") + x.Name);
-                mark.Click += (_, _) => { if (mark.IsChecked == true) { dummyPicked.Add(x); while (dummyPicked.Count > 2) dummyPicked.RemoveAt(0); } else dummyPicked.Remove(x); again(); };
+                mark.Click += (_, _) => { if (mark.IsChecked == true) { dummyPicked.Add(x); while (dummyPicked.Count > CompareView.Most) dummyPicked.RemoveAt(0); } else dummyPicked.Remove(x); again(); };
                 g.Children.Add(mark);
             }
             var cells = new[] { a, b, c, d, e, f };
@@ -239,6 +253,11 @@ public partial class App
             return g;
         }
 
+        if (dummyPicked.Count > 1)
+        {
+            Button deep = null; deep = MakeButton(T($"Comparar a fondo ({dummyPicked.Count})", $"Compare in depth ({dummyPicked.Count})"), (_, _) => { if (!CompareTests(dummyPicked.ToList())) { deep.Content = T("Sus peleas ya no están guardadas", "Their fights are no longer saved"); deep.IsEnabled = false; } }, true);
+            deep.HorizontalAlignment = HorizontalAlignment.Left; deep.Margin = new Thickness(0, 12, 0, 0); page.Children.Add(deep);
+        }
         // Two tests side by side.
         if (dummyPicked.Count == 2)
         {

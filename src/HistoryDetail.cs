@@ -21,7 +21,7 @@ public static partial class MeterHistory
     }
     static void Detail(StringBuilder s, Meter.Fighter p, int n, bool hits)
     {
-        s.Append("@|").Append(n).Append('|').Append(N(p.Watched)).Append('\n');
+        s.Append("@|").Append(n).Append('|').Append(N(p.Watched)).Append('|').Append(N(p.Blind)).Append('\n');
         Series(s, 'h', p.HealPer); Series(s, 't', p.TakenPer);
         foreach (var k in p.Wounds.Values.Where(k => k.Taken > 0).OrderByDescending(k => k.Taken).Take(20)) s.Append("w|").Append(k.Id).Append('|').Append(k.Buff ? 1 : 0).Append('|').Append(k.Taken).Append('|').Append(k.Hits).Append('|').Append(k.Max).Append('\n');
         foreach (var g in p.Casts.GroupBy(c => c.Skill))
@@ -35,6 +35,12 @@ public static partial class MeterHistory
         {
             s.Append("d|").Append(N(f.At));
             foreach (var b in f.Blows) s.Append('|').Append(N(b.At, "0.##")).Append(':').Append(b.Skill).Append(':').Append(b.Buff ? 1 : 0).Append(':').Append(b.By).Append(':').Append(b.Amount).Append(':').Append(b.Heal ? 1 : 0).Append(':').Append(N(b.Life, "0.###"));
+            s.Append('\n');
+        }
+        foreach (var g in p.Cycled.GroupBy(c => c.Rule))
+        {
+            s.Append("i|").Append(Cycles.All[g.Key].Counter).Append('|'); int last = 0; bool first = true;
+            foreach (var c in g) { int at = (int)Math.Round(c.At * 10); if (!first) s.Append(','); s.Append(at - last).Append(':').Append(c.Value); last = at; first = false; }
             s.Append('\n');
         }
         s.Append("x|").Append(p.Both).Append('\n');
@@ -101,7 +107,7 @@ public static partial class MeterHistory
             var x = line.Split('|'); if (x.Length < 2) continue;
             switch (x[0])
             {
-                case "@": int n = (int)L(x[1]); p = n >= 0 && n < people.Count ? people[n] : null; if (p != null) p.Both = -1; if (p != null && x.Length > 2) p.Watched = D(x[2]); break;
+                case "@": int n = (int)L(x[1]); p = n >= 0 && n < people.Count ? people[n] : null; if (p != null) p.Both = -1; if (p != null && x.Length > 2) { p.Watched = D(x[2]); p.Blind = x.Length > 3 ? D(x[3]) : p.Power == 0 ? p.Watched : 0; } break; // earlier versions did not note it: without the power, they were not seen coming
                 case "x" when p != null: p.Both = L(x[1]); break;
                 case "b": for (int i = 1; i < x.Length; i++) f.BossCurve.Add(x[i] == "" ? -1 : (float)D(x[i])); break;
                 case "g": for (int i = 1; i < x.Length; i++) f.BreakCurve.Add(x[i] == "" ? -1 : (float)D(x[i])); break;
@@ -134,6 +140,12 @@ public static partial class MeterHistory
                 {
                     int rule = Array.FindIndex(Charges.All, r => r.Counter == (int)L(x[1])); if (rule < 0) break; long at = 0;
                     foreach (var q in x[2].Split(',')) { var z = q.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Charged.Add(new(at / 10f, (byte)rule, (byte)Math.Clamp(L(z[1]), 0, 255))); }
+                    break;
+                }
+                case "i" when p != null && x.Length > 2:
+                {
+                    int rule = Array.FindIndex(Cycles.All, r => r.Counter == (int)L(x[1])); if (rule < 0) break; long at = 0;
+                    foreach (var q in x[2].Split(',')) { var z = q.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Cycled.Add(new(at / 10f, (byte)rule, (short)Math.Clamp(L(z[1]), -999, 9999))); }
                     break;
                 }
                 case "z" when p != null && x.Length > 1: { long at = 0; foreach (var t in x[1].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Pressed.Add((at / 10f, (int)L(z[1]))); } break; }

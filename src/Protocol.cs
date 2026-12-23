@@ -112,6 +112,9 @@ public static class Protocol
     /// <summary>The team messages (joining, leaving, moving between groups) and your own profile, which repeats the team.</summary>
     const ulong TeamService = 966773353, ProfileService = 625772963;
     public const uint TeamMethods = 0x100000, ProfileMethod = 0x200000;
+    /// <summary>A loading screen: the server sends you to another place (about a second before the map), and the game says it has finished loading.</summary>
+    const ulong TravelService = 78136601;
+    public const uint LoadingStarts = 0x300000, LoadingEnds = 0x300001;
     public delegate void OnMessage(uint method, ReadOnlySpan<byte> data);
 
     static byte[] Decompress(ReadOnlySpan<byte> d)
@@ -139,6 +142,8 @@ public static class Protocol
                 if ((uint)service == OutgoingService) { if (method != Movement) continue; }
                 else if (service == TeamService) { if (method is not (1 or 3 or 4 or 0xd or 0x12 or 0x1d)) continue; method |= TeamMethods; }
                 else if (service == ProfileService) { if (method != 1) continue; method = ProfileMethod; }
+                else if (service == TravelService) { if (method == 3) arrives(LoadingStarts, default); continue; }
+                else if (service == GameService && method == 4) { arrives(LoadingEnds, default); continue; }
                 else if (service != GameService || method is not (3 or 6 or 0x15 or 0x2d or 0x2e)) continue; // the only things used (0x15: your full character, once on entering)
                 d = d[16..];
                 arrives(method, z ? Decompress(d) : d);

@@ -155,7 +155,7 @@ public partial class App
         {
             var (p, w) = barWins[k];
             bool show = k < bars.Count && front && when && bars[k].Visible && all[k].Count > 0;
-            if (show) p.Set(all[k]);
+            if (show && (!light || !w.IsVisible || n % 15 == 0)) p.Set(all[k]);
             if (show && !w.IsVisible) w.Show(); else if (!show && w.IsVisible) w.Hide();
             if (show && n % 60 == 0) w.BringToFront();
         }
