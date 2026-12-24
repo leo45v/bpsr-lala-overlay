@@ -11,7 +11,7 @@ public partial class World
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; foreach (var (pu, pp) in f.People) if (m.Talents.TryGetValue(pu, out var had) && LalaOverlay.Talents.Of(had.Spec)?.Class == pp.Class) pp.Talents = had; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
     }
 
     /// <summary>The life a boss was left with. After a wipe it is back to full (or gone) by the time the fight is closed, so the last one seen before that counts.</summary>
@@ -23,7 +23,7 @@ public partial class World
     }
 
     /// <summary>Runs <paramref name="look"/> on the meter while nothing else can change it.</summary>
-    public T ReadMeter<T>(Func<Meter, T> look) { lock (gate) { if (meter == null) return default; meter.Tick(Clock()); return look(meter); } }
+    public T ReadMeter<T>(Func<Meter, T> look) { lock (gate) { if (meter == null) return default; ReadTalents(); meter.Tick(Clock()); return look(meter); } }
     public void ChangeMeter(Action<Meter> change) { lock (gate) if (meter != null) change(meter); }
     public double Now => Clock();
     public static string RawGear, RawSkills;

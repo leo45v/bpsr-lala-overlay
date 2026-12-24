@@ -1,0 +1,227 @@
+E	3004900	Disillusion Worldbreak	s2talent02_01.png	Enters combat to deal damage and trigger [Disillusion Impact] on enemies (CD: {5s}).¶¶Disillusion Impact: Deals fixed damage equal to {4000%} × Oath Strength.	745	152	845	252
+R	Disillusion: Refine
+N	3004910	Disillusion: Crit	s2talent01_02.png	245	452	[Disillusion Impact] can and will always Crit. Each {1%} Crit Rate is converted into {1%} Crit DMG for this effect (up to {70%}).
+N	3004920	Disillusion: Luck	s2talent01_03.png	245	552	Each {1%} Luck grants {80%} [Disillusion Impact] Multiplier (up to {5600%}).
+N	3004930	Disillusion: Haste	s2talent01_04.png	245	652	Each {1%} Haste grants {2%} [Disillusion Impact] DMG (up to {140%}).
+N	3004940	Disillusion: Mastery	s2talent01_05.png	345	652	Each {1%} Mastery grants {2%} [Disillusion Impact] DMG (up to {140%}).
+N	3004950	Disillusion: Quickcast	s2talent01_06.png	345	152	The CD of [Disillusion Impact] becomes {3s}, but its damage is multiplied by {0.8}.
+N	3004960	Disillusion: Rapid Fire	s2talent01_07.png	245	252	[Disillusion Impact] has a {20%} chance to trigger {1} additional time when activated (if it fails to trigger, the chance increases by {20%} for the next activation; resets after triggering).
+N	3004970	Disillusion: Charge	s2talent01_08.png	445	152	The CD of [Disillusion Impact] becomes {10s}, but its damage is multiplied by {3}.
+N	3004980	Disillusion: Erosion Mark	s2talent01_09.png	845	452	After [Disillusion Impact] triggers, your Oath DMG increases by {10%} for {6s}.
+N	3004990	Disillusion: Resolve	s2talent01_10.png	845	552	After [Disillusion Impact] triggers, your Oath DMG Reduction increases by {10%} for {6s}.
+N	3005000	Disillusion: Weakening	s2talent08_04.png	845	652	[Disillusion Impact] increases the Oath DMG taken by the target by {2%} for {6s}. (Cannot stack. Only one effect may be active at a time.)
+N	3005010	Disillusion: Bookends	s2talent02_02.png	445	752	[Disillusion Impact] deals {1.5×} damage to targets with HP above {80%} or below {20%}.
+N	3005020	Disillusion: Interval	s2talent02_03.png	645	752	[Disillusion Impact] deals {1.35×} damage to targets with HP above {20%} and below {80%}.
+N	3005030	Final Disillusion	s2talent02_04.png	545	852	[Disillusion Impact] DMG is multiplied by {2}.
+E	3005100	Cumulative Engraving	s2talent05_01.png	Upon entering combat, grants {1} stack of [Engraving] every {10s}. After remaining in combat for {360s}, all [Engraving] stacks disappear, and no more can be gained during that combat (stacks are cleared upon defeat or leaving combat).¶¶Engraving: Each stack grants {25} ATK (increases to {40} as the season level rises).	845	252	745	152
+R	Engraving: Refine
+N	3005110	Engraving: Critical Stats	s2talent02_06.png	245	452	When [Engraving] reaches {20} stacks, each additional stack grants {0.8%} ATK.
+N	3005120	Engraving: Critical Haste	s2talent02_07.png	245	552	When [Engraving] reaches {20} stacks, each additional stack grants {0.8%} Attack SPD.
+N	3005130	Engraving: Critical Casting	s2talent01_08.png	245	652	When [Engraving] reaches {20} stacks, each additional stack grants {1.6%} Casting SPD.
+N	3005140	Engraving: Deployment	s2talent01_09.png	245	252	Upon entering combat, immediately grants {3} stacks of [Engraving].
+N	3005150	Engraving: Charge	s2talent02_08.png	345	152	[Engraving] now gains 1 stack every {15s}, and each stack grants {50} ATK (increases to {80} as the season level rises).
+N	3005160	Engraving: Gale	s2talent04_06.png	445	152	[Engraving] now gains 1 stack every {8s}.
+N	3005170	Engraving: Golden Hour	s2talent03_02.png	845	452	When [Engraving] is between {20} and {24} stacks, Engraving effects are multiplied by {1.2}.
+N	3005180	Engraving: Stepwise Power	s2talent03_03.png	845	652	When [Engraving] reaches {30} stacks, Engraving effects are multiplied by {1.2}.
+N	3005190	Engraving: Restart	s2talent03_04.png	445	752	When taking damage greater than your current HP, consumes {5} stacks of [Engraving] to reduce that damage by {20%} (cannot trigger if there is insufficient [Engraving]). This effect can trigger at most once every {30s}.
+N	3005200	Engraving: Overdraw	s2talent03_05.png	645	752	When [Engraving] reaches {10} stacks, gains {10%} Oath DMG Reduction.
+N	3005210	Engraving: Final Reckoning	s2talent03_06.png	545	852	When [Engraving] has lasted for {300s}, enters ultimate burst: Oath DMG +{30%}.
+E	3005300	Imagine Manifest	s2talent08_01.png	Elemental DMG dealt by the active effect of Resonance Skills +{20%}, while Final DMG dealt by non-Resonance Skills -{50%} (additional damage effects based on copied damage are reduced again).	845	152	645	152
+R	Imagine: Refine
+N	3005310	Imagine: Steady Form	s2talent04_02.png	245	652	While not transformed, Oath DMG dealt by the active effect of Resonance Skills is increased by {200%}.
+N	3005320	Imagine: Solid Shift	s2talent04_03.png	245	452	While transformed, Oath DMG dealt by the active effect of Resonance Skills increases by {5%}.
+N	3005330	Imagine: Chain	s2talent04_04.png	245	152	When a Resonance Skill deals damage, Oath DMG from the active effect of Resonance Skills increases by {0.5%} for {2s}, stacking up to {10} times.
+N	3005340	Imagine: Cycle	s2talent04_05.png	445	152	Every {30s}, grants {10%} increased Elemental DMG for the active effect of Resonance Skills for {15s}.
+N	3005350	Imagine: Phantom Amplifier	s2talent04_06.png	845	452	While transformed, the highest of your Crit%, Luck%, Haste%, or Mastery% is multiplied by {1.2}, and Armor increases by {30%}.
+N	3005360	Imagine: Charged Burst	s2talent03_06.png	845	652	Casting a Class Skill grants {1} stack of Empowerment Sigil, stacking up to {10} times. Casting a Resonance Skill consumes all Empowerment Sigils, granting {20%} Oath DMG to the active effect of Resonance Skills per stack for {5s}. During this time, Empowerment Sigils cannot be gained, and casting another Resonance Skill immediately removes the effect.
+N	3005370	Imagine: Resonance Refinement	s2talent04_07.png	445	752	Refined ATK of the active effect of Resonance Skills +{10%}.
+N	3005380	Imagine: Resonance Harmony	s2talent01_08.png	645	752	Potions and Food additionally increase the Elemental DMG of the active effect of Resonance Skills by {3%}.
+N	3005390	Imagine: Manifest Overflow	s2talent04_08.png	545	852	When Oath Strength exceeds {3000}, every additional {10} Oath Strength increases the Elemental DMG of the active effect of Resonance Skills by {0.1%}.
+E	3005500	Battle Surge	s2talent07_01.png	When dealing damage, triggers {1} instance of AoE fixed damage equal to {2000%} × Oath Strength on the target (each{1%} Mastery increases this damage by {5%}, up to {300%}), and grants yourself {1} stack of [Bloodthirst]. Can trigger at most {1} time every {10s}.¶When this fixed damage hits an enemy, inflicts [Bloodthirst Reduction] equal to half of your current Bloodthirst stacks.¶¶Bloodthirst: Increases this fixed damage by {6%} and Oath DMG Reduction by {1%}, stacking up to {10} times. Loses {1} stack per second while moving, loses {1} stack when triggering a Perfect Dodge, and all stacks are cleared upon leaving combat.¶¶Bloodthirst Reduction: Each stack reduces ATK by {1%}. Only {1} instance can take effect at a time regardless of how many players inflict it. Lasts {10s}, and re-inflicting recalculates the stack count.	845	152	645	152
+R	Bloodthirst: Refine
+N	3005510	Bloodthirst: Steadfast Edge	s2talent05_02.png	245	452	While standing still, gains an additional {1} stack of [Bloodthirst] every {15s}.
+N	3005520	Bloodthirst: Pain-Fueled Will	s2talent05_03.png	245	652	Taking damage reduces the trigger interval by {1s} (CD: {1s}).
+N	3005530	Bloodthirst: Sixfold Shock	s2talent05_04.png	245	152	When [Bloodthirst] reaches {3} stacks, the fixed damage becomes {2000%} × Oath Strength + {7%} Max HP as fixed damage.
+N	3005540	Bloodthirst: Battle Frenzy	s2talent05_05.png	445	152	When [Bloodthirst] reaches {3} stacks, the fixed damage becomes {2000%} × Oath Strength + {240%} Armor as fixed damage.
+N	3005550	Bloodthirst: Exaltation Cap	s2talent05_06.png	845	452	[Bloodthirst] stack cap +{2}.
+N	3005560	Bloodthirst: Lingering Momentum	s2talent03_06.png	845	652	When [Bloodthirst] stacks are consumed, there is a {30%} chance to refund {1} stack.
+N	3005570	Bloodthirst: Iron Will	s2talent01_08.png	445	752	Each stack of [Bloodthirst] additionally grants {0.75%} Armor. At {6} stacks, this effect doubles.
+N	3005580	Bloodthirst: Bloodforged Body	s2talent01_09.png	645	752	Each stack of [Bloodthirst] additionally increases Max HP by {0.75%}. At {6} stacks, this effect is doubled.
+N	3005590	Bloodthirst: Ten-Stack Roar	s2talent05_07.png	545	852	When [Bloodthirst] reaches {8} stacks, DMG dealt triggers {1} additional instance of fixed single-target DMG equal to {10%} of Max HP + {800%} Armor (can trigger at most {1} time every {3s}).
+E	3005700	Inspiring Chant	s2talent06_01.png	After entering combat, gains a {15}m-radius aura that applies [Inspire] to you and up to {20} allies within range.¶¶Inspire: Oath DMG +{3%}. This effect does not stack. Only {1} instance can take effect.	845	152	645	152
+R	Inspire: Refine
+N	3005710	Inspire: Graceful Harmony	s2talent06_02.png	245	652	The [Inspire] effect also grants: Strength/Intellect/Agility +{1%}, ATK +{3%}.
+N	3005720	Inspire: Armorbreak Anthem	s2talent06_03.png	245	452	Enemy targets within the aura have Oath DMG Reduction reduced by {5%} (This effect does not stack. Only {1} instance can take effect).
+N	3005730	Inspire: Healing Aria	s2talent01_08.png	245	152	Within {10s} after casting a Healing Skill, increases Healing Strength by {15%}.
+N	3005740	Inspire: Rapid Chant	s2talent06_04.png	245	352	Casting a Healing Skill increases Casting SPD by {10%} for {10s}.
+N	3005750	Inspire: Battle Prayer	s2talent06_05.png	445	152	Casting a Healing Skill increases Attack SPD by {5%} for {10s}.
+N	3005760	Inspire: Anthem Amplifier	s2talent06_06.png	845	452	[Inspire] effect ×{1.35}.
+N	3005770	Inspire: Crescendo Anthem	s2talent06_07.png	845	652	Every 30s, Inspire is enhanced for {15s} and its effect is multiplied by {1.5} during this time.
+N	3005780	Inspire: Holy Shield Melody	s2talent03_06.png	445	752	You take {10%} less Oath DMG from enemy targets within the aura.
+N	3003030	Inspire: Soulguard Finale	s2talent06_08.png	645	752	Taking lethal DMG triggers [Near Death] for {0.5}s, up to once every {80}s.
+N	3005800	Inspire: Solo Ascension	s2talent06_06.png	545	852	After casting a Class Healing Skill, the [Inspire] effect you receive is multiplied by {3.5} for {10s}.
+E	3005900	Momentum Burst	s2talent051_01.png	Dealing DMG to the primary target {15} times with Basic Attacks or Special Attacks grants {1} stack of [Charge]. At max stacks, all Charge stacks are converted into [Burst]. You cannot gain [Charge] while Burst is active.¶¶Charge: Increases ATK by {74} (scaling to 112 with Season Level), lasts {8s}, and stacks up to {5} times.¶Burst: Increases ATK by {400} (scaling to 700 with Season Level) and lasts {8s}.	845	152	645	152
+R	Momentum: Refine
+N	3005910	Momentum: Break	s2talent07_02.png	245	452	[Burst] additionally increases ATK by {8%}.
+N	3005920	Momentum: Chant	s2talent07_03.png	245	552	Each stack of [Charge] grants {0.8%} Attack SPD.¶[Burst] additionally increases Attack SPD by {5%}.
+N	3005930	Momentum: Swift	s2talent07_04.png	245	652	[Burst] additionally increases Casting SPD by {15%}.
+N	3005940	Momentum: Rapid Drive	s2talent07_05.png	245	152	The number of DMG instances required to gain each stack of [Charge] is reduced by {7}.
+N	3005950	Momentum: Engage	s2talent07_06.png	445	152	Melee DMG count increases by {7}.¶While in combat, [Burst] is extended by {0.5s} for every {1s} spent standing still, up to {5s} per [Burst].
+N	3005960	Momentum: Surge	s2talent01_08.png	845	452	[Burst] effect ×{1.5}.
+N	3005970	Momentum: Dual	s2talent07_07.png	845	652	[Burst] and [Charge] effects ×{1.35}.
+N	3005980	Momentum: Afterglow	s2talent07_08.png	445	752	After [Burst] ends, immediately gain {2} stacks of [Charge].
+N	3005990	Momentum: Deep Charge	s2talent07_09.png	645	752	Max [Charge] stacks +{2} ([Burst] requires {2} additional Charge stacks).¶The base ATK provided by [Burst] increases to {480} (scaling to {840} with Season Level).
+N	3006000	Momentum: Finale	s2talent07_07.png	545	852	Each stack of [Charge] additionally grants {1.6%} Oath DMG.¶[Burst] additionally grants {10%} Oath DMG.
+E	3006100	Stat Symphony	s2talent054_01.png	Casting a Basic Attack, Special Attack, Expertise Skill, or Ultimate Skill grants {1} stack of [Stat Symphony] for that skill type. [Stat Symphony] effects granted by the four skill types stack and have independent timers.¶¶Stat Symphony: Whichever is highest among your Crit%, Luck%, Haste%, and Mastery% is increased by {1.5%} for {5s}.	645	152	845	152
+R	Symphony: Refine
+N	3006110	Symphony: Power Movement	s2talent08_02.png	245	452	Each stack of [Stat Symphony] additionally grants {1.12%} ATK.
+N	3006120	Symphony: Rapid Tempo	s2talent08_03.png	245	652	Each stack of [Stat Symphony] additionally grants {1%} Attack SPD.
+N	3006130	Symphony: Sustained Note	s2talent08_04.png	245	352	[Stat Symphony] gained after casting a Basic Attack lasts {5s} longer.
+N	3006140	Symphony: Finale Echo	s2talent08_05.png	245	152	[Stat Symphony] gained after casting an Ultimate Skill lasts {8s} longer.
+N	3006150	Symphony: Lingering Echo	s2talent08_06.png	445	152	When [Stat Symphony] loses a stack, there is a {35%} chance to refund that stack. (If this does not trigger, the chance increases by {35%} next time; resets after triggering).
+N	3006160	Symphony: Downbeat Reprise	s2talent08_07.png	845	452	The [Stat Symphony] effect granted by Basic Attacks is multiplied by {1.6}.
+N	3006170	Symphony: Finale Burst	s2talent01_08.png	845	652	The [Stat Symphony] effect granted by Ultimate Skills is multiplied by {2}.
+N	3006180	Symphony: Modulation Resonance	s2talent01_09.png	445	752	Casting a non-Basic Attack skill different from the previously cast skill grants an additional stack of [Stat Symphony]. Casting the same skill again removes that stack.
+N	3006190	Symphony: Perfect Symphony	s2talent01_08.png	645	752	After maintaining {3} stacks of [Stat Symphony] for {5s}, Perfect Symphony activates. The buff effect of [Stat Symphony] is multiplied by {2} for {10s}, after which all stacks disappear.
+N	3006200	Symphony: Fourfold Finale	s2talent01_09.png	545	852	When [Stat Symphony] has {3} stacks, it also grants {20%} Oath DMG.
+E	3002410	Dreamlike Arrow Rain	s2talent03_01.png	Casting a DMG-type Expertise Skill summons [Phantom Arrows], up to once every {7}s.¶Each summon of [Phantom Arrows] increases the number of [Phantom Arrows] summoned the next time by {1}, up to a maximum of {4}.¶{Each} use of Special Attack reduces the internal CD of [Phantom Arrows] by {0.6}s. If no [Phantom Arrows] are triggered for {60}s, the accumulated count resets.¶¶Phantom Arrow: Deals {500%} ATK as adaptive DMG to enemy targets within {3}m.	845	152	645	152
+R	Arrow Rain: Refine
+N	3002490	Arrow Rain: Arrow Mastery	s2talent052_02.png	245	452	[Phantom Arrow]'s Oath DMG increases by {1%} for every {1%} Mastery, but it cannot Crit.
+N	3002500	Arrow Rain: Crit Arrows	s2talent052_03.png	245	652	[Phantom Arrow]'s Crit Rate is doubled, and each {1%} Crit also grants {1%} Crit DMG.
+N	3002420	Arrow Rain: Arrow Barrage	s2talent052_04.png	245	152	Using Special Attack now reduces the CD of [Phantom Arrows] by {0.9}s.
+N	3002510	Arrow Rain: Charged Barrage	s2talent051_05.png	445	152	[Phantom Arrow]'s CD becomes {10s}, but each cast summons {twice} as many arrows.
+N	3002520	Arrow Rain: Rain Echo	s2talent051_06.png	845	452	Each [Phantom Arrow] trigger increases Expertise Skill Oath DMG by {20%} for {6s}.
+N	3002530	Arrow Rain: Gale Shadows	s2talent052_02.png	845	652	Each [Phantom Arrow] trigger increases Oath DMG by {10%} for {6s}.
+N	3002470	Arrow Rain: Sharp Arrows	s2talent052_02.png	445	752	[Phantom Arrow] nullifies Defense (both Armor and Resistance).
+N	3002450	Arrow Rain: Soulseeker Arrows	s2talent051_05.png	645	752	Increases [Phantom Arrow] max stack count by {1}.
+N	3002540	Arrow Rain: Specialist Arrows	s2talent051_05.png	545	852	After each [Phantom Arrow] trigger, Expertise Skill's Final DMG is increased for {6s} based on the number of [Phantom Arrows] summoned by that trigger: base increase {12%}, plus {0.8%} per additional arrow summoned.
+F	3050460	Stormblade Inspiration Factor X1	yinzi_s2_01_005.png	3	Volt Surge charge count {+1}.
+F	3050470	Stormblade Inspiration Factor X2	yinzi_s2_01_004.png	3	Casting Thunder Cut also unleashes 1 additional Thunder Cut blade wave.
+F	3050480	Stormblade Inspiration Factor X3	yinzi_s2_01_003.png	3	Casting Iaido Slash reduces the Ultimate Skill's remaining CD by {0.5s}. When Overdrive deals DMG to the primary target, the Ultimate Skill's remaining CD is reduced by {1.5s}.
+F	3050490	Stormblade Inspiration Factor X4	yinzi_s2_01_002.png	3	When gaining Thundrage, there is a {40%} chance to gain 1 additional stack. If it does not trigger, the chance increases by {40%} on the next attempt. The bonus resets after triggering.
+F	3050500	Stormblade Inspiration Factor X5	yinzi_s2_01_008.png	3	Moonblade's Luck Chance from any source increases by {50%}.
+F	3050510	Stormblade Inspiration Factor X6	yinzi_s2_01_009.png	3	Moonstrike hit count {+3}.
+F	3050520	Stormblade Inspiration Factor X7	yinzi_s2_01_010.png	3	Stormflash duration {+5s}.
+F	3050530	Stormblade Inspiration Factor X8	yinzi_s2_01_007.png	3	For every {10} hits Moonblade deals to the primary target, it triggers {1} Storm Scythe in the direction you are facing.
+F	3050540	Stormblade Singularity Factor X1	xuwangyinzi_s3_01_001.png	7	Each time Thunder Cut is gained, the next Flash Strike or Raijin Dash is replaced with Dracoflash or Phantom Slash, respectively. When Mastery reaches {30%/40%/50%}, the DMG bonus that Thunder Sigils grant to Dracoflash and Phantom Slash increases by {5%/10%/15%}.
+F	3050550	Stormblade Singularity Factor X2	xuwangyinzi_s3_01_003.png	7	Ultimate Slash becomes a {4}-hit combo, with each hit dealing {80%} of its original DMG. Its DMG is now calculated based on the number of Thunder Sigils consumed in the past {20s}.
+F	3050560	Stormblade Singularity Factor X3	xuwangyinzi_s3_01_006.png	7	Each time Stormflash is cast, you gain Reversal Blade. The next 2 casts of Divine Sickle deal DMG twice.
+F	3050570	Stormblade Singularity Factor X4	xuwangyinzi_s3_01_004.png	7	For {15s} after casting Overdrive, Luck Chance gained from any source increases by {10%}, stacking up to {3} times. At maximum stacks, the Final DMG of Luck Effect increases by {50%}.
+F	3050580	Stormblade Stasis Factor X1	yinzi_s2_common_022.png	4	Each time {1} Thunder Sigil or {20} Blade Intent is consumed, increases Oath DMG Reduction by {2%} for {5s}, stacking up to {5} times.
+F	3050590	Stormblade Stasis Factor X2	yinzi_s2_common_021.png	4	During Volt Surge and Stormflash, increases Oath DMG Reduction by {15%}.
+F	3052460	Frost Mage Inspiration Factor X1	yinzi_s2_02_010.png	3	While Permafrost is active, Crit {-5%}, Luck {+8%}, and Oath DMG from Lucky Strike {+35%}.
+F	3052470	Frost Mage Inspiration Factor X2	yinzi_s2_02_002.png	3	During Endless Cold, increases Permafrost CD Speed by {30%}.
+F	3052480	Frost Mage Inspiration Factor X3	yinzi_s2_02_004.png	3	When Frost Lance both Crits and triggers a Lucky Strike, gain 1 stack of Phantom Ice. At {15} stacks, Crystal Veil is cast forward.
+F	3052490	Frost Mage Inspiration Factor X4	yinzi_s2_02_001.png	3	During Permafrost, Frost Crystal cap {+2}, Frost Lance Oath DMG {+10%}.
+F	3052520	Frost Mage Inspiration Factor X5	yinzi_s2_02_006.png	3	For every {15} hits dealt by Frostbeam to the primary target, the Frost Crystal cap increases by {3} for {15s}. During this time, Frostbeam's Ice Energy cost is reduced by {2.5%} for each {1} Frost Crystal you hold.
+F	3052530	Frost Mage Inspiration Factor X6	yinzi_s2_02_003.png	3	While the Cold Wind Convergence Talent is active, increases Oath DMG from Ice Arrow and Frost Explosion by {30%}.
+F	3052540	Frost Mage Inspiration Factor X7	yinzi_s2_02_009.png	3	After Frozen Gale hits a target, gain Permafrost for {2s} plus 1s per target hit, up to {10s}. This duration cannot be extended by Talents.
+F	3052550	Frost Mage Inspiration Factor X8	yinzi_s2_02_008.png	3	Maelstrom Energy Recovery is doubled. After casting Maelstrom, doubles the fixed Luck value during Frostbeam for {15s} and increase Lucky Strike Multiplier by {20%}.
+F	3052500	Frost Mage Singularity Factor X1	xuwangyinzi_s3_02_001.png	7	During Endless Cold, increases Attack SPD by {50%}, but Frost Lance can no longer be cast. During Permafrost, you build Endless Cold counters twice as fast.
+F	3052510	Frost Mage Singularity Factor X2	xuwangyinzi_s3_02_005.png	7	During Endless Cold, Ice Arrows triggered by Meteor Storm can still grant Frost Crystal.¶While either Permafrost or Endless Cold is active, the Final DMG of Frost Lance is increased (Ratio = Luck% × Crit%).
+F	3052560	Frost Mage Singularity Factor X3	xuwangyinzi_s3_02_006.png	7	Ice Arrow can trigger Lucky Strike. While Permafrost is active, increases the Final DMG of Lucky Strike by {30%}.
+F	3052570	Frost Mage Singularity Factor X4	xuwangyinzi_s3_02_004.png	7	After Frozen Gale hits a target, the next cast of Tidepool does not go on CD. This effect can stack up to {2} times. When Mastery reaches {80%}, a single Frozen Gale can directly grant {2} stacks.
+F	3052580	Frost Mage Stasis Factor X1	yinzi_s2_common_025.png	4	During Permafrost, increases Oath DMG Reduction by {20%}.
+F	3052590	Frost Mage Stasis Factor X2	yinzi_s2_common_026.png	4	When Frost Crystal or Ice Energy is consumed, gain {1%} Oath DMG Reduction, stacking up to {10} times for {5s}.
+F	3060460	Flame Vanguard Inspiration Factor X1	yinzi_s2_03_001.png	3	Formless Flame Slash always Crits, and Crit DMG is always calculated at {180%}.
+F	3060470	Flame Vanguard Inspiration Factor X2	yinzi_s2_03_005.png	3	Hellfire Meteor can trigger Formless Flame Slash.
+F	3060480	Flame Vanguard Inspiration Factor X3	yinzi_s2_03_003.png	3	When Blazing Assault deals DMG to the primary target, it triggers Hellfire Meteor.
+F	3060490	Flame Vanguard Inspiration Factor X4	yinzi_s2_03_004.png	3	During Wasteland's End, Formless Flame Slash's trigger chance increases by {20%}, while its Oath DMG decreases by {25%}.
+F	3060500	Flame Vanguard Inspiration Factor X5	yinzi_s2_03_006.png	3	Each time Wildfire Dance Crits, it contributes {6} times as much Final DMG bonus to the Final Slash.
+F	3060510	Flame Vanguard Inspiration Factor X6	yinzi_s2_03_002.png	3	During Endless Hellfire, you gain Crimson Soul Gauge {50%} faster.
+F	3060520	Flame Vanguard Inspiration Factor X7	yinzi_s2_03_009.png	3	Casting Flowing Splendor Slash triggers Great Crimson Lotus. Great Crimson Lotus deals {5%} more damage for each additional target hit (up to {50%}).
+F	3060530	Flame Vanguard Inspiration Factor X8	yinzi_s2_03_008.png	3	The Ultimate Skill's remaining CD is reduced by {2s} every {3} triggers of Great Crimson Lotus.
+F	3060540	Flame Vanguard Singularity Factor X1	xuwangyinzi_s2_03_001.png	7	?
+F	3060550	Flame Vanguard Singularity Factor X2	xuwangyinzi_s2_03_002.png	7	Axe Wind cost {-50%}, range +{2m}. The Oath DMG from Axe Wind and Burn is increased (Ratio = Luck% × {2} + Mastery% × {2}).
+F	3060560	Flame Vanguard Singularity Factor X3	xuwangyinzi_s2_03_005.png	7	Talent enhancement for Wildfire Dance Final Slash: Removes the cap on Final DMG Bonus. For every {1%} Crit, the Final Slash gains an additional {3%} Crit DMG.
+F	3060570	Flame Vanguard Singularity Factor X4	xuwangyinzi_s2_03_004.png	7	Each time Crimson Bloodline is gained, the number of stacks gained is doubled. The Oath DMG from Wildfire Dance {+20%}.
+F	3060580	Flame Vanguard Stasis Factor X1	yinzi_s2_common_037.png	4	Each stack of Infernal Combo grants {2%} Oath DMG Reduction.
+F	3060590	Flame Vanguard Stasis Factor X2	yinzi_s2_common_038.png	4	While Wasteland's End or Endless Hellfire is active, increases Oath DMG Reduction by {15%}.
+F	3051460	Wind Knight Inspiration Factor X1	yinzi_s2_04_002.png	3	Gale Thrust costs {60%} more Courage. After casting Gale Thrust, increases Armor Penetration by{25%} for {5s}.
+F	3051470	Wind Knight Inspiration Factor X2	yinzi_s2_04_003.png	3	When Courage is below {50%}, increases Oath DMG from Drake Cannon and Vortex Strike by {20%}.
+F	3051480	Wind Knight Inspiration Factor X3	yinzi_s2_04_001.png	3	When Courage is above {50%}, increases Oath DMG from Valor Cyclone by {20%}.
+F	3051490	Wind Knight Inspiration Factor X4	yinzi_s2_04_006.png	3	Galeform duration {+5s}.
+F	3051560	Wind Knight Inspiration Factor X5	yinzi_s2_04_009.png	3	Upon gaining {5} Chasing Step stacks, you summon a giant tornado that deals Attack DMG equal to {900%} ATK in a single hit.
+F	3051510	Wind Knight Inspiration Factor X6	yinzi_s2_04_007.png	3	While Chasing Step is active, the Luck Chance of Instant Edge, Instant Edge Combo, and Sharp Impact increases by {100%}, regardless of source.
+F	3051520	Wind Knight Inspiration Factor X7	yinzi_s2_04_004.png	3	Chasing Step stack {+1}.
+F	3051530	Wind Knight Inspiration Factor X8	yinzi_s2_04_008.png	3	Skyfall's Courage cost is reduced by {50%}, and its Crit Rate is doubled.
+F	3051540	Wind Knight Singularity Factor X1	xuwangyinzi_s3_04_001.png	7	While Galeform is active, DMG dealt by Breach Pursuit adds a Windscar mark to the primary target for {20s}, stacking up to 10 times. When Drake Cannon or Swift Blade hits, {1} stack of Windscar detonates, dealing Attack DMG equal to {1500%} of ATK and restoring a total of {15} Courage over {3s}.
+F	3051550	Wind Knight Singularity Factor X2	xuwangyinzi_s3_04_003.png	7	For every {30} stacks of Wind Spiral consumed, Valor Cyclone becomes Great Wind Cyclone for the next {8s}, dealing DMG equal to {650%} of ATK in a single hit.
+F	3051500	Wind Knight Singularity Factor X3	xuwangyinzi_s3_04_004.png	7	Tornado can trigger Lucky Strike. For every {1%} Luck, Tornado DMG increases by {1%}.
+F	3051570	Wind Knight Singularity Factor X4	xuwangyinzi_s3_04_005.png	7	After casting Sharp Impact or Typhoon: Sharp Impact, the next Instant Edge consumes all Sharp (up to {5}). For each Sharp consumed, the Final DMG of Instant Edge and Instant Edge Combo increases by {39%}.
+F	3051580	Wind Knight Stasis Factor X1	yinzi_s2_common_023.png	4	During Chasing Step and Valor Cyclone, increases Oath DMG Reduction by {10%}.
+F	3051590	Wind Knight Stasis Factor X2	yinzi_s2_common_024.png	4	Within {10s} after casting Typhoon Cleave (only the first hit applies), increases Oath DMG Reduction by {15%}.
+F	3056030	Verdant Oracle Inspiration Factor X1	yinzi_s2_05_007.png	3	Regen Pulse becomes an instant cast. For {15s} after triggering Regen Pulse, Crit {+10%} and Crit DMG {+30%}.
+F	3056470	Verdant Oracle Inspiration Factor X2	yinzi_s2_05_010.png	3	Doubles the duration of Nature Ward. While Nature Ward is active, the Oath DMG from Stag Charge is increased (Ratio = Luck%), and it always Crits.
+F	3056480	Verdant Oracle Inspiration Factor X3	yinzi_s2_05_001.png	3	While in Healing Rest, you automatically gain 1 Regen Bud every {5s}.¶When a Regen Bud is gained, increases Oath DMG by {8%} for {5s}.
+F	3056490	Verdant Oracle Inspiration Factor X4	yinzi_s2_05_004.png	3	When a Regen Bud is gained, the Ultimate Skill's CD is reduced by {0.4s}, up to {10s} per CD.
+F	3056500	Verdant Oracle Inspiration Factor X5	yinzi_s2_05_002.png	3	After casting Blossom Charge, the next Grove Wish heal is increased by {100%}.
+F	3056510	Verdant Oracle Inspiration Factor X6	yinzi_s2_05_005.png	3	Every {5} casts of Life Bloom generates one Flower Stalk, which is always Moonlight Solace.
+F	3056520	Verdant Oracle Inspiration Factor X7	yinzi_s2_05_008.png	3	Casting Blossom Charge grants Super Armor for {5s} and increases control duration by {1.5s}.
+F	3056530	Verdant Oracle Inspiration Factor X8	yinzi_s2_05_003.png	3	Each time Nourish is applied to you, Fast Growth's CD is reduced by {0.3s}.
+F	3056540	Verdant Oracle Singularity Factor X1	xuwangyinzi_s2_05_003.png	7	Thorn can trigger Lucky Strike.
+F	3056550	Verdant Oracle Singularity Factor X2	xuwangyinzi_s2_05_001.png	7	Casting a Special Attack grants {1} additional Regen Bud. Each time a Regen Bud is consumed, Mastery increases by {2%} for {10s}, stacking up to {5} times.
+F	3056560	Verdant Oracle Singularity Factor X3	xuwangyinzi_s2_05_004.png	7	When Flower Time Dance - Tricolor Revelation triggers, Inspiration is increased by 20% + Mastery%. If multiple Inspiration effects are active, only the one from the source with the highest Mastery applies. Lasts {25s}.
+F	3056570	Verdant Oracle Singularity Factor X4	xuwangyinzi_s2_05_006.png	7	The Fast Growth effect increases by your Haste% × {2}, but this skill is unaffected by the CD Boost stat.
+F	3056580	Verdant Oracle Stasis Factor X1	yinzi_s2_common_034.png	4	During Fast Growth or Nature Ward, increases Oath DMG Reduction by {15%}.
+F	3056590	Verdant Oracle Stasis Factor X2	yinzi_s2_common_033.png	4	Excess self-healing from Grove Wish and Regen Pulse converts into a shield that stacks up to {10%} of Max HP and lasts {5s}.
+F	3055460	Heavy Guardian Inspiration Factor X1	yinzi_s2_09_003.png	3	Terra Sunder deals additional DMG equal to {15%} of Shield, but the additional DMG cannot exceed {30%} of Max HP, and it can no longer Crit.
+F	3055470	Heavy Guardian Inspiration Factor X2	yinzi_s2_09_002.png	3	Casting Starfall restores {2} stacks of Star Shatter.
+F	3055480	Heavy Guardian Inspiration Factor X3	yinzi_s2_09_001.png	3	Casting Terra Sunder reduces the Ultimate Skill's CD by {2s}.
+F	3055490	Heavy Guardian Inspiration Factor X4	yinzi_s2_09_004.png	3	During Sandshroud, increases Attack SPD by {10%}.
+F	3055500	Heavy Guardian Inspiration Factor X5	yinzi_s2_09_010.png	3	Countercrush can trigger Lucky Strike.
+F	3055510	Heavy Guardian Inspiration Factor X6	yinzi_s2_09_008.png	3	When Countercrush triggers, increases Lucky Strike Multiplier by {5%} for {5s}, stacking up to {15} times.
+F	3055520	Heavy Guardian Inspiration Factor X7	yinzi_s2_09_011.png	3	After casting an Ultimate Skill, your next Stone Fist calls down a giant rock, dealing Attack DMG equal to {2000%} of ATK. This damage counts as a Luck effect.
+F	3055530	Heavy Guardian Inspiration Factor X8	yinzi_s2_09_007.png	3	Casting Granite Fury restores {5%} of your HP.
+F	3055540	Heavy Guardian Singularity Factor X1	xuwangyinzi_s2_09_001.png	7	DMG Taken {+30%}.¶Star Shatter consumes {50%} of Shield to deal additional DMG equal to {70%} of Shield (capped at {140%} of Max HP), but Star Shatter can no longer Crit.¶Threat generated is reduced by {50%}.
+F	3055550	Heavy Guardian Singularity Factor X2	xuwangyinzi_s2_09_004.png	7	When Weakness Strike triggers, the CD of Sandshroud is reduced by {2s}. While Sandshroud is active, Enraged duration {+2s}.
+F	3055560	Heavy Guardian Singularity Factor X3	xuwangyinzi_s2_09_003.png	7	Brave Bastion duration {+5s}. While Brave Bastion is active, Attack SPD {+15%}.
+F	3055570	Heavy Guardian Singularity Factor X4	xuwangyinzi_s2_09_006.png	7	Block DMG Reduction {-50%}.¶Casting a Class Skill triggers Countercrush {1} time, with a {Luck% × 2} chance to trigger it {2} times and a {Luck%} chance to trigger it {3} times. Every {1%} Luck increases Countercrush DMG by {5%}, up to {300%}.¶Threat generated is reduced by {50%}, and Countercrush no longer generates a large amount of additional threat.
+F	3055580	Heavy Guardian Stasis Factor X1	yinzi_s2_common_031.png	4	While Enraged, increases Oath DMG Reduction by {10%}.
+F	3055590	Heavy Guardian Stasis Factor X2	yinzi_s2_common_032.png	4	For each {50} Rage or {1} Sand Crystal consumed, recover {1%} of Max HP.
+F	3053460	Marksman Inspiration Factor X1	yinzi_s2_11_002.png	3	When casting an Ultimate Skill, you summon a Wild Wolf to fight alongside you for {15s}.
+F	3053470	Marksman Inspiration Factor X2	yinzi_s2_11_001.png	3	Storm Arrow and Lightseeker Arrow are guaranteed to Crit.
+F	3053480	Marksman Inspiration Factor X3	yinzi_s2_11_003.png	3	When Photon Energy is full, increases Photon Energy cap by {40} for {10s}.
+F	3053490	Marksman Inspiration Factor X4	yinzi_s2_11_004.png	3	During Focus, increases Companion Attack SPD by {20%}.
+F	3053500	Marksman Inspiration Factor X5	yinzi_s2_11_011.png	3	During Focus, Powerdraw becomes a double shot.
+F	3053510	Marksman Inspiration Factor X6	yinzi_s2_11_006.png	3	When casting an Ultimate Skill, additionally summon a Falcon to fight alongside you for {10s}.
+F	3053520	Marksman Inspiration Factor X7	yinzi_s2_11_007.png	3	After Explosive Arrow detonates, it restores {5} Photon Energy per stack.
+F	3053530	Marksman Inspiration Factor X8	yinzi_s2_11_010.png	3	After casting Blast Shot, Falcon skills (Falcon Strike, Falcon Lightning Strike, Phantom Falcon) deal {20%} more Oath DMG for {10s}.
+F	3053540	Marksman Singularity Factor X1	xuwangyinzi_s2_11_002.png	7	Legendary Beasts now appear together.
+F	3053550	Marksman Singularity Factor X2	xuwangyinzi_s2_11_001.png	7	For every {1%} Companion's DMG, Storm Arrow and Lightseeker Arrow DMG increases by {1.2%}, but Companion's DMG is reduced by {20%}.
+F	3053560	Marksman Singularity Factor X3	xuwangyinzi_s2_11_003.png	7	Photon Energy cap {-10}. The Final DMG of Powerdraw is increased (Ratio = Haste%).
+F	3053570	Marksman Singularity Factor X4	xuwangyinzi_s2_11_004.png	7	Explosive Arrow cannot be recast before detonating. The Explosive Arrow stack cap is removed, and Falcon Strike also adds stacks when it deals Crit DMG. Explosive Arrow always Crits. When Crit Rate exceeds 35%, the Final DMG of Explosive Arrow increases (Ratio = Crit Rate% - 35%).
+F	3053580	Marksman Stasis Factor X1	yinzi_s2_common_027.png	4	While Photon Reforge is active, increases Oath DMG Reduction by {10%}.
+F	3053590	Marksman Stasis Factor X2	yinzi_s2_common_028.png	4	While Focus is active, increases Oath DMG Reduction by {20%}.
+F	3054460	Shield Knight Inspiration Factor X1	yinzi_s2_12_005.png	3	Aegis Ward duration {+5s}.
+F	3054470	Shield Knight Inspiration Factor X2	yinzi_s2_12_001.png	3	Valor Bash has a {15%} chance to trigger Shield Toss when it deals Crit DMG to the primary target.
+F	3054480	Shield Knight Inspiration Factor X3	yinzi_s2_12_002.png	3	Judgment Pursuit I can Crit, with Crit DMG fixed at {150%}.
+F	3054490	Shield Knight Inspiration Factor X4	yinzi_s2_12_008.png	3	For each {1} shield thrown, the Ultimate Skill's remaining CD is reduced by {0.5s}.
+F	3054500	Shield Knight Inspiration Factor X5	yinzi_s2_12_003.png	3	For every {10} hits dealt by Vanguard Strike or Judgment to the primary target, Sacred Blade triggers.
+F	3054510	Shield Knight Inspiration Factor X6	yinzi_s2_12_010.png	3	Radiance charges {+1}.
+F	3054520	Shield Knight Inspiration Factor X7	yinzi_s2_12_007.png	3	Divine Arc Slash triggers every {5} casts of Vanguard Hunt, dealing fixed DMG to enemy targets equal to {30%} of your current HP.
+F	3054530	Shield Knight Inspiration Factor X8	yinzi_s2_12_004.png	3	Increases Divine Circle range by {100%}, and when healing, it additionally restores {5%} of the healed target's Max HP.
+F	3054540	Shield Knight Singularity Factor X1	xuwangyinzi_s2_12_003.png	7	While Aegis Ward is active, DMG Reduction from Radiant Shield increases by {15%}. If DMG taken exceeds {50%} of Max HP, immediately restores {30%} of Max HP. Every {1%} Crit increases the amount restored by {1%} (each monster can trigger this effect only once within {15s}).
+F	3054550	Shield Knight Singularity Factor X2	xuwangyinzi_s2_12_002.png	7	DMG Taken {+50%}.¶Inferno Reckon deals additional DMG equal to {120%} Armor.¶Threat generated is reduced by {50%}.
+F	3054560	Shield Knight Singularity Factor X3	xuwangyinzi_s2_12_004.png	7	Radiance's block ratio is multiplied by {1.5}, but it cannot block more than {80%} of the DMG from each incoming hit.
+F	3054570	Shield Knight Singularity Factor X4	xuwangyinzi_s2_12_005.png	7	DMG Taken {+50%}.¶Sacred Blade deals additional DMG equal to {10% + Mastery% × 0.25} of your Max HP, but Sacred Blade can no longer Crit.¶Threat generated is reduced by {50%}.
+F	3054580	Shield Knight Stasis Factor X1	yinzi_s2_common_029.png	4	For each {1} Lightforged Barrier, increases Oath DMG Reduction by {0.8%}.
+F	3054590	Shield Knight Stasis Factor X2	yinzi_s2_common_030.png	4	When Radiant Shield expires, increases Oath DMG Reduction by {15%} for {5s}.
+F	3057460	Beat Performer Inspiration Factor X1	yinzi_s2_13_001.png	3	Casting Amplified Beat can also trigger {1} Encore String, using the same trigger chance as Encore.
+F	3057470	Beat Performer Inspiration Factor X2	yinzi_s2_13_002.png	3	Harmonic Anthem charges {50%} faster.¶For {15s} after casting Center Stage, Harmonic Anthem charges {100%} faster and always reaches full charge. At the same time, the Final DMG of Scorching Impact increases by {35%} and the Final DMG of Lucky Strike increases by {6%}.
+F	3057480	Beat Performer Inspiration Factor X3	yinzi_s2_13_010.png	3	Heroic Melody CD is reduced by {50%}.
+F	3057490	Beat Performer Inspiration Factor X4	yinzi_s2_13_004.png	3	Fierce Strike's Attack SPD increases by {50%}, and casting Fierce Strike extends the buff granted by the next Finale Command by {1.5s}.
+F	3057500	Beat Performer Inspiration Factor X5	yinzi_s2_13_011.png	3	After casting Fivefold Crescendo, Encore duration on you and your allies is extended by {3s}.
+F	3057510	Beat Performer Inspiration Factor X6	yinzi_s2_13_006.png	3	Casting Healing Beat causes targets affected by Encore to immediately trigger Encore Damage Strings (does not trigger on self; an affected target can trigger this at most {once} every {0.3}s).
+F	3057520	Beat Performer Inspiration Factor X7	yinzi_s2_13_007.png	3	Casting an Ultimate Skill summons a speaker for {15s}.
+F	3057530	Beat Performer Inspiration Factor X8	yinzi_s2_13_008.png	3	Every {5s}, the next Performance Passion you spend is refunded, restoring {1} Performance Passion.
+F	3057540	Beat Performer Singularity Factor X1	xuwangyinzi_s2_13_003.png	7	During Center Stage, Rhapsody of Flame is cast automatically. CD: {2s}. Every {1%} Haste increases CD Speed by {1.8%}.
+F	3057550	Beat Performer Singularity Factor X2	xuwangyinzi_s2_13_002.png	7	When Heroic Melody is cast, Encore's CD is reduced by {2s}.¶The buff effect applied by Finale Command is doubled when applied to yourself.
+F	3057560	Beat Performer Singularity Factor X3	xuwangyinzi_s2_13_006.png	7	When Healing Beat is cast, Encore's CD is reduced by {0.8s}.
+F	3057570	Beat Performer Singularity Factor X4	xuwangyinzi_s2_13_001.png	7	While an actively cast Encore effect is active, when you trigger Encore Strings for an ally, the multipliers of the next {2} Encore damage instances and {2} Encore healing instances within the next {1s} are multiplied by {10}.
+F	3057580	Beat Performer Stasis Factor X1	yinzi_s2_common_036.png	4	Within {15s} after casting Encore or Center Stage, increases Oath DMG Reduction by {10%}.
+F	3057590	Beat Performer Stasis Factor X2	yinzi_s2_common_035.png	4	Excess self-healing from Heroic Melody and Healing Melody converts into a shield that stacks up to {10%} of Max HP and lasts {5s}.
+F	3059280	Stasis Factor X1	yinzi_s2_common_014.png	2	For enemies within {5m}, increases Oath DMG Reduction by {4%}. The closer the enemy, the stronger the effect, reaching the maximum of {8%} at {1}m.
+F	3059290	Stasis Factor X2	yinzi_s2_common_020.png	2	For enemies beyond {5m}, increases Oath DMG Reduction by {4%}. The farther the enemy, the stronger the effect, reaching the maximum of {8%} at {9}m.
+F	3059300	Stasis Factor X3	yinzi_s2_common_017.png	2	When HP falls below {30%}, gain {30%} DMG Reduction for {3s}. CD: {45s}.
+F	3059310	Stasis Factor X4	yinzi_s2_common_012.png	2	When taking damage, gain {1.2%} Oath DMG Reduction for {5s}, stacking up to {10} times.

@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public long Uuid; public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public long Uuid; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -256,7 +256,7 @@ public partial class World
     public bool Tracking
     {
         get => tracking;
-        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); foreach (var e in entities.Values) e.Timing = null; } } }
+        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); foreach (var e in entities.Values) { e.Timing = null; e.Mine = null; } targetOf = 0; } } }
     }
     public const int FlatCooldown = 11750;
     int buffsVersion;
@@ -311,7 +311,7 @@ public partial class World
         {
             if (r.Field != 2) continue;
             var q = new Pb(r.Payload);
-            while (q.Next()) if (q.Field == 11 && q.Num == me) { fightAt = Clock(); return; }
+            while (q.Next()) if (q.Field == 11 && q.Num == me) { fightAt = Clock(); NoteTarget(target); return; }
         }
     }
     /// <summary>A skill's cooldown as the game sent it last: how long without reductions, the kind (1 = charges), how much had passed and when it came.</summary>
@@ -417,9 +417,11 @@ public partial class World
         // A boss's hard enrage timer ("Power Seal"): when it runs out the boss gets "Power Release".
         if (EnrageTimers.TryGetValue(id, out double table) && (duration > 0 || table > 0)) { Skew(created); e.EnrageTotal = duration > 0 ? duration / 1000.0 : table; e.EnrageAt = (created > 0 ? Local(created) : Clock()) + e.EnrageTotal; }
         if (id != 0 && meter != null && Charges.Counts(id) && IsPlayer(e.Uuid)) meter.Charge(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, Clock());
-        if (id != 0 && meter != null && Cycles.Counts(id) && IsPlayer(e.Uuid) && e.Buffs.GetValueOrDefault(instance) == id) meter.Cycle(e.Uuid, id, e.Stacks.GetValueOrDefault(instance), stacks, false, Clock());
+        if (id != 0 && meter != null && Cycles.Counts(id) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, false, Clock()); // a new one starts from none
+        if (id != 0 && meter != null && Conditions.Counts(id)) { if (id != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, id, stacks, Clock()); } else if (IsPlayer(by)) { (e.CursedBy ??= new())[instance] = by; meter.Sign(by, id, stacks, Clock()); } }
         if (id != 0 && IsPlayer(e.Uuid)) NoteFood(e, instance, id, created, duration);
-        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; } if (marking) NoteMark(e, instance, id, by, created, duration); }
+        if (Talents.Counts(id) && IsPlayer(e.Uuid)) NoteNode(e, id);
+        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
         if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
 
@@ -515,6 +517,7 @@ public partial class World
                             if (c.Field is 2 or 3 && e.Eaten != null && e.Eaten.TryGetValue(instance, out var ate)) e.Eaten[instance] = c.Field == 2 ? ate with { Duration = (int)c.Num } : ate with { Created = c.Num };
                             if (mk != null) { if (c.Field == 2) mk.Total = c.Num > 0 ? c.Num / 1000.0 : 0; else if (c.Field == 3) mk.Created = c.Num; }
                             if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int cycle) && Cycles.Counts(cycle) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, cycle, e.Stacks.GetValueOrDefault(instance), (int)c.Num, false, Clock());
+                            if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int told) && Conditions.Counts(told)) { if (told != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, told, (int)c.Num, Clock()); } else if (e.CursedBy != null && e.CursedBy.TryGetValue(instance, out long hand)) meter.Sign(hand, told, (int)c.Num, Clock()); }
                             if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int counter) && Charges.Counts(counter) && IsPlayer(e.Uuid)) meter.Charge(e.Uuid, counter, e.Stacks.GetValueOrDefault(instance), (int)c.Num, Clock());
                             if (c.Field == 1) { if (e.Buffs.TryGetValue(instance, out int kept) && e.Stacks.GetValueOrDefault(instance) != (int)c.Num) e.Applied[kept] = Clock(); e.Stacks[instance] = (int)c.Num; buffsVersion++; }
                             else if (tracking && c.Field == 2 && e.Timing != null && e.Timing.TryGetValue(instance, out var o)) { e.Timing[instance] = (o.Created, (int)c.Num); buffsVersion++; }
@@ -525,7 +528,8 @@ public partial class World
             // A counter that spends all it had goes away: that counts as coming out too.
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int filled) && Cycles.Counts(filled) && IsPlayer(u)) meter.Cycle(u, filled, e.Stacks.GetValueOrDefault(instance), 0, true, Clock());
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int spent) && Charges.Counts(spent) && IsPlayer(u)) meter.Charge(u, spent, e.Stacks.GetValueOrDefault(instance), 0, Clock());
-            if (kind == 2) { e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Marks?.Remove(instance); e.Eaten?.Remove(instance); if (eatenBefore.TryGetValue(u, out var ate)) ate.RemoveAll(x => x.Instance == instance); buffsVersion++; }
+            if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int over) && over != Conditions.Curse && Conditions.Counts(over) && IsPlayer(u) && !e.Buffs.Any(b => b.Value == over && b.Key != instance)) meter.Sign(u, over, 0, Clock()); // another one of the same is still on
+            if (kind == 2) { e.CursedBy?.Remove(instance); DropNode(e, instance); e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Mine?.Remove(instance); e.Marks?.Remove(instance); e.Eaten?.Remove(instance); if (eatenBefore.TryGetValue(u, out var ate)) ate.RemoveAll(x => x.Instance == instance); buffsVersion++; }
         }
     }
 

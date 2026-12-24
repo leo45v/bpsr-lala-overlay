@@ -47,6 +47,8 @@ public sealed class Meter
     {
         /// <summary>Your own character.</summary>
         public bool Own;
+        /// <summary>Their talents, as last seen when the fight ended (null: not known).</summary>
+        public LalaOverlay.Talents.Seen Talents;
         /// <summary>A dummy test was made of them: their hits are kept, whatever their class.</summary>
         public bool Tested;
         /// <summary>Each hit: of your own character, and of others only for the classes in <see cref="Charges.Knows"/>; in memory only while the fight is recent.</summary>
@@ -56,11 +58,25 @@ public sealed class Meter
         /// <summary>Their class, unless they fought as another one and stopped a while ago: people change it between pulls, with the fight still open, and that must not rename what they did.</summary>
         public void Plays(int cls, double t) { if (cls > 0 && (Class == 0 || double.IsNaN(First) || t - Last <= 5)) Class = cls; }
         /// <summary>The counters of the class, each time they filled up (see <see cref="LalaOverlay.Cycles"/>): of every player.</summary>
-        public readonly List<Cycles.Mark> Cycled = new();
+        public readonly List<Cycles.Mark> Cycled = new(); internal (double At, int Buff, int Was, int Now) CycleStep;
+        /// <summary>
+        /// The one Thundrage more that an emblem factor gives an Iaido by luck. Over 0: it came; above: how many of those that did not fit then were because of it.
+        /// </summary>
+        public readonly List<(float At, int Over)> Extras = new(); int extraHeld; // of what they hold now, how many came that way
+        internal void Luck(float at, int was, int now, bool extra)
+        {
+            if (Extras.Count >= 3000) return; int cap = Cycles.All[0].Cap;
+            if (now < was) { extraHeld = Math.Min(extraHeld, now); return; } // a Thunder Cut spends first the ones of its own
+            if (extra) { Extras.Add((at, 0)); if (was < now) extraHeld++; else Extras.Add((at, 1)); return; }
+            int lost = now == cap ? was + Cycles.All[0].Gain - cap : 0; if (lost <= 0 || now - was < 2 && was != now) return;
+            int due = Math.Min(lost, extraHeld); if (due > 0) Extras.Add((at, due)); extraHeld -= due;
+        }
         /// <summary>Hits of the skills that come out by a counter, once for each time they landed, however many enemies they reached.</summary>
         public readonly List<(float At, int Skill)> Landed = new();
         /// <summary>The skills pressed, whether they hit or not: kept for the same players as the hits.</summary>
         public readonly List<(float At, int Skill)> Pressed = new();
+        /// <summary>The buffs that tell whether a condition was met (see <see cref="Conditions"/>), each time they changed.</summary>
+        public readonly List<Conditions.Sign> Signs = new();
         readonly Dictionary<int, List<(double At, HashSet<long> On)>> landing = new();
         /// <summary>Another enemy reached at the same moment is the same landing; the same enemy again is a new one.</summary>
         internal void Land(int skill, long target, double at)
@@ -247,6 +263,13 @@ public sealed class Meter
     public sealed class Known { public long Uuid; public string Name = ""; public int Class; public long Power, Season, Level, SeasonLevel; public (int Slot, int Id)[] Gear = Array.Empty<(int, int)>(); public (int Id, int Tier)[] Imagines = Array.Empty<(int, int)>(); public DateTime Seen; }
     public readonly Dictionary<long, Known> Persons = new();
     public const int MostPersons = 400;
+    /// <summary>The talents of each player the game sent them for (see <see cref="LalaOverlay.Talents"/>).</summary>
+    public readonly Dictionary<long, LalaOverlay.Talents.Seen> Talents = new();
+    public void KnowTalents(long u, LalaOverlay.Talents.Seen s)
+    {
+        if (!Talents.ContainsKey(u) && Talents.Count >= MostPersons) Talents.Remove(Talents.MinBy(x => x.Value.When).Key);
+        Talents[u] = s;
+    }
 
     public void Levels(long u, long level, long season) { if (Persons.TryGetValue(u, out var p)) { if (level > 0) p.Level = level; if (season > 0) p.SeasonLevel = season; } }
     public void SeePlayer(long u, string name, int cls, long power, long season, (int, int)[] gear, (int Skill, int Level, int Tier)[] skills)
@@ -336,7 +359,7 @@ public sealed class Meter
         Now.Ended = true;
         if (Now.Total(All) > 0) { Ended?.Invoke(Now); if (Now.BossUuid != 0) CountTry(Now.Scene ?? 0, MonsterName(Now.Targets[Now.BossUuid].Id), Now.BossKilled, Now.BossLife, DateTime.Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
         // The hits of other players take memory: kept only for the last fights.
-        if (Past.Count > RecentFights) foreach (var p in Past[RecentFights].People.Values) if (!p.Own && p.Log.Count + p.Charged.Count + p.Landed.Count + p.Pressed.Count > 0) { p.Log.Clear(); p.Log.TrimExcess(); p.Charged.Clear(); p.Charged.TrimExcess(); p.Landed.Clear(); p.Landed.TrimExcess(); p.Pressed.Clear(); p.Pressed.TrimExcess(); }
+        if (Past.Count > RecentFights) foreach (var p in Past[RecentFights].People.Values) if (!p.Own && p.Log.Count + p.Charged.Count + p.Landed.Count + p.Pressed.Count > 0) { p.Log.Clear(); p.Log.TrimExcess(); p.Charged.Clear(); p.Charged.TrimExcess(); p.Landed.Clear(); p.Landed.TrimExcess(); p.Pressed.Clear(); p.Pressed.TrimExcess(); p.Signs.Clear(); p.Signs.TrimExcess(); }
         Version++;
     }
     Dummy.Test closed;
@@ -400,6 +423,15 @@ public sealed class Meter
         p.Pressed.Add(((float)(t - Now.Start), skill));
     }
 
+    /// <summary>One of the buffs that tell whether a condition was met changed. The same stacks again are only a renewal; on an enemy, once each half a second is enough.</summary>
+    public void Sign(long who, int buff, int stacks, double t)
+    {
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class != 1 || p.Signs.Count >= MostHitsOthers) return; float at = (float)(t - Now.Start);
+        int i = p.Signs.FindLastIndex(s => s.Buff == buff);
+        if (i >= 0 && buff == Conditions.Curse && at - p.Signs[i].At < .5f || i >= 0 && buff is Cuts.Surge or Conditions.Combo or Conditions.Charge or Conditions.Burst && p.Signs[i].Stacks == stacks) return;
+        p.Signs.Add(new(at, buff, (short)Math.Clamp(stacks, 0, 999)));
+    }
+
     /// <summary>One of a player's buffs changed its stacks: kept when it is a counter that makes a skill come out.</summary>
     public void Charge(long me, int buff, int was, int now, double t)
     {
@@ -410,7 +442,12 @@ public sealed class Meter
     /// <summary>A counter of a class changed: kept when it filled up, went away before or lost charges.</summary>
     public void Cycle(long who, int buff, int was, int now, bool gone, double t)
     {
-        if (Now == null || Now.Ended || Cycles.Read(buff, was, now, gone) is not { } c || !Now.People.TryGetValue(who, out var p) || p.Cycled.Count >= 3000) return;
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p)) return;
+        var before = p.CycleStep; p.CycleStep = (t, buff, was, now);
+        if (buff == Cycles.All[0].Counter) { bool one = !gone && was > 0 && (now - was == 1 || was == now && now == Cycles.All[0].Cap); p.Luck((float)(t - Now.Start), was, now, one && before.Buff == buff && before.Now == was && before.Now > before.Was && t - before.At < .15); }
+        if (Cycles.Read(buff, was, now, gone) is not { } c || p.Cycled.Count >= 3000) return;
+        // What came at once fitted exactly and luck gave one more: nobody could have kept it.
+        var r = Cycles.All[c.Rule]; if (c.Value == -1 && was == now && before.Buff == buff && before.Now == r.Cap && before.Was == r.Cap - r.Gain && t - before.At < .1) return;
         p.Cycled.Add(new((float)(t - Now.Start), c.Rule, c.Value));
     }
 

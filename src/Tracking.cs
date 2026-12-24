@@ -35,6 +35,12 @@ public static class Tracking
     public class Profile { public List<Preset> Presets = new() { new Preset() }; public int Active; public Preset Now => Presets[Math.Clamp(Active, 0, Presets.Count - 1)]; }
 
     public static bool On;
+    /// <summary>What you put on the enemy and have to keep there: on a bar, it also shows when it is missing.</summary>
+    public static readonly HashSet<int> OnEnemy = new() { 2200251 }; // Thunder Curse
+    /// <summary>One of those on a bar: its stacks (0 if it is missing) and the time left.</summary>
+    public static TrackPanel.Cell EnemyCell(Item it, int stacks, double left, double total) => stacks <= 0
+        ? new(it.Icon, it.Name, "0", "", 0, true, true, false, false)
+        : new(it.Icon, it.Name, stacks.ToString(), left >= 0 ? Seconds(Math.Max(0, left)) : "", left >= 0 && total > 0 ? Math.Clamp(left / total, 0, 1) : 1, it.WarnBefore > 0 && left >= 0 && left <= it.WarnBefore, false, false, false);
     /// <summary>When the bars show: 0 always; 1 in fights; 2 in fights and while a skill comes back.</summary>
     public static int During;
     /// <summary>The class played last, for the bars while the game has not said it yet.</summary>
@@ -154,6 +160,7 @@ public sealed class Catalog
                 case "K": (c.Suggested.TryGetValue(N(1), out var k) ? k : c.Suggested[N(1)] = new()).Add(N(2)); break;
             }
         }
+        if (c.Suggested.TryGetValue(1, out var storm) && !storm.Contains(2200251)) storm.Insert(0, 2200251); // Thunder Curse, on the enemy
         return c;
     }
 }

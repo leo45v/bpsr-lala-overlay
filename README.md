@@ -52,5 +52,6 @@ Skill and buff names, icons, class emblems and colors, and the cooldown formula 
 [resonance-logs-cn](https://github.com/fudiyangjin/resonance-logs-cn), licensed under AGPL-3.0.
 The damage meter counts damage the same way as resonance-logs-cn and
 [ZDPS](https://github.com/Blue-Protocol-Source/BPSR-ZDPS) (MIT); its skill, imagine and monster names, the skill icons in iconos/skills, and what each food and serum gives, come from ZDPS,
-and which monsters are bosses or elites from resonance-logs-cn.
+and which monsters are bosses or elites, the talent trees and the talent icons from resonance-logs-cn.
+The names, effects and icons of the emblem nodes are those shown by the planner of [Maxroll](https://maxroll.gg/).
 This project is therefore licensed under the [GNU Affero General Public License v3.0](LICENSE).

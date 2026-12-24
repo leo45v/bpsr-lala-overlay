@@ -25,7 +25,7 @@ public partial class App
     /// <summary>Turns the meter on or off. Off, its windows close and what it kept goes.</summary>
     void SetMeter(bool on, bool window = true)
     {
-        MeterLook.On = on; if (on) MeterLook.Shown = window; MeterLook.Save(); world.MeterOn = on; ApplyExtras();
+        MeterLook.On = on; if (on) MeterLook.Shown = window; MeterLook.Save(); if (!on) SaveTalents(); world.MeterOn = on; if (on) LoadTalents(); ApplyExtras();
         if (!on)
         {
             meterClock?.Stop(); meterClock = null;
@@ -370,6 +370,7 @@ public partial class App
             Rank = 1 + fight.People.Values.Count(x => x.Damage[w] > p.Damage[w]),
         };
         if (test) d.Test = testName;
+        d.When = fight.When; d.Talents = Emblems.Fuller(p.Talents, TalentsOf(m, test ? testMine ? world.Me : testOf : u == -1 ? world.Me : u, fight.Saved != null ? p.Name : null, p.Class));
         d.CanCompare = test ? TestFight.Others(fight).Any() : fight.People.Values.Count(k => k.Damage[w] > 0) > 1;
         foreach (var k in p.Skills.Values.Where(k => k.Damage[w] > 0 || k.Heal > 0).OrderByDescending(k => k.Damage[w]).ThenByDescending(k => k.Heal))
         {
@@ -388,7 +389,18 @@ public partial class App
         if (p.Log.Count > 0) d.Log = log; if (p.Charged.Count > 0) d.Charged = () => Charges.Sum(charged(), log());
         d.Buffs = new Meter.Fighter { Watched = p.Watched, Blind = p.Blind }; foreach (var (id, b) in p.Buffs) d.Buffs.Buffs[id] = new Meter.BuffTime { Seconds = b.Seconds, Stacks = b.Stacks, Times = b.Times, Most = b.Most };
         if (p.Charged.Count > 0 && p.Landed.Count > 0) d.Eaten = at => Charges.Eaten(charged(), landed(), at);
-        if (p.Cycled.Count > 0) { var cycled = Copy(p.Cycled); d.Cycles = () => Cycles.Sum(cycled(), landed()); }
+        if (p.Cycled.Count > 0) { var cycled = Copy(p.Cycled); d.Cycles = () => Cycles.Sum(cycled(), landed()); if (p.Class == 1 && p.Landed.Count > 0) 
+        {
+            // What the others did each second: when nobody hits, the boss cannot be hit. With fewer than three of them it says nothing.
+            double[] Others()
+            {
+                var them = fight.People.Where(o => o.Key != u && o.Value.Damage[0] > 0).Select(o => o.Value.PerSecond).ToArray(); if (test || them.Length < 3) return null; int st = Math.Max(1, fight.Step);
+                var sum = new double[them.Max(l => l.Count) * st]; foreach (var l in them) for (int i = 0; i < sum.Length; i++) if (i / st < l.Count) sum[i] += (double)l[i / st] / st; return sum;
+            }
+            var falls = d.Falls.Select(f => (float)f.At).ToArray(); var others = keep ? Others() : null;
+            var signs = Copy(p.Signs); d.Conditions = () => LalaOverlay.Conditions.Sum(signs(), pressed(), ids => d.Skills.Where(k => ids.Contains(k.Id)).Sum(k => k.Damage), d.Seconds);
+            var extras = Copy(p.Extras); d.Cuts = () => Cuts.Sum(cycled(), landed(), pressed(), falls, keep ? others : world.ReadMeter(_ => Others()), LalaOverlay.Cuts.Kit.Of(d.Buffs.Buffs.Keys, d.Talents, d.When), extras());
+        } }
         if (p.Log.Count > 0) d.Echo = () => Echoes.Sum(log(), pressed());
         if (test && !testMine) u = testOf; // what is known of them: imagines and gear
         var seenBy = m.Seen.GetValueOrDefault(u);
@@ -452,7 +464,7 @@ public partial class App
     {
         if (!m.Persons.TryGetValue(u, out var k)) return null;
         var d = new DetailData { Uuid = u, Name = k.Name, Class = k.Class, Power = k.Power, Season = k.Season, Level = k.Level, SeasonLevel = k.SeasonLevel, Me = u == world.Me, GearOnly = true, CanTest = u != world.Me, Rank = 0 };
-        AddGear(m, u, d);
+        AddGear(m, u, d); d.Talents = TalentsOf(m, u, null, k.Class);
         foreach (var (id, tier) in k.Imagines) if (m.Imagines.TryGetValue(id, out var im)) d.Imagines.Add((im.Icon, im.Name, tier, 0, 0));
         return d;
     }
@@ -490,6 +502,14 @@ public partial class App
             if (emblem != null) foreach (var f in emblem) d.Emblem.Add(m.ItemNames.TryGetValue(f, out var n) ? n : $"#{f}");
             return 0;
         });
+    }
+
+    /// <summary>The talents known of a player: by who they are, or by name in a fight read from disk, which does not keep who they are.</summary>
+    static Talents.Seen TalentsOf(Meter m, long u, string name, int cls)
+    {
+        bool Fits(Talents.Seen s) => cls == 0 || Talents.Of(s.Spec)?.Class == cls;
+        if (string.IsNullOrEmpty(name) || u > 0xffff) { if (m.Talents.TryGetValue(u, out var s) && Fits(s)) return s; }
+        return string.IsNullOrEmpty(name) ? null : m.Talents.Values.Where(s => s.Name == name && Fits(s)).MaxBy(s => s.When);
     }
 
     static void AddGear(Meter m, long u, DetailData d)

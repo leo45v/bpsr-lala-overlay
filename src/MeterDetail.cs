@@ -22,6 +22,10 @@ public sealed class DetailData
     public Func<List<Charges.Summary>> Charged;
     /// <summary>The counters of the class (see <see cref="LalaOverlay.Cycles"/>).</summary>
     public Func<List<Cycles.Summary>> Cycles;
+    /// <summary>What an Iaido lost (null: another class).</summary>
+    public Func<Cuts.Summary> Cuts;
+    /// <summary>What an Iaido has that needs something to work (null inside: the fight did not keep it).</summary>
+    public Func<Conditions.Summary> Conditions;
     /// <summary>Times each of those skills landed, on one enemy or on many (null: a saved fight that did not keep it).</summary>
     public Dictionary<int, long> Landed; public Func<Echoes.Summary> Echo; public Func<float[], float[]> Eaten;
     /// <summary>The name of the finished dummy test it shows, frozen as it ended ("": a fight).</summary>
@@ -35,6 +39,8 @@ public sealed class DetailData
     /// <summary>Gear as the game sends it (slot, name, level, quality); GearOnly: a player seen but not in this fight.</summary>
     public readonly List<(int Slot, string Name, int Gs, int Quality, string Basic, string Advanced)> Gear = new();
     public bool GearOnly;
+    /// <summary>Their talents (null: the game did not send them), and when the fight was (null: no fight).</summary>
+    public Talents.Seen Talents; public DateTime? When;
     /// <summary>Somebody else who is here now: a dummy test can be made of them.</summary>
     public bool CanTest;
     /// <summary>There is somebody else in that fight to compare them with.</summary>
@@ -130,11 +136,11 @@ public sealed partial class MeterDetail : Border
 
         // Tabs.
         var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        string[] names = { T("Habilidades", "Skills"), T("Gráfica", "Graph"), T("Golpes", "Hits"), T("Defensa", "Defense"), T("Rotación", "Rotation"), T("Equipo", "Gear"), T("Muertes", "Deaths") + (d.Falls.Length > 0 ? $" · {d.Falls.Length}" : ""), "Buffs" };
-        if (d.GearOnly) Tab = 5;
-        for (int i = 0; i < names.Length; i++)
+        string[] names = { T("Habilidades", "Skills"), T("Gráfica", "Graph"), T("Golpes", "Hits"), T("Defensa", "Defense"), T("Rotación", "Rotation"), T("Equipo", "Gear"), T("Muertes", "Deaths") + (d.Falls.Length > 0 ? $" · {d.Falls.Length}" : ""), "Buffs", T("Talentos", "Talents"), T("Emblema", "Emblem") };
+        if (d.GearOnly && Tab is not (8 or 9)) Tab = 5;
+        foreach (int i in new[] { 0, 1, 2, 3, 4, 5, 8, 9, 6, 7 }) // talents and emblem next to the gear
         {
-            if (d.GearOnly && i != 5) continue;
+            if (d.GearOnly && i is not (5 or 8 or 9)) continue;
             int k = i; bool on = i == Tab;
             var t = new Border { Padding = new Thickness(0, 4, 0, 5), Margin = new Thickness(0, 0, 16, 0), BorderBrush = on ? Hex(Styles.Accent) : Brushes.Transparent, BorderThickness = new Thickness(0, 0, 0, 2), Cursor = Cursors.Hand, Background = Brushes.Transparent, Child = Txt(names[i], 12.5, on ? Styles.Ink : Styles.Soft, on ? FontWeights.SemiBold : FontWeights.Normal) };
             t.MouseLeftButtonUp += (_, e) => { Tab = k; Set(last); e.Handled = true; };
@@ -158,6 +164,8 @@ public sealed partial class MeterDetail : Border
         {
             case 0: Skills(content, d); break;
             case 5: GearTab(content, d); break;
+            case 8: Talents.Tab(content, d.Talents, d.Class, d.Me, d.When); break;
+            case 9: Emblems.Tab(content, d.Talents, d.Class, d.Me, d.When); break;
             case 6:
                 if (d.Falls.Length == 0) content.Children.Add(Txt(T("No murió en esta pelea.", "Did not die in this fight."), 12, Styles.Soft));
                 foreach (var f in d.Falls.Reverse())
@@ -744,7 +752,7 @@ public sealed partial class MeterDetail : Border
     }
 
     /// <summary>Damage lost: hits done and those there should be, the damage of the missing ones, and what else they would have brought.</summary>
-    internal sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null);
+    internal sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null, Cuts.Summary Cuts = null, Conditions.Summary Conditions = null);
     /// <summary>Hits the game ate, of one skill: how many of those there should be, their damage and when.</summary>
     internal sealed record Gone(int Skill, long Should, long Missing, long Damage, float[] When);
     internal static Loss LossOf(DetailData d)
@@ -757,7 +765,7 @@ public sealed partial class MeterDetail : Border
             return new(p.Rule.Twice[0], StageName(d, p.Rule.Twice[0]), all - p.Missing, all, own, added, null, p.Halves.Select(h => { var s = p.BySkill.GetValueOrDefault(h.Skill); return new Gone(h.Skill, 2L * h.Uses, h.Missing, s.Hits > 0 ? (long)((double)h.Missing * (s.Own + s.Added) / s.Hits) : 0, h.When); }).ToList());
         }
         if (d.Echo?.Invoke() is { } e) { long all = e.Parts.Sum(x => (long)x.Should); return new(e.Rule.Echo, Named(d, e.Rule.Echo), all - e.Missing, all, e.Lost, 0, null, e.Parts.Select(x => new Gone(x.Skill, x.Should, x.Missing, x.Lost, x.When)).ToList(), e); }
-        return null;
+        return CutLoss(d);
     }
     /// <summary>A skill's name without what goes in brackets.</summary>
     internal static string Named(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*\((Talent|Leap|Crash Down)\)$", "");
@@ -766,7 +774,7 @@ public sealed partial class MeterDetail : Border
     /// <summary>The damage lost with the hits that reached nobody, and the DPS there would be with them.</summary>
     static UIElement LostCard(DetailData d)
     {
-        if (LossOf(d) is not { } loss) return null;
+        if (LossOf(d) is not { } loss) return null; if (loss.Cuts != null) return CutCard(d, loss);
         var c = loss.Charge; long did = loss.Did, should = loss.Should, hits = loss.Hits, luck = loss.More, missing = should - did, lost = hits + luck;
         const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; bool clean = missing == 0; double gain = (double)lost / d.Damage;
         var s = new StackPanel();

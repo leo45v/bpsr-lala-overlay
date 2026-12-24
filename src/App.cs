@@ -390,8 +390,11 @@ public partial class App : Application
     string savedPeople;
     static readonly string CastsFile = System.IO.Path.Combine(SettingsFolder, "casteos.txt"); string savedCasts = "";
     static readonly string FoodFile = Path.Combine(SettingsFolder, "comida.txt"); string savedFood = "";
+    static readonly string TalentsFile = Path.Combine(SettingsFolder, "talentos.txt"); string savedTalents = "";
+    void SaveTalents() { var t = world.TalentsSaved; if (t != "" && t != savedTalents) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(TalentsFile, t); savedTalents = t; } catch { } }
+    void LoadTalents() { try { world.TalentsSaved = File.ReadAllText(TalentsFile); } catch { } }
     void SaveFood() { var f = world.FoodSaved; if (f != savedFood) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(FoodFile, f); savedFood = f; } catch { } }
-    void SavePeople() { SaveFood(); if (MeterLook.On) { var c = world.CastTimes; if (c != savedCasts) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CastsFile, c); savedCasts = c; } catch { } } var x = world.People; if (x == savedPeople || x == "") return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PeopleFile, x); savedPeople = x; } catch { } }
+    void SavePeople() { SaveFood(); SaveTalents(); if (MeterLook.On) { var c = world.CastTimes; if (c != savedCasts) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CastsFile, c); savedCasts = c; } catch { } } var x = world.People; if (x == savedPeople || x == "") return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PeopleFile, x); savedPeople = x; } catch { } }
     readonly TimerPanel coming = new(false), current = new(true);
     Expander optionsPanel;
     bool showTimers = true;
@@ -526,6 +529,7 @@ public partial class App : Application
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
         LoadPositions(); LoadTimers(); LoadParty(); LoadEditor(); Mechanics.Load();
         try { world.People = File.ReadAllText(PeopleFile); } catch { }
+        LoadTalents();
         try { savedFood = File.ReadAllText(FoodFile); world.FoodSaved = savedFood; } catch { }
         try { if (MeterLook.On) world.CastTimes = savedCasts = File.ReadAllText(CastsFile); } catch { }
         capture = new Capture(world);
@@ -1720,7 +1724,7 @@ static class Replay
             {
                 trackSecond = (int)(t - t0); m.MyBuffs(buffs); var st = m.MyStats.Values;
                 double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
-                track.WriteLine($"{trackSecond} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
+                track.WriteLine($"{trackSecond} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
                 string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, 2, t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
             }
             if (m.Look() is { } f && f.Turn() is { } gi) turns.WriteLine($"{t - t0:0.00};{f.Room};{gi:0.0};{f.DistanceLeft:0.0};{f.Facing:0};{f.Search};{f.Climb:0.0};{f.Cooldown:0.0};{f.Step}");

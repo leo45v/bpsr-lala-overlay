@@ -19,6 +19,7 @@ public partial class App
 
     readonly List<(int Id, int Stacks, double Ends, double Total)> myBuffs = new();
     readonly List<(string Who, int Class, int Id, int Stacks, double Ends, double Total)> partyBuffs = new();
+    readonly List<(int Id, int Stacks, double Ends, double Total)> targetBuffs = new();
     readonly Dictionary<int, (int Stacks, double Ends, double Total)> buffNow = new();
     readonly HashSet<int> hadBuff = new(), warnedBuff = new();
     readonly Dictionary<int, int> readyBefore = new();
@@ -87,6 +88,9 @@ public partial class App
 
         world.MyBuffs(myBuffs); buffNow.Clear();
         foreach (var x in myBuffs) { var o = buffNow.GetValueOrDefault(x.Id); buffNow[x.Id] = (Math.Max(o.Stacks, x.Stacks), Math.Max(o.Ends, x.Ends), Math.Max(o.Total, x.Total)); }
+        // What you put on the enemy you are hitting, for the items that are not a buff of yours.
+        bool target = world.TargetBuffs(targetBuffs);
+        foreach (var x in targetBuffs) buffNow.TryAdd(x.Id, (x.Stacks, x.Ends, x.Total));
         var bars = PlayingBars;
         if (bars.Any(b => b.Tracks == 3 && b.Visible)) world.PartyBuffs(partyBuffs); else partyBuffs.Clear();
         alerted.Clear();
@@ -115,15 +119,16 @@ public partial class App
                 bool first = alerted.Add((it.Kind, it.Id));
                 if (!it.IsSkill)
                 {
-                    bool has = buffNow.TryGetValue(it.Id, out var s);
+                    bool has = buffNow.TryGetValue(it.Id, out var s), enemy = Tracking.OnEnemy.Contains(it.Id);
+                    if (enemy && !target) continue; // nobody to put it on
                     if (first)
                     {
                         bool had = hadBuff.Contains(it.Id);
                         if (trackPrimed && front && has && !had && it.OnGain) trackAlerts.Add(T($"Ganaste {it.Name}", $"Gained {it.Name}"), Brushes.White, now);
-                        if (trackPrimed && front && !has && had && it.OnLoss) trackAlerts.Add(T($"Perdiste {it.Name}", $"Lost {it.Name}"), Hex("#C4C8CF"), now);
+                        if (trackPrimed && front && !has && had && it.OnLoss) trackAlerts.Add(enemy ? T($"Falta {it.Name}", $"{it.Name} is missing") : T($"Perdiste {it.Name}", $"Lost {it.Name}"), Hex("#C4C8CF"), now);
                         if (has) hadBuff.Add(it.Id); else hadBuff.Remove(it.Id);
                     }
-                    if (!has) { if (first) warnedBuff.Remove(it.Id); continue; }
+                    if (!has) { if (first) warnedBuff.Remove(it.Id); if (enemy) cells.Add(Tracking.EnemyCell(it, 0, 0, 0)); continue; }
                     double left = s.Ends > 0 ? s.Ends - now : -1;
                     bool warn = it.WarnBefore > 0 && left >= 0 && left <= it.WarnBefore;
                     if (first)
@@ -131,6 +136,7 @@ public partial class App
                         if (warn && warnedBuff.Add(it.Id) && trackPrimed && front) trackAlerts.Add(T($"{it.Name} se acaba · {Math.Ceiling(left):0} s", $"{it.Name} ends · {Math.Ceiling(left):0} s"), Hex("#FFB347"), now);
                         if (left > it.WarnBefore) warnedBuff.Remove(it.Id);
                     }
+                    if (enemy) { cells.Add(Tracking.EnemyCell(it, s.Stacks, left, s.Total)); continue; }
                     cells.Add(new(it.Icon, it.Name, s.Stacks > 1 ? s.Stacks.ToString() : "", left >= 0 ? Tracking.Seconds(Math.Max(0, left)) : "", left >= 0 && s.Total > 0 ? Math.Clamp(left / s.Total, 0, 1) : 1, warn, false, false, false));
                 }
                 else

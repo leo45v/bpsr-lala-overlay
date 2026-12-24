@@ -18,7 +18,7 @@ public static class Cycles
     static readonly int[] None = Array.Empty<int>();
     public static readonly Rule[] All =
     {
-        new(1, 2200122, 5, true, 8, 4, 0, 155101, new[] { 155101, 155102 }, "Thunder Cut", "Iaido Slash gasta 5 cargas y suelta Thunder Cut. Caben 8: lo que pasa de ahí se pierde", "Iaido Slash spends 5 charges and throws Thunder Cut. It holds 8: anything above is lost"),
+        new(1, 2200122, 5, true, 8, 4, 0, 155101, new[] { 155101, 155102 }, "Thunder Cut", "Con 5 de Thundrage, Iaido Slash sale como Thunder Cut y las gasta. Caben 8: lo que pasa de ahí sobra", "With 5 Thundrage, Iaido Slash comes out as Thunder Cut and spends them. It holds 8: anything above is left over"),
         new(3, 2208651, 7, false, 0, 0, 0, 1623, None, "Great Crimson Lotus", "Una carga por cada golpe de Wildfire Dance. Con 7 se convierte en Great Crimson Lotus", "One charge for each hit of Wildfire Dance. At 7 it turns into Great Crimson Lotus"),
         new(5, 2202402, 6, false, 0, 0, 0, 2202311, None, "Nourishing Seed", "Se llena curando, sobre todo con Nourish y Regen Pulse. Con 6 sale una semilla que cura", "Filled by healing, mostly Nourish and Regen Pulse. At 6 a healing seed comes out"),
         new(5, 2202251, 10, false, 0, 0, 2202252, 150101, None, "Stag Charge", "Se llena con las semillas que se activan. Con 10 queda listo", "Filled by the seeds that go off. Ready at 10"),
@@ -39,7 +39,7 @@ public static class Cycles
     /// <summary>Value above 0: it filled up (with that much); 0: it went away before; below 0: charges that did not fit.</summary>
     public readonly record struct Mark(float At, byte Rule, short Value);
     public static bool Counts(int buff) { foreach (var r in All) if (r.Counter == buff) return true; return false; }
-    public static bool Lands(int skill) { foreach (var r in All) if (Array.IndexOf(r.Hits, skill) >= 0) return true; return false; }
+    public static bool Lands(int skill) { foreach (var r in All) if (Array.IndexOf(r.Hits, skill) >= 0) return true; return skill is Cuts.Draco or Cuts.Phantom or Cuts.PhantomEnd; }
     /// <summary>What a change of a counter means, or null. Gone: the buff went away.</summary>
     public static (byte Rule, short Value)? Read(int buff, int was, int now, bool gone)
     {
@@ -68,16 +68,27 @@ public static class Cycles
             int each = 0, few = 0, missing = 0;
             if (r.Hits.Length > 0 && landed != null)
             {
-                var hits = landed.Where(l => Array.IndexOf(r.Hits, l.Skill) >= 0).Select(l => l.At).OrderBy(t => t).ToArray(); var got = new List<int>();
-                for (int i = 0; i < full.Length; i++) { float from = full[i].At + .02f, to = Math.Min(i + 1 < full.Length ? full[i + 1].At + .02f : float.MaxValue, from + 3); got.Add(hits.Count(t => t >= from && t < to)); }
-                // The last one can be cut by the end of the fight: it does not count.
-                if (got.Count > 1) got.RemoveAt(got.Count - 1);
-                if (hits.Length > 0) { each = got.Where(g => g > 0).GroupBy(g => g).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).Select(g => g.Key).FirstOrDefault(); few = got.Count(g => g < each); missing = got.Sum(g => Math.Max(0, each - g)); }
+                int hits = landed.Count(l => Array.IndexOf(r.Hits, l.Skill) >= 0); var got = Got(full, landed, r);
+                if (hits > 0) { each = Usual(got); Even(got, each); few = got.Count(g => g < each); missing = got.Sum(g => Math.Max(0, each - g)); }
             }
             all.Add(new(r, full.Length, mine.Count(m => m.Value == 0), -mine.Where(m => m.Value < 0).Sum(m => m.Value), sorted[sorted.Length / 2], worst.Gap, worst.At, full.Average(m => (double)m.Value), full.Max(m => m.Value), r.Top == 0 ? 0 : full.Count(m => m.Value >= r.Top), each, few, missing));
         }
         return all;
     }
+
+    /// <summary>The blows that came after each time it was spent. The last one can be cut by the end of the fight: it does not count.</summary>
+    static List<int> Got(Mark[] full, (float At, int Skill)[] landed, Rule r)
+    {
+        var hits = landed.Where(l => Array.IndexOf(r.Hits, l.Skill) >= 0).Select(l => l.At).OrderBy(t => t).ToArray(); var got = new List<int>();
+        for (int i = 0; i < full.Length; i++) { float from = full[i].At + .02f, to = Math.Min(i + 1 < full.Length ? full[i + 1].At + .02f : float.MaxValue, from + 3); got.Add(hits.Count(t => t >= from && t < to)); }
+        if (got.Count > 1) got.RemoveAt(got.Count - 1);
+        return got;
+    }
+    static int Usual(List<int> got) => got.Where(g => g > 0).GroupBy(g => g).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).Select(g => g.Key).FirstOrDefault();
+    /// <summary>The first blows can arrive just before the counter goes down: what one has too many belongs to the next one.</summary>
+    static void Even(List<int> got, int each) { for (int i = 0; i + 1 < got.Count; i++) if (got[i] > each && got[i + 1] < each) { int move = Math.Min(got[i] - each, each - got[i + 1]); got[i] -= move; got[i + 1] += move; } }
+    /// <summary>When it was spent and fewer blows than usual came.</summary>
+    internal static (float At, int Came)[] ShortAt(Mark[] marks, (float At, int Skill)[] landed, Rule r, int each) { var full = marks.Where(m => m.Value > 0).ToArray(); var got = Got(full, landed, r); Even(got, each); return got.Select((g, i) => (g, full[i].At)).Where(x => x.g < each).Select(x => (x.At, x.g)).ToArray(); }
 }
 
 public sealed partial class MeterDetail
@@ -87,6 +98,7 @@ public sealed partial class MeterDetail
     static void CycleCards(StackPanel p, DetailData d)
     {
         if (d.Cycles?.Invoke() is { Count: > 0 } all) foreach (var c in all) p.Children.Add(CycleCard(c, d));
+        ChangedCards(p, d);
         if (KeepCard(d) is { } k) p.Children.Add(k);
     }
     static Border CycleBox(UIElement e) => new() { Child = e, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 0, 0, 8) };
@@ -94,7 +106,7 @@ public sealed partial class MeterDetail
 
     static UIElement CycleCard(Cycles.Summary c, DetailData d)
     {
-        var s = new StackPanel(); var r = c.Rule; bool takes = r.Full == 0;
+        var s = new StackPanel(); var r = c.Rule; bool takes = r.Full == 0; var own = r.Hits.Length > 0 ? d.Cuts?.Invoke() : null;
         var head = new StackPanel { Orientation = Orientation.Horizontal }; head.Children.Add(Icon(d.Names?.SkillIcon(r.Gives) ?? "", r.Name, 20)); head.Children.Add(Txt(r.Name, 13, Styles.Ink, FontWeights.SemiBold));
         var times = Txt(r.Top > 0 ? T($"salió {c.Times} veces", $"came out {c.Times}×") : takes ? T($"explotó {c.Times} veces", $"blew up {c.Times}×") : T($"se llenó {c.Times} veces", $"filled up {c.Times}×"), 12.5, Styles.Accent, FontWeights.SemiBold);
         times.Margin = new Thickness(10, 0, 0, 0); times.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(times); s.Children.Add(head);
@@ -105,11 +117,14 @@ public sealed partial class MeterDetail
         Box(T("Espera más larga", "Longest wait"), T($"{c.Longest:0.0} s", $"{c.Longest:0.0} s"), Styles.Ink);
         if (r.Top > 0) { double full = (double)c.AtTop / c.Times; Box(T("Ondas por bola", "Waves per ball"), T($"{c.Average:0} de {r.Top}", $"{c.Average:0} of {r.Top}"), Styles.Ink); Box(T($"Con las {r.Top}", $"With all {r.Top}"), Pct(full), full >= .85 ? FineInk : Styles.Ink); }
         else if (takes) { Box(T("Golpes por flecha", "Hits per arrow"), $"{c.Average:0}", Styles.Ink); Box(T("La mejor", "The best"), $"{c.Best}", FineInk); }
-        if (r.Cap > 0) Box(T("Cargas perdidas", "Charges lost"), c.Lost.ToString("N0"), c.Lost == 0 ? FineInk : LossInk);
+        if (r.Cap > 0) Box(T("Thundrage de más", "Thundrage over"), (own?.Lost ?? c.Lost).ToString("N0"), (own?.Lost ?? c.Lost) == 0 ? FineInk : "#FFD479");
         if (c.Each > 0) Box(T("Incompletos", "Came short"), c.Short == 0 ? "0" : $"{c.Short} · {Pct((double)c.Short / c.Times)}", c.Short == 0 ? FineInk : LossInk);
         if (r.Ready != 0 && d.Buffs?.Buffs.GetValueOrDefault(r.Ready) is { Times: > 0 } w) Box(T("Tarda en usarlo", "Time to use it"), $"{w.Seconds / w.Times:0.0} s", Styles.Ink);
         s.Children.Add(g);
-        var say = new List<string> { T($"La espera más larga empezó en {MeterLook.Clock(c.LongestAt)}: puede ser una mecánica o una pausa del jefe.", $"The longest wait began at {MeterLook.Clock(c.LongestAt)}: it can be a mechanic or a pause of the boss.") };
+        // Volt Surge stops the cycle by itself: that wait is neither the boss nor a mistake.
+        bool volt = own != null && own.Waits.Any(w => w.Volt && Math.Abs(w.At - c.LongestAt) < .15);
+        var say = new List<string> { volt ? T($"La espera más larga empezó en {MeterLook.Clock(c.LongestAt)}: usó Volt Surge, es normal.", $"The longest wait began at {MeterLook.Clock(c.LongestAt)}: Volt Surge was used, it is normal.") : T($"La espera más larga empezó en {MeterLook.Clock(c.LongestAt)}: puede ser una mecánica o una pausa del jefe.", $"The longest wait began at {MeterLook.Clock(c.LongestAt)}: it can be a mechanic or a pause of the boss.") };
+        if (own is { Lost: > 0 }) say.Insert(0, T("Le sobró Thundrage por el orden de sus skills, no es daño perdido. El detalle está en Habilidades, en el botón «Daño perdido».", "Thundrage was left over because of the order of the skills, it is not damage lost. See Skills, the “Damage lost” button."));
         if (c.Missing > 0)
         {
             long lost = Worth(c, d);
