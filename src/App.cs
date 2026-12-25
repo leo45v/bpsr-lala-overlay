@@ -452,6 +452,7 @@ public partial class App : Application
             File.WriteAllText(Path.Combine(a[1], "result.txt"), r); return;
         }
         if (Array.IndexOf(a, "--after") is >= 0 and var q && q + 1 < a.Length && int.TryParse(a[q + 1], out int previous)) try { Process.GetProcessById(previous).WaitForExit(15000); } catch { }
+        if (a.Length > 5 && a[0] == "--test-glide") { MeterPanel.TestGlide(a[1], int.Parse(a[2]), int.Parse(a[3]), a[4] == "1", a[5] == "1"); return; }
         bool photo = a.Length > 1 && a[0] == "--photo";
         using var mx = new Mutex(true, photo ? "LalaOverlayPhoto" : "LalaOverlayBPSR", out bool only);
         if (!only && !a.Contains("--no-npcap")) { ShowRunning(); return; }
@@ -459,14 +460,16 @@ public partial class App : Application
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-    /// <summary>Opened twice: brings up the window that is already there, but never on top of the game.</summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+    static readonly int OpenAgain = RegisterWindowMessage("LalaOverlayOpenAgain");
+    /// <summary>Opened twice: brings up the window that is already there, but never on top of the game. The other one is asked to show itself: shown from here while it is in the tray, it would not draw and stay black.</summary>
     static void ShowRunning()
     {
         if (GameInFront()) return;
         var h = FindWindow(null, AppTitle);
-        if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
+        if (h != IntPtr.Zero) { AllowSetForegroundWindow(-1); PostMessage(h, OpenAgain, IntPtr.Zero, IntPtr.Zero); }
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
@@ -551,12 +554,14 @@ public partial class App : Application
         MainWindow = panel; ApplyWindowScale();
         panel.SizeChanged += (_, _) => { if (panel.WindowState == WindowState.Normal) { windowW = panel.ActualWidth; windowH = panel.ActualHeight; } };
         if (a.Contains("--quiet")) { panel.ShowActivated = false; panel.WindowState = WindowState.Minimized; } // does not take the focus away from the game
+        if (a.Contains("--no-panels")) overlaysHidden = true; // test: nothing over the game
         panel.SourceInitialized += (_, _) =>
         {
             var s = (HwndSource)PresentationSource.FromVisual(panel);
             DarkTitle(s.Handle);
             RegisterHotKey(s.Handle, 1, 6, 0x4D); RegisterHotKey(s.Handle, 2, 6, 0x48); // Ctrl+Shift+M: edit over the game; Ctrl+Shift+H: hide or show all panels
-            s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == 0x312) { if (w == (IntPtr)2) overlaysHidden = !overlaysHidden; else ToggleMove(); ok = true; } return IntPtr.Zero; });
+            s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == OpenAgain) { FromTray(); ok = true; } if (m == 0x18 && w != IntPtr.Zero && inTray) Dispatcher.BeginInvoke(FromTray); // shown by another program (an older copy of this one) while in the tray: it would stay black
+                if (m == 0x312) { if (w == (IntPtr)2) overlaysHidden = !overlaysHidden; else ToggleMove(); ok = true; } return IntPtr.Zero; });
         };
         panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; Dispatcher.BeginInvoke(AskClose); } };
         panel.Closed += (_, _) => { if (!a.Contains("--photo")) SaveSizes(); SaveMyStats(); tray?.Dispose(); SavePeople(); capture.Halt(); foreach (var w in Panels) w.Close(); };
@@ -1045,9 +1050,18 @@ public partial class App : Application
             tray.ContextMenuStrip = menu;
             tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) FromTray(); };
         }
-        tray.Visible = true; panel.Hide();
+        tray.Visible = true; panel.Hide(); inTray = true;
     }
-    void FromTray() => Dispatcher.Invoke(() => { panel.Show(); panel.WindowState = WindowState.Normal; panel.Activate(); if (tray != null) tray.Visible = false; });
+    bool inTray;
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+    void FromTray() => Dispatcher.Invoke(() => { if (inTray) { inTray = false; ShowWindow(new WindowInteropHelper(panel).Handle, 0); } panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; if (!startArgs.Contains("--no-panels")) panel.Activate(); if (tray != null) tray.Visible = false; Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, Redraw); });
+    /// <summary>Back from the tray the window can stay undrawn until its size changes: one pixel more, and back.</summary>
+    void Redraw()
+    {
+        if (panel.WindowState != WindowState.Normal || !panel.IsVisible) return;
+        double w = panel.ActualWidth; panel.Width = w + 1;
+        var back = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) }; back.Tick += (_, _) => { back.Stop(); if (Math.Abs(panel.ActualWidth - w - 1) < 1) panel.Width = w; }; back.Start();
+    }
 
     static bool IsInside(DependencyObject d, DependencyObject parent) { for (; d != null; d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d == parent) return true; return false; }
     System.Windows.Shapes.Ellipse titleDot; TextBlock titleState;
@@ -1722,10 +1736,10 @@ static class Replay
             if (liveAt > 0 && t - first > liveAt) { App.MeterReplayPhoto(m, meterOut); Environment.Exit(0); } // test: the meter in the middle of a fight
             if (tracked != null && t0 != 0 && (int)(t - t0) != trackSecond)
             {
-                trackSecond = (int)(t - t0); m.MyBuffs(buffs); var st = m.MyStats.Values;
+                trackSecond = (int)(t - t0); m.MyBuffs(buffs); var on = buffs.Select(b => b.Id).ToHashSet(); var st = m.MyStats.Values;
                 double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
                 track.WriteLine($"{trackSecond} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
-                string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, 2, t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
+                string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, Tracking.ChargesNow(id, 2, on.Contains, cd), t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
             }
             if (m.Look() is { } f && f.Turn() is { } gi) turns.WriteLine($"{t - t0:0.00};{f.Room};{gi:0.0};{f.DistanceLeft:0.0};{f.Facing:0};{f.Search};{f.Climb:0.0};{f.Cooldown:0.0};{f.Step}");
             k++;

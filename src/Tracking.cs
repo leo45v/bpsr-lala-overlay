@@ -123,6 +123,19 @@ public static class Tracking
         return have >= cap ? (cap, 0, each / speed / 1000) : (have, ((have + 1) * each - progress) / speed / 1000, each / speed / 1000);
     }
 
+    /// <summary>
+    /// Skills that have one more charge only with a talent or an emblem factor. The game's table gives the most they can have, not what each one has:
+    /// without it a full Volt Surge comes with 45 s passed, one charge, and not 90.
+    /// </summary>
+    static readonly Dictionary<int, (int Alone, int With)> MoreCharges = new() { [1730] = (1, 3050460), [1616] = (1, 2208550), [2420] = (1, 3054510) };
+    /// <summary>How many charges a skill has now. What the game says has passed of its cooldown is never more than it can hold: with more than expected, that counts.</summary>
+    public static int ChargesNow(int skill, int most, Func<int, bool> has, World.Cooldown c)
+    {
+        if (!MoreCharges.TryGetValue(skill, out var m)) return most;
+        int n = m.Alone + (has(m.With) ? 1 : 0);
+        return c.Kind == 1 && c.Duration > 0 ? Math.Clamp((c.Passed + c.Duration - 1) / c.Duration, n, m.Alone + 1) : n;
+    }
+
     public static string Seconds(double s) => s >= 60 ? $"{(int)s / 60}:{(int)s % 60:00}" : s >= 10 ? $"{Math.Ceiling(s):0}" : $"{Math.Ceiling(s * 10) / 10:0.0}";
 }
 

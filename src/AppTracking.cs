@@ -141,8 +141,8 @@ public partial class App
                 }
                 else
                 {
-                    int ready = Math.Max(1, it.Charges); double left = 0, each = 0;
-                    if (world.TryCooldown(it.Id, out var c)) (ready, left, each) = Tracking.Cooldown(c, it.Charges, now, cdReduction, cdBoost, 0);
+                    bool known = world.TryCooldown(it.Id, out var c); int most = Tracking.ChargesNow(it.Id, it.Charges, buffNow.ContainsKey, c), ready = Math.Max(1, most); double left = 0, each = 0;
+                    if (known) (ready, left, each) = Tracking.Cooldown(c, most, now, cdReduction, cdBoost, 0);
                     if (left > 0) anyCooling = true;
                     if (first)
                     {
@@ -151,7 +151,7 @@ public partial class App
                         readyBefore[it.Id] = ready;
                     }
                     if (b.HideOnCooldown && ready == 0) continue;
-                    cells.Add(new(it.Icon, it.Name, it.Charges > 1 ? ready.ToString() : "", left > 0 ? Tracking.Seconds(left) : "", each > 0 && left > 0 ? left / each : 0, false, ready == 0, ready > 0, true));
+                    cells.Add(new(it.Icon, it.Name, most > 1 ? ready.ToString() : "", left > 0 ? Tracking.Seconds(left) : "", each > 0 && left > 0 ? left / each : 0, false, ready == 0, ready > 0, true));
                 }
             }
         }
@@ -435,7 +435,7 @@ public partial class App
             g.Children.Add(IconBox(it.Icon, it.Name, 30));
             var words = new StackPanel { Margin = new Thickness(10, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
             words.Children.Add(new TextBlock { Text = it.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
-            words.Children.Add(new TextBlock { Text = it.IsSkill ? (it.Charges > 1 ? T($"Skill · {it.Charges} cargas · {it.Id}", $"Skill · {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
+            words.Children.Add(new TextBlock { Text = it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
             g.Children.Add(words);
             var m = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             if (bar.Tracks == 3) m.Children.Add(new TextBlock { Text = T("En la party no hay avisos: solo se ve en la barra.", "No alerts for the party: it only shows on the bar."), FontSize = 11.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center });

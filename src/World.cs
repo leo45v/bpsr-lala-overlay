@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public long Uuid; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public long Uuid, TopHp; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -344,6 +344,9 @@ public partial class World
     void ReadAttributes(Entity e, ReadOnlySpan<byte> d)
     {
         readStats.Clear();
+    /// <summary>A monster whose sheet never came (the game sends it once, on entering: the app was opened later, or it was lost). If its fight is seen from the start, the most life it had is its whole life.</summary>
+    static bool Unseen(Entity e) => !e.Known && !IsPlayer(e.Uuid);
+
         var r = new Pb(d);
         while (r.Next())
         {
@@ -351,11 +354,11 @@ public partial class World
             ReadAttribute(r.Payload, out int id, out var v);
             if (id == 10) e.Id = (int)Pb.Varint(v);
             else if (id == 1) { int q0 = 0; int length = (int)Pb.Varint(v, ref q0); if (length > 0 && q0 + length <= v.Length) { var s = System.Text.Encoding.UTF8.GetString(v.Slice(q0, length)); e.Label = BotNames.GetValueOrDefault(s, s); } }
-            else if (id == 100) { e.Using = (int)Pb.Varint(v); if (e.ClassId == 0 && meter != null) Casting(e, e.Using); }
+            else if (id == 100) { e.Using = (int)Pb.Varint(v); if (e.ClassId == 0 && meter != null) { if (e.Using != 0 && !IsPlayer(e.Uuid) && Math.Max(e.Hp, e.MaxHp) >= 500_000_000) { int who = meter.BossBySkill(e.Id, e.Using); if (e.Id == 0) e.Id = who; } Casting(e, e.Using); } }
             else if (id == 450) e.Aim = (long)Pb.Varint(v); // who a monster is on
             else if (id == 442) e.BreakMax = (long)Pb.Varint(v); // the break bar: full, and what is left (0: broken)
             else if (id == 443) Breaking(e, (long)Pb.Varint(v));
-            else if (id == 104) e.Combat = Pb.Varint(v) != 0; // in combat: the game sets it on the first hit and clears it when combat is over
+            else if (id == 104) { e.Combat = Pb.Varint(v) != 0; if (Unseen(e) && e.Combat == true) { e.FromStart = true; e.MaxHp = Math.Max(e.MaxHp, e.TopHp); } } // in combat: the game sets it on the first hit and clears it when combat is over
             else if (id == 200 && meter != null) { e.Gear = ReadGear(v); if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
             else if (id == 116 && meter != null && RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]);
             else if (id == 116 && meter != null) e.SkillList = ReadSkillList(v);
@@ -369,7 +372,7 @@ public partial class World
             else if (id == 10000) e.Level = (long)Pb.Varint(v);
             else if (id == 10070) e.SeasonLevel = (long)Pb.Varint(v);
             else if (id == 10030) e.Power = (long)Pb.Varint(v);
-            else if (id == 11310) e.Hp = (long)Pb.Varint(v);
+            else if (id == 11310) { e.Hp = (long)Pb.Varint(v); if (Unseen(e)) { e.TopHp = Math.Max(e.TopHp, e.Hp); if (e.FromStart) e.MaxHp = e.TopHp; } }
             else if (id == 11320) e.MaxHp = (long)Pb.Varint(v);
             else if (Stats.IsStat(id) || id == FlatCooldown) readStats.Add((id, Pb.Varint(v)));
             else if (id == 52)
@@ -415,7 +418,9 @@ public partial class World
         var r = new Pb(d);
         while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num; else if (r.Field == 6) created = r.Num; else if (r.Field == 11) duration = (int)r.Num; else if (r.Field == 7) by = r.Num;
         // A boss's hard enrage timer ("Power Seal"): when it runs out the boss gets "Power Release".
-        if (EnrageTimers.TryGetValue(id, out double table) && (duration > 0 || table > 0)) { Skew(created); e.EnrageTotal = duration > 0 ? duration / 1000.0 : table; e.EnrageAt = (created > 0 ? Local(created) : Clock()) + e.EnrageTotal; }
+        // In the harder event fights it is a buff the table does not have: there, any long countdown the boss carries that no player put on it.
+        bool eventEnrage = id != 0 && duration is >= 150_000 and <= 900_000 && meter != null && !IsPlayer(e.Uuid) && !IsPlayer(by) && meter.IsEventBoss(e.Id, Math.Max(e.Hp, e.MaxHp));
+        if (EnrageTimers.TryGetValue(id, out double table) && (duration > 0 || table > 0) || eventEnrage) { Skew(created); e.EnrageTotal = duration > 0 ? duration / 1000.0 : table; e.EnrageAt = (created > 0 ? Local(created) : Clock()) + e.EnrageTotal; }
         if (id != 0 && meter != null && Charges.Counts(id) && IsPlayer(e.Uuid)) meter.Charge(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, Clock());
         if (id != 0 && meter != null && Cycles.Counts(id) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, false, Clock()); // a new one starts from none
         if (id != 0 && meter != null && Conditions.Counts(id)) { if (id != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, id, stacks, Clock()); } else if (IsPlayer(by)) { (e.CursedBy ??= new())[instance] = by; meter.Sign(by, id, stacks, Clock()); } }

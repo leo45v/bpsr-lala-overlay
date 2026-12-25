@@ -53,6 +53,7 @@ public partial class App
             detailOf = mine; ShowDetail();
             if (meterDetail != null) { meterDetail.Tab = 0; meterDetail.OpenSkill = id; meterDetail.Set(meterDetail.Last); }
         };
+        meterPanel.Glides = true;
         meterPanel.HistoryClicked = () => { meterHistory = !meterHistory; if (meterHistory) ListSaved(); DrawMeter(true); };
         meterPanel.FightClicked = i => { if (i >= FromDisk) { OpenSaved(i - FromDisk); return; } picked = i < 0 ? null : world.ReadMeter(m => i < m.Past.Count ? m.Past[i] : null); opened = null; meterHistory = false; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.LockClicked = () => { MeterLook.Locked = !MeterLook.Locked; MeterLook.Save(); meterWin.Clickable = !MeterLook.Locked; meterPanel.NoticeUntil = Environment.TickCount64 + 2500; DrawMeter(true); };
@@ -85,7 +86,7 @@ public partial class App
 
     // The ping, every 5 s while the meter is on screen: the game's own; if it is not known, a plain echo to its server, like the ping command.
     /// <summary>Milliseconds between refreshes of the meter.</summary>
-    static int MeterEvery => light ? Math.Max(1000, MeterLook.RefreshMs[MeterLook.Refresh]) : MeterLook.RefreshMs[MeterLook.Refresh];
+    static int MeterEvery => light ? Math.Max(500, MeterLook.RefreshMs[MeterLook.Refresh]) : MeterLook.RefreshMs[MeterLook.Refresh];
     int meterPing = -1; bool pinging;
     async void PingServer()
     {
@@ -137,7 +138,8 @@ public partial class App
             if (Environment.TickCount64 - meterErrorAt > 60000) { meterErrorAt = Environment.TickCount64; try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} meter\n{x}\n\n"); } catch { } }
             picked = null; opened = null; return;
         }
-        meterPanel.View = v; meterPanel.Opacity = MeterLook.Opacity; meterPanel.Refresh(now);
+        meterPanel.View = v; meterPanel.GlideEvery = (light ? 66 : 40) * (v.Rows.Count > 8 ? 2 : 1); // a raid is more to draw: half as often
+        meterPanel.Opacity = MeterLook.Opacity; meterPanel.Refresh(now);
         if (detailOf != 0 && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0) ShowDetail();
     }
 

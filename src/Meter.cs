@@ -359,7 +359,7 @@ public sealed class Meter
 
     /// <summary>The class a basic or expertise skill belongs to, by its number (0: not one of those).</summary>
     public static int ClassOfSkill(int id) => id is < 1200 or > 2499 ? 0 : (id / 100) switch { 17 => 1, 12 => 2, 16 => 3, 14 => 4, 15 => 5, 19 => 9, 22 => 11, 24 => 12, 23 => 13, _ => 0 };
-    public string SkillName(int id, bool buff) => buff ? BuffNames.GetValueOrDefault(id) ?? SkillNames.GetValueOrDefault(id).Name ?? $"#{id}" : SkillNames.GetValueOrDefault(id).Name ?? BuffNames.GetValueOrDefault(id) ?? $"#{id}";
+    public string SkillName(int id, bool buff) => buff ? BuffNames.GetValueOrDefault(id) ?? SkillNames.GetValueOrDefault(id).Name ?? EventSkill(id) ?? $"#{id}" : SkillNames.GetValueOrDefault(id).Name ?? BuffNames.GetValueOrDefault(id) ?? EventSkill(id) ?? $"#{id}";
     /// <summary>Skill → the imagine it belongs to (negative: a passive of the imagine, damage only).</summary>
     public readonly Dictionary<int, int> ImagineOf = new();
     public string SkillIcon(int id) => SkillNames.GetValueOrDefault(id).Icon ?? "";
@@ -369,6 +369,31 @@ public sealed class Meter
     static readonly Dictionary<int, string> EventBosses = new() { [940111] = "Ultimate Cabbage Blaster", [940113] = "Muku Commander", [940118] = "Icefire Goblin Mage" };
     /// <summary>The places of that event.</summary>
     static readonly Dictionary<int, string> EventScenes = new() { [9406] = "Subjugation: Ultimate Cabbage Blaster", [9407] = "Subjugation: Muku Commander", [9408] = "Subjugation: Icefire Goblin Mage" };
+    /// <summary>The bosses of the event by their skills (all but the last two figures): with another difficulty they can be another monster, and without its sheet that is all there is to know it by.</summary>
+    static readonly Dictionary<int, int> SkillBosses = new() { [9401] = 940101, [9402] = 940105, [9403] = 940108, [9407] = 940118, [9408] = 940119 };
+    readonly Dictionary<int, int> bySkill = new();
+    /// <summary>What the skills of the event bosses do. The tables have no name for them: this is what they did in recorded fights (whom they hit, how hard and how long after the cast began).</summary>
+    static string EventSkill(int id) => id switch
+    {
+        940104 or 940152 or 940304 or 940354 => Language.T("Golpe fuerte al tanque", "Heavy hit on the tank"), // one player, up to 1.85M, 3 s in
+        940305 => Language.T("Cambio de fase: daño a todos", "Phase change: hits everyone"),
+        940107 => Language.T("Empieza daño constante", "Steady damage begins"), // from then on, everybody every 5 s
+        852501 or 852509 or 852515 => Language.T("Daño constante", "Steady damage"),
+        940204 => Language.T("Golpe fuerte, luego daño constante", "Heavy hit, then steady damage"),
+        940102 or 940202 or 940702 or 940804 => Language.T("Ataque esquivable", "Attack to dodge"), // hits hard, almost nobody
+        940704 => Language.T("Daño a todos", "Hits everyone"),
+        940707 or 940806 => Language.T("Fase especial", "Special phase"), // 26 to 29 s
+        _ => null,
+    };
+    /// <summary>A boss the tables do not have.</summary>
+    public bool IsEventBoss(int monster, long life) => !Monsters.ContainsKey(monster) && (EventBosses.ContainsKey(monster) || life >= BossLifeFrom);
+    /// <summary>Which boss of the event casts this skill (0: none of them).</summary>
+    public int BossBySkill(int monster, int skill)
+    {
+        int who = SkillBosses.GetValueOrDefault(skill / 100); if (who == 0 || monster == who) return who;
+        if (monster != 0 && !Monsters.ContainsKey(monster) && !EventBosses.ContainsKey(monster)) bySkill[monster] = who;
+        return who;
+    }
     /// <summary>Monsters the table does not have (a new event) with the life of a boss: they count as one, without its name.</summary>
     readonly HashSet<int> unnamed = new(); readonly HashSet<long> big = new(); const long BossLifeFrom = 100_000_000;
     int KindOf(int monster, long uuid)

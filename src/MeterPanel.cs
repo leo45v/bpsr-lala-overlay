@@ -210,8 +210,8 @@ public sealed partial class MeterPanel : FrameworkElement
     public void Refresh(bool force = true)
     {
         long t = Environment.TickCount64; int now = View.Stamp();
-        if (!force && now == drawn && t >= NoticeUntil + 1500 && t - drawnAt < 2000) return; // every two seconds anyway, for what the view does not say (a setting, a picture that arrived)
-        drawn = now; drawnAt = t; Width = W; Height = Measure(); InvalidateVisual();
+        if (!force && now == drawn && t >= NoticeUntil + 1500 && t - drawnAt < 2000) { KeepGlide(); return; } // every two seconds anyway, for what the view does not say (a setting, a picture that arrived)
+        drawn = now; drawnAt = t; StartGlide(); Width = W; Height = Measure(); InvalidateVisual();
     }
     double Measure()
     {
@@ -271,7 +271,7 @@ public sealed partial class MeterPanel : FrameworkElement
     protected override void OnRender(DrawingContext d)
     {
         dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        spots.Clear();
+        spots.Clear(); Drawn?.Invoke();
         var accent = Styles.Parse(Styles.Accent);
         double h = Measure();
         int style = MeterLook.Style;
