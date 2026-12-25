@@ -91,6 +91,8 @@ public sealed class Meter
         public long Uuid; public string Name = ""; public int Class; public long Power, Season; public bool Mate;
         public readonly long[] Damage = new long[3];
         public long Heal, Hits, Crits, Lucky, LuckyDamage, Misses, Max, Kills;
+        /// <summary>They are dead right now.</summary>
+        public bool Down;
         public long Taken, TakenHits, TakenMax, TakenCrits, Blocks, Shield, Deaths, Healed;
         public double First = double.NaN, Last, Active;
         public readonly Dictionary<int, Skill> Skills = new(), Wounds = new();
@@ -193,6 +195,8 @@ public sealed class Meter
         public double LastMine = double.NaN;
         /// <summary>When the game said you left combat (no one hit after it: the fight is over 1.5 s after the last hit).</summary>
         public double OutAt = double.NegativeInfinity;
+        /// <summary>At least half of those who were fighting are down (until someone hits again); when the boss fell.</summary>
+        public bool Wiped; public double FellAt = double.NegativeInfinity;
         public double Seconds(int which, double now)
         {
             double a = which == All ? Start : From[which]; if (double.IsNaN(a)) return 1;
@@ -223,7 +227,23 @@ public sealed class Meter
     /// <summary>The game says you are out of combat: the fight ends now instead of after the pause, unless others are still hitting.</summary>
     public void LeftCombat(double t) { if (Now != null && !Now.Ended) Now.OutAt = t; }
     /// <summary>A fight does not end in the middle of a dummy test, however long the pause: its detail would be cut in two.</summary>
-    bool Over(double t) => !(Dummy.Running && !Dummy.Fresh) && (t > Now.EndsAt || CombatBy == 0 && Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5 || t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > (Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : Pause));
+    bool Over(double t)
+    {
+        if (Dummy.Running && !Dummy.Fresh) return false;
+        if (t > Now.EndsAt) return true;
+        // Between two phases a boss can be gone or back at full life, and the game can say you left combat: with most of the group standing, it is not over yet. Only for bosses the table does not know: with the others the attempts are told apart well already.
+        bool phase = Unnamed(Now) && !Now.Wiped && (!Now.BossKilled || Now.EndsAt < double.MaxValue);
+        if (!phase && CombatBy == 0 && Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5) return true;
+        double wait = Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : phase ? PhasePause : Pause;
+        return t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > Math.Max(wait, Pause);
+    }
+    bool Unnamed(Fight f) => f.BossUuid != 0 && unnamed.Contains(f.Targets[f.BossUuid].Id);
+    /// <summary>How long a boss that is gone, or back at full life, is waited for, if the group did not die.</summary>
+    public const double PhasePause = 60;
+    /// <summary>After a pause, whether a hit is still of the same fight: on its boss (or the same one appeared again), or with the boss still there. Anything else is another fight.</summary>
+    bool SameFight(Fight f, long target, int id) => !Unnamed(f) || target == f.BossUuid || id != 0 && f.Targets[f.BossUuid].Id == id || !f.Fallen.Contains(f.BossUuid) && LifeOf?.Invoke(f.BossUuid).Hp > 0;
+    /// <summary>The boss of this fight that is still alive, the most hit one (0: none).</summary>
+    long OtherBoss(Fight f) { long best = 0, most = -1; foreach (var (u, x) in f.Targets) if (x.Kind == 2 && x.Damage > most && !f.Fallen.Contains(u) && StillThere?.Invoke(u) == true) { best = u; most = x.Damage; } return best; }
     public Fight Now;
     /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
     public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
@@ -334,6 +354,7 @@ public sealed class Meter
             if (byName.TryGetValue(root, out int iid)) ImagineOf[sid] = sk.Name.Contains("(Passive)") ? -iid : iid;
         }
         foreach (var iid in Imagines.Keys) ImagineOf[iid] = iid;
+        for (int sc = 9401; sc <= 9410; sc++) Scenes.TryAdd(sc, (EventScenes.GetValueOrDefault(sc, "Subjugation"), "", true));
     }
 
     /// <summary>The class a basic or expertise skill belongs to, by its number (0: not one of those).</summary>
@@ -343,12 +364,25 @@ public sealed class Meter
     public readonly Dictionary<int, int> ImagineOf = new();
     public string SkillIcon(int id) => SkillNames.GetValueOrDefault(id).Icon ?? "";
     public int KindOf(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Kind : 0;
-    public string MonsterName(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Name : "";
+    public string MonsterName(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Name : EventBosses.TryGetValue(monster, out var own) ? own : unnamed.Contains(monster) ? Language.T("Jefe", "Boss") : "";
+    /// <summary>The bosses of the Subjugation event, which the tables do not have yet, with the names the game shows. They pause between phases, so they are treated as the ones the table does not know.</summary>
+    static readonly Dictionary<int, string> EventBosses = new() { [940111] = "Ultimate Cabbage Blaster", [940113] = "Muku Commander", [940118] = "Icefire Goblin Mage" };
+    /// <summary>The places of that event.</summary>
+    static readonly Dictionary<int, string> EventScenes = new() { [9406] = "Subjugation: Ultimate Cabbage Blaster", [9407] = "Subjugation: Muku Commander", [9408] = "Subjugation: Icefire Goblin Mage" };
+    /// <summary>Monsters the table does not have (a new event) with the life of a boss: they count as one, without its name.</summary>
+    readonly HashSet<int> unnamed = new(); readonly HashSet<long> big = new(); const long BossLifeFrom = 100_000_000;
+    int KindOf(int monster, long uuid)
+    {
+        if (Monsters.TryGetValue(monster, out var m)) return m.Kind;
+        if (Now is { Ended: false, BossUuid: not 0 } && !Unnamed(Now)) return 0; // with a boss it knows, the others are its helpers
+        if (EventBosses.ContainsKey(monster) || big.Contains(uuid) || LifeOf?.Invoke(uuid) is { } l && Math.Max(l.Hp, l.Max) >= BossLifeFrom) { unnamed.Add(monster); big.Add(uuid); return 2; } // once a boss, always one, however little life it has left
+        return 0;
+    }
 
     /// <summary>The fight that is going on, or a new one.</summary>
-    Fight Current(double t, int? scene)
+    Fight Current(double t, int? scene, long target, int id)
     {
-        if (Now != null && !Now.Ended && (Over(t) || scene != null && Now.Scene != null && scene != Now.Scene)) End(); // another place: another fight
+        if (Now != null && !Now.Ended && (Over(t) || t - Now.Last > (Now.BossKilled ? 1.5 : Pause) && !(Dummy.Running && !Dummy.Fresh) && !SameFight(Now, target, id) || scene != null && Now.Scene != null && scene != Now.Scene)) End(); // another place: another fight
         if (Now == null || Now.Ended) { Now = new Fight { Start = t, Last = t, Scene = scene }; }
         return Now;
     }
@@ -372,7 +406,7 @@ public sealed class Meter
     readonly Dictionary<int, bool> dummies = new();
     /// <summary>Whether a monster is a training dummy (by its name).</summary>
     public bool IsDummy(int monster) { if (!dummies.TryGetValue(monster, out bool d)) dummies[monster] = d = MonsterName(monster).Contains("Dummy", StringComparison.OrdinalIgnoreCase); return d; }
-    public void Clear() { Now = null; Past.Clear(); Seen.Clear(); Version++; }
+    public void Clear() { Now = null; Past.Clear(); Seen.Clear(); big.Clear(); Version++; }
 
     /// <summary>One hit, as the game sends it inside a change of the entity hit.</summary>
     public readonly record struct Hit(long Target, int TargetId, bool TargetIsPlayer, long Attacker, long Source, int Skill, bool Buff, long Value, bool LuckyOnly,
@@ -477,11 +511,11 @@ public sealed class Meter
             long tested = IsMe?.Invoke(h.Attacker) == true && Dummy.Has(0) ? 0 : h.Attacker; bool testing = Dummy.Has(tested) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64);
             // Somebody else's hits may not have been kept until now: their test starts a fight of its own, so its detail is whole.
             if (testing && Dummy.Fresh && Now is { Ended: false } && (Dummy.Party.Count > 1 ? Now.People.Values.Any(p => p.Hits > 0) : tested != 0 && Now.People.TryGetValue(h.Attacker, out var before) && before.Hits > 0)) End();
-            var fight = Current(t, scene); if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
-            bool mine = IsMe?.Invoke(h.Attacker) == true;
+            var fight = Current(t, scene, h.Target, h.TargetId); fight.Wiped = false; if (t - fight.Last > Pause) fight.Idle += t - fight.Last; fight.Last = t;
+            bool mine = IsMe?.Invoke(h.Attacker) == true, fell = false;
             if (mine) fight.LastMine = t;
             if (testing) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly, tested);
-            int kind = KindOf(h.TargetId);
+            int kind = KindOf(h.TargetId, h.Target);
             var g = Person(fight, h.Attacker, who); if (testing && !mine) g.Tested = true;
             if (double.IsNaN(g.First)) g.First = t; else if (t - g.Last <= 3) g.Active += t - g.Last;
             g.Last = t;
@@ -500,7 +534,7 @@ public sealed class Meter
             if (kept && g.Log.Count < (mine ? MostHits : MostHitsOthers)) g.Log.Add(new((float)(t - fight.Start), h.Skill, (uint)Math.Clamp(h.Value, 0, uint.MaxValue), (byte)((h.Crit ? 1 : 0) | (h.Lucky && !h.LuckyOnly ? 2 : 0) | (h.LuckyOnly ? 4 : 0) | (h.Buff ? 8 : 0))));
             s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
             g.Max = Math.Max(g.Max, h.Value); s.Max = Math.Max(s.Max, h.Value);
-            if (h.Killed) { g.Kills++; if (kind == 2) { fight.EndsAt = t + 1.5; fight.Fallen.Add(h.Target); } } // the boss fell: what comes after is another fight
+            if (h.Killed) { g.Kills++; if (kind == 2) { fell = true; fight.Fallen.Add(h.Target); } }
             g.Used(h.Skill, t, fight.Start);
             int sec = (int)(t - fight.Start); if (sec < 3600) { while (g.PerSecond.Count <= sec) g.PerSecond.Add(0); g.PerSecond[sec] += h.Value; }
             bool passive = imagine < 0; imagine = Math.Abs(imagine);
@@ -514,7 +548,11 @@ public sealed class Meter
             }
             var tg = fight.Targets.GetValueOrDefault(h.Target, (h.TargetId, kind, 0));
             fight.Targets[h.Target] = (h.TargetId, kind, tg.Item3 + h.Value);
-            if (kind == 2 && (fight.BossUuid == 0 || fight.Targets[h.Target].Item3 > fight.Targets.GetValueOrDefault(fight.BossUuid).Item3)) fight.BossUuid = h.Target;
+            // It had fallen, but it is back for another phase (what still ticks on it right after does not count).
+            if (kind == 2 && !h.Killed && fight.BossKilled && t - fight.FellAt > 1.5 && (h.Target == fight.BossUuid || h.TargetId != 0 && fight.Targets[fight.BossUuid].Id == h.TargetId)) { fight.Fallen.Remove(fight.BossUuid); fight.Fallen.Remove(h.Target); fight.BossUuid = h.Target; fight.EndsAt = double.MaxValue; }
+            if (kind == 2 && !fight.Fallen.Contains(h.Target) && (fight.BossUuid == 0 || fight.Targets[h.Target].Item3 > fight.Targets.GetValueOrDefault(fight.BossUuid).Item3)) fight.BossUuid = h.Target;
+            // A boss fell: with another one still alive (two bosses together) the fight goes on with that one; if not, what comes after is another fight.
+            if (fell) { long next = OtherBoss(fight); if (next != 0) fight.BossUuid = next; else { if (fight.BossUuid == 0) fight.BossUuid = h.Target; fight.FellAt = t; fight.EndsAt = t + (unnamed.Contains(h.TargetId) ? PhasePause : 1.5); } } // one the table does not know may come back for another phase
             Version++; return;
         }
         if (!fromPlayer && !h.Heal && h.TargetIsPlayer)
@@ -538,13 +576,14 @@ public sealed class Meter
     }
     static void Put(List<long> list, double at, long v) { int s = (int)at; if (s < 0 || s >= 3600) return; while (list.Count <= s) list.Add(0); list[s] += v; }
     /// <summary>A player got up again.</summary>
-    public void Rose(long u, double t) { if (Now != null && !Now.Ended && Now.People.TryGetValue(u, out var f) && f.Revived.Count < 60) f.Revived.Add(t - Now.Start); }
+    public void Rose(long u, double t) { if (Now != null && !Now.Ended && Now.People.TryGetValue(u, out var f) && f.Revived.Count < 60) f.Revived.Add(t - Now.Start); if (Now != null && Now.People.TryGetValue(u, out var up)) up.Down = false; }
     double Life(long u) => LifeOf?.Invoke(u) is { Max: > 0 } l ? Math.Clamp((double)l.Hp / l.Max, 0, 1) : -1;
 
     /// <summary>A player fell: the hit said so, or the game shows them down (some mechanics kill without a hit). The same fall counts once.</summary>
     public void Fell(long u, double t)
     {
         if (Now == null || Now.Ended || !Now.People.TryGetValue(u, out var f)) return;
+        f.Down = true; int fighting = 0, down = 0; foreach (var p in Now.People.Values) if (p.Hits > 0 && (p.Own || p.Mate)) { fighting++; if (p.Down) down++; } if (down * 2 >= fighting) Now.Wiped = true;
         double at = t - Now.Start;
         if (f.Falls.Count > 0 && at - f.Falls[^1].At < 3) return;
         f.Deaths++;
