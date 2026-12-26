@@ -25,7 +25,7 @@ public sealed class DetailData
     /// <summary>What an Iaido lost (null: another class).</summary>
     public Func<Cuts.Summary> Cuts;
     /// <summary>What an Iaido has that needs something to work (null inside: the fight did not keep it).</summary>
-    public Func<Conditions.Summary> Conditions;
+    public Func<Conditions.Summary> Conditions; public Func<Sigils.Cast[]> Ults;
     /// <summary>Times each of those skills landed, on one enemy or on many (null: a saved fight that did not keep it).</summary>
     public Dictionary<int, long> Landed; public Func<Echoes.Summary> Echo; public Func<float[], float[]> Eaten;
     /// <summary>The name of the finished dummy test it shows, frozen as it ended ("": a fight).</summary>
@@ -73,6 +73,8 @@ public sealed partial class MeterDetail : Border
     public int Tab, OpenSkill;
     /// <summary>How tall the list can get before it scrolls (a normal window lets it grow).</summary>
     public double ListHeight = 330;
+    /// <summary>Test pictures: the list of hits with one skill only.</summary>
+    public void OnlyHits(int skill) => hitLog.Only(skill);
     ScrollViewer scroller; long scrolledUuid = -1; int scrolledTab = -1;
     public DetailData Last => last;
     readonly StackPanel body = new(); readonly HitLog hitLog = new(); readonly DpsGraph graph = new() { Margin = new Thickness(0, 4, 0, 8) };
@@ -276,6 +278,7 @@ public sealed partial class MeterDetail : Border
                 // Its strongest hits: when, how much, and whether they were critical or lucky.
                 var top = new StackPanel { Margin = new Thickness(8, 6, 8, 6) };
                 top.Children.Add(Txt(T("GOLPES MÁS FUERTES", "STRONGEST HITS"), 10, Styles.Soft, FontWeights.SemiBold));
+                var casts = s.Id == Sigils.Ult ? d.Ults?.Invoke() : null;
                 foreach (var h in x.Top)
                 {
                     var line = new Grid { Margin = new Thickness(0, 3, 0, 0) };
@@ -285,6 +288,7 @@ public sealed partial class MeterDetail : Border
                     if (h.Crit) tags.Children.Add(Tag(T("CRÍTICO", "CRIT"), "#FF7A5C"));
                     if (h.Lucky) tags.Children.Add(Tag(T("SUERTE", "LUCKY"), "#5BE08A"));
                     if (!h.Crit && !h.Lucky) tags.Children.Add(Txt(T("normal", "normal"), 11, Styles.Soft));
+                    if (Sigils.Behind(casts, s.Id, h.At, h.Value) is { } charges) tags.Children.Add(Tag(charges, "#F2C230"));
                     var val = Txt(h.Value.ToString("N0"), 12.5, h.Crit ? "#FF7A5C" : Styles.Ink, FontWeights.SemiBold); Grid.SetColumn(val, 2);
                     line.Children.Add(tags); line.Children.Add(val); top.Children.Add(line);
                 }
@@ -699,7 +703,7 @@ public sealed partial class MeterDetail : Border
             p.Children.Add(new TextBlock { Text = d.Me ? T("Esta pelea no tiene los golpes guardados uno por uno.", "This fight does not have its hits saved one by one.") : T("De otros jugadores, los golpes uno por uno se guardan en Stormblade, Twin Striker y Wind Knight. Esta pelea no los tiene.", "For other players, hit by hit is saved for Stormblade, Twin Striker and Wind Knight. This fight does not have it."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap });
             return;
         }
-        (hitLog.Parent as Panel)?.Children.Remove(hitLog); hitLog.Show(d.Log(), d.Names); p.Children.Add(hitLog);
+        (hitLog.Parent as Panel)?.Children.Remove(hitLog); hitLog.Ults = d.Ults?.Invoke(); hitLog.Show(d.Log(), d.Names); p.Children.Add(hitLog);
     }
 
     void Defense(StackPanel p, DetailData d)

@@ -57,6 +57,13 @@ public partial class App
         meterPanel.HistoryClicked = () => { meterHistory = !meterHistory; if (meterHistory) ListSaved(); DrawMeter(true); };
         meterPanel.FightClicked = i => { if (i >= FromDisk) { OpenSaved(i - FromDisk); return; } picked = i < 0 ? null : world.ReadMeter(m => i < m.Past.Count ? m.Past[i] : null); opened = null; meterHistory = false; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.LockClicked = () => { MeterLook.Locked = !MeterLook.Locked; MeterLook.Save(); meterWin.Clickable = !MeterLook.Locked; meterPanel.NoticeUntil = Environment.TickCount64 + 2500; DrawMeter(true); };
+        // Minimized to one line, or open again. Looking at an earlier fight or at the list opens it meanwhile (see DrawMeter).
+        meterPanel.FoldClicked = () =>
+        {
+            MeterLook.Folded = !meterPanel.Folded; MeterLook.Save(); meterHistory = false;
+            if (picked != null || opened != null) { picked = null; opened = null; detailOf = 0; ShowDetail(); }
+            DrawMeter(true);
+        };
         meterPanel.BackClicked = () => { picked = null; opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.ResetClicked = () => { world.ChangeMeter(m => m.Clear()); picked = null; opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.SettingsClicked = () => { panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; panel.Activate(); openPage?.Invoke(MeterPage); };
@@ -117,11 +124,11 @@ public partial class App
         var v = meterPanel.View;
         if (show && !moving && v.Card && MeterLook.Between == 1) show = false; // between fights: hidden
         if (show && !meterWin.IsVisible) { DrawMeter(true); meterWin.Show(); } else if (!show && meterWin.IsVisible) meterWin.Hide();
-        // Locked, the clicks go to the game, all but the lock: the window takes the mouse only while it is over the lock.
+        // Locked, the clicks go to the game, all but the lock and the minimize button: the window takes the mouse only while it is over one of them.
         if (MeterLook.Locked && show && !moving && GetCursorPos(out var cur))
         {
             bool over = false;
-            try { var a = meterPanel.PointToScreen(meterPanel.LockSpot.TopLeft); var b = meterPanel.PointToScreen(meterPanel.LockSpot.BottomRight); over = cur.X >= a.X - 2 && cur.X <= b.X + 2 && cur.Y >= a.Y - 2 && cur.Y <= b.Y + 2; } catch (InvalidOperationException) { }
+            try { foreach (var spot in new[] { meterPanel.LockSpot, meterPanel.FoldSpot }) { var a = meterPanel.PointToScreen(spot.TopLeft); var b = meterPanel.PointToScreen(spot.BottomRight); over |= cur.X >= a.X - 2 && cur.X <= b.X + 2 && cur.Y >= a.Y - 2 && cur.Y <= b.Y + 2; } } catch (InvalidOperationException) { }
             if (meterWin.Clickable != over) meterWin.Clickable = over;
         }
         if (meterClock.Interval.TotalMilliseconds != MeterEvery) meterClock.Interval = TimeSpan.FromMilliseconds(MeterEvery);
@@ -138,6 +145,7 @@ public partial class App
             if (Environment.TickCount64 - meterErrorAt > 60000) { meterErrorAt = Environment.TickCount64; try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} meter\n{x}\n\n"); } catch { } }
             picked = null; opened = null; return;
         }
+        meterPanel.Folded = MeterLook.Folded && !meterHistory && picked == null && opened == null;
         meterPanel.View = v; meterPanel.GlideEvery = (light ? 66 : 40) * (v.Rows.Count > 8 ? 2 : 1); // a raid is more to draw: half as often
         meterPanel.Opacity = MeterLook.Opacity; meterPanel.Refresh(now);
         if (detailOf != 0 && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0) ShowDetail();
@@ -216,7 +224,7 @@ public partial class App
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
-            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v)));
+            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p)));
         }
     }
 
@@ -403,6 +411,7 @@ public partial class App
             var signs = Copy(p.Signs); d.Conditions = () => LalaOverlay.Conditions.Sum(signs(), pressed(), ids => d.Skills.Where(k => ids.Contains(k.Id)).Sum(k => k.Damage), d.Seconds);
             var extras = Copy(p.Extras); d.Cuts = () => Cuts.Sum(cycled(), landed(), pressed(), falls, keep ? others : world.ReadMeter(_ => Others()), LalaOverlay.Cuts.Kit.Of(d.Buffs.Buffs.Keys, d.Talents, d.When), extras());
         } }
+        if (p.Class == 1 && p.Signs.Count > 0 && p.Pressed.Any(x => x.Skill == Sigils.Ult)) { var spent = Copy(p.Signs); d.Ults = () => Sigils.Casts(spent(), pressed(), log(), d.Talents?.Buffs?.Contains(Sigils.LongFactor) == true ? 20 : 10); }
         if (p.Log.Count > 0) d.Echo = () => Echoes.Sum(log(), pressed());
         if (test && !testMine) u = testOf; // what is known of them: imagines and gear
         var seenBy = m.Seen.GetValueOrDefault(u);
@@ -789,7 +798,13 @@ public partial class App
     public static void MeterReplayPhoto(World w, string folder)
     {
         var app = (App)Current ?? new App(); Styles.Apply(app); app.world = w;
-        w.ChangeMeter(m => { int best = 0; for (int i = 0; i < m.Past.Count; i++) if (m.Past[i].Total(0) > m.Past[best].Total(0)) best = i; app.picked = m.Past.Count > 0 && !Environment.GetCommandLineArgs().Contains("--live") ? m.Past[best] : null; });
+        w.ChangeMeter(m => { int best = 0; for (int i = 0; i < m.Past.Count; i++) if (m.Past[i].Total(0) > m.Past[best].Total(0)) best = i; if (Environment.GetCommandLineArgs().Contains("--with-ult") && m.Past.FindIndex(f => f.People.Values.Any(q => q.Pressed.Any(x => x.Skill == Sigils.Ult))) is >= 0 and var wu) best = wu; app.picked = m.Past.Count > 0 && !Environment.GetCommandLineArgs().Contains("--live") ? m.Past[best] : null; });
+        if (Environment.GetCommandLineArgs().Contains("--ults"))
+        {
+            // Each ultimate of the recording, and the same from the fights as they were saved.
+            string Ults(Meter m, Meter.Fight f, long u) => string.Join(" ", (app.Details(m, u, f)?.Ults?.Invoke() ?? Array.Empty<Sigils.Cast>()).Select(c => $"{c.At:0.0}s:{c.Count}{(c.AtLeast ? "+" : "")}:{c.Damage}:{c.Best}"));
+            w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ults.txt"), m.Past.Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<Meter.Fight>() : MeterHistory.List().Select(MeterHistory.Load).Where(f => f != null)).SelectMany(f => f.People.Where(q => q.Value.Pressed.Any(x => x.Skill == Sigils.Ult)).Select(q => $"{f.Start:0} {q.Key} {Ults(m, f, q.Key)}"))); return 0; });
+        }
         var v = new MeterView(); w.ReadMeter(m => { app.Fill(m, v); return 0; });
         // Ask for the icons first (they load in the background) and give them a moment.
         DetailData top = v.Rows.Count > 0 ? w.ReadMeter(m => app.Details(m, v.Rows[0].Uuid)) : null;
@@ -800,7 +815,7 @@ public partial class App
         if (fall != null) { var card = new NoticePanel(); card.Add(fall); SavePhoto(card, Path.Combine(folder, "real-muerte.png")); }
         var p = new MeterPanel { View = v }; p.Refresh(); SavePhoto(p, Path.Combine(folder, "real-medidor.png"));
         for (int i = 1; i < 6; i++) { var q = new MeterPanel { View = v, Force = i }; q.Refresh(); SavePhoto(q, Path.Combine(folder, $"real-forma-{i}.png")); }
-        if (v.Rows.Count > 0) for (int t = 0; t < 8; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills[0].Id : 0 }; d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
+        if (v.Rows.Count > 0) for (int t = 0; t < 8; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills.Any(k => k.Id == Sigils.Ult) ? Sigils.Ult : top.Skills[0].Id : 0 }; if (Environment.GetCommandLineArgs().Contains("--tall")) { d.ListHeight = 1300; if (t == 2) d.OnlyHits(Sigils.Ult); } d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
         // Your own build, as in the gear window: list with the helmet open, and the board.
         long me = w.Me; var mine = me == 0 ? null : w.ReadMeter(m => { w.KnowNear(); return app.Seen(m, me); });
         if (mine != null)
@@ -862,7 +877,14 @@ public partial class App
         { var al = new NoticePanel(); al.ShowSample(true); Save(al, "avisos.png"); }
         { var br = new MeterPanel { View = MeterPanel.Sample() }; br.View.Doing = new("Lala", 1, true, 0, 0, 0, 0, 3); br.Refresh(); Save(br, "medidor-roto.png"); }
         { var past = new MeterPanel { View = MeterPanel.Sample() }; past.View.Fight = 0; past.View.LiveDps = 12_300_000; past.Refresh(); Save(past, "medidor-anterior.png"); }
-        { MeterLook.Locked = true; var lk = new MeterPanel { View = MeterPanel.Sample(), NoticeUntil = long.MaxValue }; lk.Refresh(); Save(lk, "medidor-bloqueado.png"); MeterLook.Locked = false; }
+        { MeterLook.Locked = true; var lk = new MeterPanel { View = MeterPanel.Sample(), NoticeUntil = long.MaxValue }; lk.Refresh(); Save(lk, "medidor-bloqueado.png");
+          for (int s = 0; s < 4; s++) foreach (int form in new[] { 0, 2, 3 }) foreach (string kind in new[] { "pelea", "cerca", "raid" })
+          {
+              MeterLook.Style = s; MeterLook.Locked = s == 1; var mv = kind == "raid" ? MeterPanel.RaidSample() : MeterPanel.Sample(); if (kind == "cerca") mv.Nearby = true; if (kind == "raid") { mv.Pull = 9; mv.Wipes = 1; }
+              var mp = new MeterPanel { Folded = true, Force = form, View = mv }; mp.Refresh(); Save(mp, $"min-{s}-{form}-{kind}.png"); if (s != 0) continue;
+              var op = new MeterPanel { Force = form, View = mv }; op.Refresh(); Save(op, $"abierto-{form}-{kind}.png");
+          }
+          MeterLook.Style = 0; MeterLook.Locked = false; }
         var h = new MeterPanel { View = MeterPanel.Sample() }; h.View.ShowHistory = true; h.View.Fight = -1;
         h.View.History.AddRange(new[] { ("Lampsis", DateTime.Now.AddMinutes(-4), 222.0, 247300.0, 0, "", ""), ("Lampsis: Polar Night", DateTime.Now.AddMinutes(-11), 114.0, 191200.0, 1, "", ""), ("Lampsis: Midnight Sun", DateTime.Now.AddMinutes(-19), 248.0, 123400.0, 2, "", ""), ("", DateTime.Now.AddMinutes(-25), 42.0, 64700.0, 3, "", "") });
         h.Refresh(); Save(h, "medidor-historial.png");

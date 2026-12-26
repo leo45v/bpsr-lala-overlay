@@ -521,12 +521,13 @@ public partial class App : Application
         if (Array.IndexOf(a, "--icons-from") is >= 0 and var ic && ic + 1 < a.Length) IconStore.Origin = a[ic + 1]; // test: icons from a folder
         if (a.Contains("--track-sample")) // test pictures: some picks in memory only, nothing is saved
         {
-            Tracking.On = true; Tracking.LastClass = 1; editBar = Array.IndexOf(a, "--tab") is >= 0 and var tb && tb + 1 < a.Length ? int.Parse(a[tb + 1]) : 0; if (a.Contains("--adding")) editItem = 0;
+            Tracking.On = true; Tracking.LastClass = 1; if (Array.IndexOf(a, "--search") is >= 0 and var sq && sq + 1 < a.Length) trackQuery = a[sq + 1]; editBar = Array.IndexOf(a, "--tab") is >= 0 and var tb && tb + 1 < a.Length ? int.Parse(a[tb + 1]) : 0; if (a.Contains("--adding")) editItem = 0;
             Tracking.Item B(int id, string n, string ic, int warn = 0, bool gain = false, bool loss = false) => new() { Kind = 'B', Id = id, Name = n, Icon = ic, WarnBefore = warn, OnGain = gain, OnLoss = loss };
             Tracking.Item S(int id, string n, string ic, int ch = 1, bool ready = false) => new() { Kind = 'S', Id = id, Name = n, Icon = ic, Charges = ch, OnReady = ready };
             var b1 = new Tracking.Bar { Name = "Barra 1", Size = 44 }; b1.Items.AddRange(new[] { S(1705, "Overdrive", "stormblade/skill/weapon_tdl-01_skill_101_1_924013895986459687.png", 5, true), S(1719, "Scythe Wheel", "stormblade/skill/weapon_tdl-01_kx04_7614798060604092699.png"), S(1715, "Moonstrike", "stormblade/skill/weapon_tdl-01_tg02_-857792875300157552.png", 1, true), B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png", 5, true) });
             var b2 = new Tracking.Bar { Name = "Buffs", Tracks = 1, Bars = true, Size = 30 }; b2.Items.AddRange(new[] { B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png", 5, true), B(2200231, "Thundercut Final Strike Mark", "buff/taidao150_-7716163340458354964.png", 0, false, true), B(510072, "Haste", "", 3) });
             var b3 = new Tracking.Bar { Name = "Party", Tracks = 3, Size = 34, Visible = false }; b3.Items.AddRange(new[] { B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png"), B(2200231, "Thundercut Final Strike Mark", "buff/taidao150_-7716163340458354964.png") });
+            if (a.Contains("--sigils")) { var sg = B(Sigils.Id, Sigils.Name, Sigils.Icon); sg.Charges = 80; sg.ShowsUlt = a.Contains("--ult-time"); var su = B(Sigils.LastId, Sigils.LastName, Sigils.LastIcon); foreach (var q in new[] { b1, b2, b3 }) { q.Items.Insert(0, su); q.Items.Insert(0, sg); } b3.Only = "Lala"; b3.Visible = true; }
             Tracking.Profiles[1] = new() { Presets = new() { new() { Name = "Preajuste 1", Bars = new() { b1, b2, b3 } }, new() { Name = "Raid" } } };
         }
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
@@ -1725,19 +1726,22 @@ static class Replay
         // test: --track 1714,1715 writes each second your buffs and those skills' cooldowns, as the panels would show them
         var tracked = Array.IndexOf(a, "--track") is >= 0 and var tr && tr + 1 < a.Length ? a[tr + 1].Split(',').Select(int.Parse).ToArray() : null;
         var track = new StringWriter(); int trackSecond = -1; var buffs = new List<(int Id, int Stacks, double Ends, double Total)>();
-        m.Tracking = tracked != null;
+        m.Tracking = tracked != null; if (Array.IndexOf(a, "--people") is >= 0 and var pe && pe + 1 < a.Length) m.People = File.ReadAllText(a[pe + 1]);
         long memBefore = GC.GetTotalMemory(true);
         if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = saveTo != null; MeterHistory.FolderOverride = saveTo; World.SaveNow = true; m.MeterOn = true; App.TestExtras(Environment.GetCommandLineArgs()); m.MarkBoss = MeterLook.BossMarks; m.ChangeMeter(x => x.Audit = new()); }
         double first = 0; var args = Environment.GetCommandLineArgs(); double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
+        var fallen = args.Contains("--fallen") ? new StringWriter() : null; var fallenNow = new Dictionary<long, bool>(); var struckNow = new Dictionary<long, double>(); var fallenAt = new Dictionary<long, double>(); int struckLit = 0; // test: who goes gray in the meter and when
         void Observe(double t)
         {
             m.Clock = () => t;
             if (first == 0) first = t;
+            if (fallen != null) m.ReadMeter(x => { if (x.Now is { } nf) foreach (var p in nf.People.Values) { bool on = m.IsFallen(nf, p); if (p.StruckAt > struckNow.GetValueOrDefault(p.Uuid)) { struckNow[p.Uuid] = p.StruckAt; if (on && fallenNow.GetValueOrDefault(p.Uuid)) fallen.WriteLine($"{t - first:0.0} HIT WHILE GRAY {p.Name} {p.Uuid} | since {t - fallenAt.GetValueOrDefault(p.Uuid):0.0}"); else struckLit++; } if (fallenNow.GetValueOrDefault(p.Uuid) == on) continue; fallenNow[p.Uuid] = on; fallenAt[p.Uuid] = t; fallen.WriteLine($"{t - first:0.0} {(on ? "GRAY " : "color")} {p.Name} {p.Uuid} | {m.StateOf(p.Uuid)} | down {p.Down} deaths {p.Deaths} ended {nf.Ended}"); } return 0; });
             if (liveAt > 0 && t - first > liveAt) { App.MeterReplayPhoto(m, meterOut); Environment.Exit(0); } // test: the meter in the middle of a fight
             if (tracked != null && t0 != 0 && (int)(t - t0) != trackSecond)
             {
                 trackSecond = (int)(t - t0); m.MyBuffs(buffs); var on = buffs.Select(b => b.Id).ToHashSet(); var st = m.MyStats.Values;
                 double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
+                track.WriteLine($"{trackSecond} sigils {m.SigilsNow()}"); { var near = new List<(string Who, int Class, Sigils.Now Now)>(); m.PartySigils(near); if (near.Count > 0) track.WriteLine($"{trackSecond} party " + string.Join(" ", near.Select(x => $"{x.Who}:{x.Now.Text}/{x.Now.Window}s")) + " | near " + string.Join(",", m.PlayersNear().Select(x => x.Name))); }
                 track.WriteLine($"{trackSecond} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
                 string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, Tracking.ChargesNow(id, 2, on.Contains, cd), t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
             }
@@ -1784,6 +1788,7 @@ static class Replay
             var (myP, myE) = m.MyBuild;
             string mine = "my build: " + (myP == null ? "none" : string.Join("\n  ", myP.Select(x => $"slot {x.Slot} cfg {x.Config} refine {x.Refine} perf {x.Perfection}/{x.MaxPerfection} sigil {x.Sigil} lv {x.SigilLevel} attrs {string.Join(",", x.Attrs.Select(q => $"{q.Kind}{(q.School ? "s" : "")}:{q.Id}@{q.Roll}"))}"))) + "\nemblem: " + (myE == null ? "none" : string.Join(",", myE)) + "\n";
             string report = mine + m.GearReport() + m.ReadMeter(x => $"players seen {x.Persons.Count}, with gear {x.Persons.Values.Count(k => k.Gear.Length > 0)}, with imagines {x.Persons.Values.Count(k => k.Imagines.Length > 0)}\n" + string.Join("\n", x.Persons.Values.Take(12).Select(k => $"  {k.Name} power {k.Power} gear {k.Gear.Length} gs {(k.Gear.Length > 0 ? k.Gear.Average(g => x.Gear.TryGetValue(g.Id, out var q) ? q.Gs : 0) : 0):0} imagines {string.Join(", ", k.Imagines.Select(i => (x.Imagines.TryGetValue(i.Id, out var n) ? n.Name : i.Id.ToString()) + " T" + i.Tier))}")) + "\n" + MeterReport.Text(x)) + m.TeamReport;
+            if (fallen != null) File.WriteAllText(Path.Combine(meterOut, "fallen.txt"), fallen + $"hits in full: {struckLit}\n");
             App.MeterReplayPhoto(m, meterOut);
             long withAudit = GC.GetTotalMemory(true);
             m.ChangeMeter(x => x.Audit = null); long withMeter = GC.GetTotalMemory(true);

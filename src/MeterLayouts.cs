@@ -16,10 +16,10 @@ public sealed partial class MeterPanel
     public int Layout => Force ?? (View.Raid ? MeterLook.RaidLayout : MeterLook.Layout);
     /// <summary>Drawn in this arrangement whatever is chosen (the pictures to choose from).</summary>
     public int? Force;
-    bool Slim => Layout is Compact or BarsOnly && !View.Card && !View.ShowHistory && !View.Nearby;
+    bool Slim => Folded || Layout is Compact or BarsOnly && !View.Card && !View.ShowHistory && !View.Nearby;
     /// <summary>The arrangement the rows are drawn with now: the players nearby always use the list.</summary>
     int RowsAs => View.Nearby || View.Rows.Count > 0 && View.Rows[0].Skill && Layout == Groups ? List : Layout;
-    double HeadH => Slim ? 22 : Head;
+    double HeadH => Folded ? FoldedH : Slim ? 22 : Head;
     double RowH => View.Raid ? MeterLook.RaidRowHeight : MeterLook.RowHeight;
     const double GroupTitle = 20, TableHead = 18, ThinRow = 26;
 
@@ -69,7 +69,7 @@ public sealed partial class MeterPanel
     {
         if (View.Pull <= 0 || x < 0) return;
         void Say(string s, string color, Typeface f = null) { var t = Text(s, 9.5, B(color), f ?? Bold); if (Slim && Layout == BarsOnly) Over(d, s, 9.5, B(color), x, 4, 14, f ?? Bold); else d.DrawText(t, new Point(x, 4 + (14 - t.Height) / 2)); x += t.Width + 5; }
-        Say($"PULL {View.Pull}", View.Won ? "#43D17A" : Styles.Ink);
+        Say(Slim && W < 300 ? $"P{View.Pull}" : $"PULL {View.Pull}", View.Won ? "#43D17A" : Styles.Ink);
         if (View.Won) Say("✓", "#43D17A", Symbols);
         if (View.Wipes > 0) Say(Slim ? $"✕{View.Wipes}" : View.Wipes == 1 ? "1 wipe" : $"{View.Wipes} wipes", "#FF8A7A");
         if (View.Kills > 0 && !View.Won) Say($"✓{View.Kills}", "#43D17A", Symbols);
@@ -89,7 +89,7 @@ public sealed partial class MeterPanel
 
     // Unlocked, the right edge changes the width and the bottom one how many rows fit.
     int pulling; public Action Resized;
-    int EdgeAt(Point p) => MeterLook.Locked || View.Card ? 0 : p.X > W - 6 && p.Y > HeadH ? 1 : p.Y > Height - 6 && p.X < W - 6 && !View.ShowHistory ? 2 : 0;
+    int EdgeAt(Point p) => Folded || MeterLook.Locked || View.Card ? 0 : p.X > W - 6 && p.Y > HeadH ? 1 : p.Y > Height - 6 && p.X < W - 6 && !View.ShowHistory ? 2 : 0;
     protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
     {
         var p = e.GetPosition(this);
@@ -113,7 +113,7 @@ public sealed partial class MeterPanel
     /// <summary>The class emblem (or the skill's icon) at the start of a row.</summary>
     void RowIcon(DrawingContext d, in MeterView.Row row, double x, double y, double s)
     {
-        var c = ColorOf(row.Class);
+        var c = ColorOf(row);
         if (!row.Skill && row.Class != 0 && Mask(row.Class) is { } m) { d.PushOpacityMask(m); d.DrawRectangle(B(Lighter(c, 40)), null, new Rect(x, y, s, s)); d.Pop(); }
         else if (row.Skill && IconStore.Get(row.Icon) is { } img) d.DrawImage(img, new Rect(x, y, s, s));
         else d.DrawEllipse(B(c, .8), null, new Point(x + s / 2, y + s / 2), s / 3, s / 3);
@@ -129,7 +129,8 @@ public sealed partial class MeterPanel
     /// <summary>A short row: bar, emblem, name, deaths, DPS and maybe the share.</summary>
     void ShortRow(DrawingContext d, in MeterView.Row row, Rect box, double top, bool share, double strength, bool over)
     {
-        var c = ColorOf(row.Class); var ink = B(Styles.Ink); var soft = B(over ? "#E2E5EA" : Styles.Soft); double fs = Math.Min(12, box.Height * .56) * MeterLook.TextSize, wide = Math.Max(1, MeterLook.TextSize); strength = Math.Min(1, strength * MeterLook.Bar);
+        if (row.Down) d.PushOpacity(Faint);
+        var c = ColorOf(row); var ink = B(Styles.Ink); var soft = B(over ? "#E2E5EA" : Styles.Soft); double fs = Math.Min(12, box.Height * .56) * MeterLook.TextSize, wide = Math.Max(1, MeterLook.TextSize); strength = Math.Min(1, strength * MeterLook.Bar);
         void Say(string s, double size, Brush b, double x, Typeface f, bool right = false, double max = 0) { if (over) Over(d, s, size, b, x, box.Y, box.Height, f, right, max); else Put(d, s, size, b, x, box.Y, box.Height, f, right, max); }
         d.DrawRoundedRectangle(over || MeterLook.Style == 2 ? B("#121418", over ? .38 : .78) : B("#FFFFFF", .035), null, box, 4, 4);
         double fill = Math.Clamp(row.Total / top, 0, 1);
@@ -142,7 +143,7 @@ public sealed partial class MeterPanel
         Say(MeterLook.Short(row.Dps), fs, ink, rx, Bold, true); rx -= 48 * wide;
         if (MeterLook.ShowDeaths && row.Deaths > 0) { var red = B(over ? "#FFFFFF" : "#FF8A8A"); if (over) d.DrawRoundedRectangle(B("#B3262E", .95), null, new Rect(rx - 24, box.Y + 2, 27, box.Height - 4), 3, 3); Say(row.Deaths.ToString(), fs - 1, red, rx, Bold, true); Put(d, "\u2620", fs, red, rx - 9, box.Y, box.Height, Symbols, right: true); rx -= 24; }
         Say(row.Name == "" ? "?" : row.Name, fs, over ? Brushes.White : B(Lighter(c, 60)), x, Semi, max: Math.Max(20, rx - x - 2 - BadRoom(row))); Bad(d, row, fs, x, rx - 2, box.Y, box.Height);
-        RowSpot(box, row);
+        if (row.Down) d.Pop(); RowSpot(box, row);
     }
 
     /// <summary>The slim top line of the small arrangements: time, DPS and the buttons.</summary>
@@ -151,14 +152,23 @@ public sealed partial class MeterPanel
         bool over = Layout == BarsOnly;
         void Say(string s, double size, Brush b, double x, Typeface f, bool right = false) { if (over) Over(d, s, size, b, x, 2, 18, f, right); else Put(d, s, size, b, x, 2, 18, f, right); }
         double x = 8;
+        if (Folded && (View.Nearby || View.Card))
+        {
+            // Minimized out of a fight: no zeros, only what there is.
+            Say("LALA", 9.5, B(over ? "#E2E5EA" : "#6E737C"), x, Bold); x += Text("LALA", 9.5, Brushes.White, Bold).Width + 8;
+            if (View.Nearby) Say(View.Rows.Count + " " + T("cerca", "nearby"), 11, B(over ? "#E2E5EA" : Styles.Soft), x, Bold);
+        }
+        else
+        {
         if (MeterLook.ShowTimer) { string t = MeterLook.Clock(View.Seconds); Say(t, 11, B(View.Live ? Styles.Ink : Styles.Soft), x, Bold); x += Text(t, 11, Brushes.White, Bold).Width + 8; }
         Say(MeterLook.Short(View.Dps), 12.5, B(accent), x, Bold); x += Text(MeterLook.Short(View.Dps), 12.5, Brushes.White, Bold).Width + 3;
         Say("DPS", 9, B(over ? "#E2E5EA" : Styles.Soft), x, Bold);
         x += 28; PullTag(d, x);
+        }
         double bx = W - 6;
-        foreach (var (glyph, act, isLock) in new (string, Action, bool)[] { ("\uE713", SettingsClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", LockClicked, true), ("\uE81C", HistoryClicked, false) })
+        foreach (var (glyph, act, isLock) in new (string, Action, bool)[] { (Folded ? "\uE922" : "\uE921", FoldClicked, false), ("\uE713", SettingsClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", LockClicked, true), ("\uE81C", HistoryClicked, false) })
         {
-            var r = new Rect(bx - 18, 2, 18, 18); if (isLock) LockSpot = r;
+            var r = new Rect(bx - 18, 2, 18, 18); if (isLock) LockSpot = r; if (glyph is "\uE921" or "\uE922") FoldSpot = r;
             bool lit = isLock && MeterLook.Locked;
             if (lit) d.DrawRoundedRectangle(B("#F2C230", .9), null, r, 4, 4);
             Put(d, glyph, 10, lit ? B("#1A1300") : B(over ? "#E2E5EA" : Styles.Soft), r.X + 4, r.Y, r.Height, Glyphs);
@@ -207,7 +217,7 @@ public sealed partial class MeterPanel
         y += TableHead;
         for (int i = 0; i < n; i++)
         {
-            var row = View.Rows[i + scroll]; var c = ColorOf(row.Class); var box = new Rect(6, y, W - 12, rh);
+            var row = View.Rows[i + scroll]; var c = ColorOf(row); var box = new Rect(6, y, W - 12, rh); if (row.Down) d.PushOpacity(Faint);
             if (row.Me) d.DrawRectangle(B(Styles.Parse(Styles.Accent), .13), null, box);
             else if (MeterLook.Style == 2) d.DrawRectangle(B("#121418", .78), null, box);
             else if (i % 2 == 1) d.DrawRectangle(B("#FFFFFF", .025), null, box);
@@ -217,9 +227,9 @@ public sealed partial class MeterPanel
             if (MeterLook.ShowRank && View.Raid) { Put(d, (i + scroll + 1).ToString(), fs - 1.5, soft, x + 13, y, rh, Semi, right: true); x += 18; }
             if (MeterLook.ShowIcon) { double s = Math.Min(16, rh - 6); RowIcon(d, row, x, y + (rh - s) / 2, s); x += s + 5; }
             rx = W - 10;
-            for (int k = cols.Count - 1; k >= 0; k--) { string key = cols[k].Key, v = Cell(key, row, true); Put(d, v, fs, v == "–" ? B("#6E737C") : key switch { "dps" => ink, "hps" => B("#5BE08A"), "deaths" => B("#EE6B6B"), _ => soft }, rx, y, rh, key == "dps" ? Bold : Semi, right: true); rx -= cols[k].Width; }
+            for (int k = cols.Count - 1; k >= 0; k--) { string key = cols[k].Key, v = Cell(key, row, true); Put(d, v, fs, v == "–" ? B("#6E737C") : key switch { "dps" => ink, "hps" => B(Lit(row, "#5BE08A")), "deaths" => B("#EE6B6B"), _ => soft }, rx, y, rh, key == "dps" ? Bold : Semi, right: true); rx -= cols[k].Width; }
             Put(d, row.Name == "" ? "?" : row.Name, fs, B(Lighter(c, 60)), x, y, rh, Semi, max: Math.Max(20, rx - x - BadRoom(row))); Bad(d, row, fs, x, rx, y, rh);
-            RowSpot(box, row); y += rh;
+            if (row.Down) d.Pop(); RowSpot(box, row); y += rh;
         }
     }
 
@@ -228,18 +238,18 @@ public sealed partial class MeterPanel
         double rh = Math.Max(ThinRow, RowH), top = Math.Max(1, View.Rows.Count > 0 ? View.Rows[0].Total : 1); var soft = B(Styles.Soft); var ink = B(Styles.Ink);
         for (int i = 0; i < n; i++)
         {
-            var row = View.Rows[i + scroll]; var c = ColorOf(row.Class); var box = new Rect(6, y, W - 12, rh - 2); double th = rh - 8, x = box.X + 4, rx = box.Right - 4;
+            var row = View.Rows[i + scroll]; var c = ColorOf(row); var box = new Rect(6, y, W - 12, rh - 2); double th = rh - 8, x = box.X + 4, rx = box.Right - 4; if (row.Down) d.PushOpacity(Faint);
             if (MeterLook.Style == 2) d.DrawRoundedRectangle(B("#121418", .78), null, box, 4, 4);
             if (MeterLook.ShowIcon) { double s = Math.Min(16, th - 2); RowIcon(d, row, x, y + (th - s) / 2, s); x += s + 5; }
             if (MeterLook.ShowTotal) { Put(d, MeterLook.Short(row.Total), 11, soft, rx, y, th, Semi, right: true); rx -= 48; }
             if (MeterLook.ShowShare) { Put(d, Percent(row.Share), 11, soft, rx, y, th, Semi, right: true); rx -= 44; }
             Put(d, MeterLook.Short(row.Dps), 12, ink, rx, y, th, Bold, right: true); rx -= 50;
             if (MeterLook.ShowDeaths && row.Deaths > 0) { var red = B("#EE6B6B"); Put(d, row.Deaths.ToString(), 11, red, rx, y, th, Bold, right: true); Put(d, "\u2620", 12, red, rx - 9, y, th, Symbols, right: true); rx -= 26; }
-            Put(d, row.Name == "" ? "?" : row.Name, 12, row.Me ? B(Styles.Accent) : ink, x, y, th, Semi, max: Math.Max(20, rx - x - BadRoom(row))); Bad(d, row, 12, x, rx, y, th);
+            Put(d, row.Name == "" ? "?" : row.Name, 12, row.Me && !row.Down ? B(Styles.Accent) : ink, x, y, th, Semi, max: Math.Max(20, rx - x - BadRoom(row))); Bad(d, row, 12, x, rx, y, th);
             var track = new Rect(box.X + 4, y + rh - 7, box.Width - 8, 3);
             d.DrawRoundedRectangle(B("#FFFFFF", .08), null, track, 1.5, 1.5);
             d.DrawRoundedRectangle(B(c), null, new Rect(track.X, track.Y, Math.Max(3, track.Width * Math.Clamp(row.Total / top, 0, 1)), 3), 1.5, 1.5);
-            RowSpot(box, row); y += rh;
+            if (row.Down) d.Pop(); RowSpot(box, row); y += rh;
         }
     }
 

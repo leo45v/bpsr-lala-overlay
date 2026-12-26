@@ -93,6 +93,8 @@ public sealed class Meter
         public long Heal, Hits, Crits, Lucky, LuckyDamage, Misses, Max, Kills;
         /// <summary>They are dead right now.</summary>
         public bool Down;
+        /// <summary>When they last fell, were last seen up and last landed a hit of their own (not what still ticks).</summary>
+        public double FellAt = double.MinValue, UpAt = double.MinValue, StruckAt = double.MinValue;
         public long Taken, TakenHits, TakenMax, TakenCrits, Blocks, Shield, Deaths, Healed;
         public double First = double.NaN, Last, Active;
         public readonly Dictionary<int, Skill> Skills = new(), Wounds = new();
@@ -543,7 +545,7 @@ public sealed class Meter
             int kind = KindOf(h.TargetId, h.Target);
             var g = Person(fight, h.Attacker, who); if (testing && !mine) g.Tested = true;
             if (double.IsNaN(g.First)) g.First = t; else if (t - g.Last <= 3) g.Active += t - g.Last;
-            g.Last = t;
+            g.Last = t; if (!h.Buff) g.StruckAt = t;
             var s = g.Of(g.Skills, h.Skill, h.Buff);
             for (int w = 0; w < 3; w++)
             {
@@ -608,7 +610,7 @@ public sealed class Meter
     public void Fell(long u, double t)
     {
         if (Now == null || Now.Ended || !Now.People.TryGetValue(u, out var f)) return;
-        f.Down = true; int fighting = 0, down = 0; foreach (var p in Now.People.Values) if (p.Hits > 0 && (p.Own || p.Mate)) { fighting++; if (p.Down) down++; } if (down * 2 >= fighting) Now.Wiped = true;
+        f.Down = true; f.FellAt = t; int fighting = 0, down = 0; foreach (var p in Now.People.Values) if (p.Hits > 0 && (p.Own || p.Mate)) { fighting++; if (p.Down) down++; } if (down * 2 >= fighting) Now.Wiped = true;
         double at = t - Now.Start;
         if (f.Falls.Count > 0 && at - f.Falls[^1].At < 3) return;
         f.Deaths++;

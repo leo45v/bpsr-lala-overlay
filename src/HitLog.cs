@@ -39,6 +39,8 @@ public sealed class HitLog : StackPanel
 
     // Each hit is of one kind only, so they add up to all of them. Looking at the Lucky Strikes alone, the critical ones among them can be picked.
     bool Is(in Meter.HitMark h, Kind k) => k switch { Kind.Crit => h.Crit && (onlyExtra || !h.Extra && !h.Lucky), Kind.Lucky => h.Lucky && !h.Crit, Kind.Both => h.Crit && h.Lucky, Kind.Extra => h.Extra && !onlyExtra, Kind.Normal => !h.Crit && !h.Lucky && !h.Extra, _ => true };
+    /// <summary>The ultimates of an Iaido with their charges, to say them beside their hit.</summary>
+    public Sigils.Cast[] Ults;
     public void Only(int skill) { Skill = skill; kind = Kind.All; first = 0; Fill(); }
     void Go(int to) { first = Math.Clamp(to, 0, Math.Max(0, rows.Length - InSight)); Paint(); }
 
@@ -84,8 +86,8 @@ public sealed class HitLog : StackPanel
     static string At(float s) => $"{(int)s / 60}:{(int)s % 60:00}.{(int)(s * 10) % 10}";
     void Copy()
     {
-        var s = new StringBuilder(); s.AppendLine(string.Join('\t', T("Segundo", "Second"), T("Habilidad", "Skill"), T("Daño", "Damage"), T("Crítico", "Crit"), T("Suerte", "Lucky"), "Lucky Strike"));
-        foreach (int i in rows) { var h = log[i]; s.Append(h.At.ToString("0.0", CultureInfo.CurrentCulture)).Append('\t').Append(NameOf(h)).Append('\t').Append(h.Value).Append('\t').Append(h.Crit ? 1 : 0).Append('\t').Append(h.Lucky ? 1 : 0).Append('\t').Append(h.Extra ? 1 : 0).AppendLine(); }
+        var s = new StringBuilder(); s.AppendLine(string.Join('\t', T("Segundo", "Second"), T("Habilidad", "Skill"), T("Daño", "Damage"), T("Crítico", "Crit"), T("Suerte", "Lucky"), "Lucky Strike") + (Ults == null ? "" : "\t" + T("Cargas", "Charges")));
+        foreach (int i in rows) { var h = log[i]; s.Append(h.At.ToString("0.0", CultureInfo.CurrentCulture)).Append('\t').Append(NameOf(h)).Append('\t').Append(h.Value).Append('\t').Append(h.Crit ? 1 : 0).Append('\t').Append(h.Lucky ? 1 : 0).Append('\t').Append(h.Extra ? 1 : 0); if (Ults != null) s.Append('\t').Append(Sigils.Behind(Ults, h.Skill, h.At, h.Value)?.Split(' ')[0] ?? ""); s.AppendLine(); }
         try { Clipboard.SetText(s.ToString()); sum.Text = T($"{rows.Length:N0} golpes copiados.", $"{rows.Length:N0} hits copied."); } catch { sum.Text = T("No se pudo copiar.", "Could not copy."); } // another program may hold the clipboard
     }
 
@@ -115,7 +117,7 @@ public sealed class HitLog : StackPanel
                 Put(Text(At(h.At), 11.5, soft, Plain, 52), 8);
                 if (IconStore.Get(of.names?.SkillIcon(h.Skill) ?? "") is { } pic) d.DrawImage(pic, new Rect(62, y + 3, 18, 18));
                 double end = w - 96; void Tag(string s, Brush c) { var t = Text(s, 9.5, c, Semi, 100); end -= t.Width + 14; var back = c.Clone(); back.Opacity = .18; d.DrawRoundedRectangle(back, null, new Rect(end, y + 4, t.Width + 10, 16), 3, 3); Put(t, end + 5); }
-                if (h.Extra) Tag("LUCKY STRIKE", extra); if (h.Lucky) Tag(T("SUERTE", "LUCKY"), luck); if (h.Crit) Tag(T("CRÍTICO", "CRIT"), crit);
+                if (h.Extra) Tag("LUCKY STRIKE", extra); if (h.Lucky) Tag(T("SUERTE", "LUCKY"), luck); if (h.Crit) Tag(T("CRÍTICO", "CRIT"), crit); if (Sigils.Behind(of.Ults, h.Skill, h.At, h.Value) is { } charges) Tag(charges, extra);
                 Put(Text(of.NameOf(h), 12, ink, Plain, end - 94), 87);
                 var v = Text(h.Value.ToString("N0", CultureInfo.InvariantCulture), 12.5, h.Crit ? crit : ink, Semi, 90); Put(v, w - 10 - v.Width);
             }

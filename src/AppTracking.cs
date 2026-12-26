@@ -19,6 +19,7 @@ public partial class App
 
     readonly List<(int Id, int Stacks, double Ends, double Total)> myBuffs = new();
     readonly List<(string Who, int Class, int Id, int Stacks, double Ends, double Total)> partyBuffs = new();
+    readonly List<(string Who, int Class, Sigils.Now Now)> partySigils = new();
     readonly List<(int Id, int Stacks, double Ends, double Total)> targetBuffs = new();
     readonly Dictionary<int, (int Stacks, double Ends, double Total)> buffNow = new();
     readonly HashSet<int> hadBuff = new(), warnedBuff = new();
@@ -93,6 +94,7 @@ public partial class App
         foreach (var x in targetBuffs) buffNow.TryAdd(x.Id, (x.Stacks, x.Ends, x.Total));
         var bars = PlayingBars;
         if (bars.Any(b => b.Tracks == 3 && b.Visible)) world.PartyBuffs(partyBuffs); else partyBuffs.Clear();
+        if (bars.Any(b => b.Tracks == 3 && b.Visible && b.Items.Any(i => Sigils.Ours(i.Id)))) world.PartySigils(partySigils); else partySigils.Clear();
         alerted.Clear();
         bool fighting = world.SinceFight < 10, anyCooling = false;
         var all = new List<TrackPanel.Cell>[bars.Count];
@@ -102,10 +104,15 @@ public partial class App
             if (b.Tracks == 3)
             {
                 // The party: for each player around, the buffs of this bar that they have.
-                foreach (var g in partyBuffs.GroupBy(x => x.Who))
+                foreach (var g in partyBuffs.Where(x => b.Only == "" || x.Who == b.Only).GroupBy(x => x.Who))
                     foreach (var it in b.Items)
                     {
                         if (it.IsSkill) continue;
+                        if (Sigils.Ours(it.Id))
+                        {
+                            int at = partySigils.FindIndex(x => x.Who == g.Key); if (at < 0) continue;
+                            var ps = partySigils[at]; double gone = now - ps.Now.UltAt; if (it.Id == Sigils.LastId) { cells.Add(Sigils.LastCell(it, ps.Now, b.Bars, g.Key, ClassColor(ps.Class))); continue; } cells.Add(Sigils.Cell(it, ps.Now, gone < Sigils.UltBack ? Sigils.UltBack - gone : 0, true, b.Bars, g.Key, ClassColor(ps.Class))); continue;
+                        }
                         var mine = g.Where(x => x.Id == it.Id).ToList();
                         if (mine.Count == 0) continue;
                         double ends = mine.Max(x => x.Ends), total = mine.Max(x => x.Total), left = ends > 0 ? ends - now : -1; int st = mine.Max(x => x.Stacks);
@@ -117,6 +124,14 @@ public partial class App
             {
                 if (it.IsSkill ? b.Tracks == 1 : b.Tracks == 0) continue;
                 bool first = alerted.Add((it.Kind, it.Id));
+                if (it.Id == Sigils.LastId && !it.IsSkill) { cells.Add(Sigils.LastCell(it, world.MySigils(), b.Bars)); continue; }
+                if (it.Id == Sigils.Id && !it.IsSkill)
+                {
+                    var ss = world.MySigils(); double back = world.TryCooldown(Sigils.Ult, out var uc) || world.TryCooldown(Sigils.PlainUlt, out uc) ? Tracking.Cooldown(uc, 1, now, cdReduction, cdBoost, 0).Left : 0;
+                    var sc = Sigils.Cell(it, ss, back, false, b.Bars); cells.Add(sc);
+                    if (first) { if (trackPrimed && front && it.OnReady && sc.Ready && !hadBuff.Contains(it.Id)) trackAlerts.Add(T($"Ulti lista con {ss.Count} cargas", $"Ultimate ready with {ss.Count} charges"), Hex("#6EE7A0"), now); if (sc.Ready) hadBuff.Add(it.Id); else hadBuff.Remove(it.Id); }
+                    continue;
+                }
                 if (!it.IsSkill)
                 {
                     bool has = buffNow.TryGetValue(it.Id, out var s), enemy = Tracking.OnEnemy.Contains(it.Id);
@@ -404,6 +419,7 @@ public partial class App
             Background = new LinearGradientBrush(Styles.Parse("#2A3340"), Styles.Parse("#15181E"), 90),
             Child = new Viewbox { Child = previewBar, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxWidth = 900, MaxHeight = 260, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         barBox.Children.Add(stage);
+        if (bar.Tracks == 3) barBox.Children.Add(WhoToFollow(bar, Saved));
         if (bar.Tracks == 3)
             barBox.Children.Add(new TextBlock { Text = T("Muestra estos buffs en los jugadores que tienes cerca (tu party en mazmorras y raids). Los enfriamientos de otros jugadores el juego no los manda.", "Shows these buffs on the players near you (your party in dungeons and raids). The game does not send other players' cooldowns."), FontSize = 11.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 0, 0) });
         var barCard = Card(barBox); barCard.Margin = new Thickness(0, 4, 0, 0);
@@ -418,7 +434,7 @@ public partial class App
             var r = new StackPanel { Orientation = Orientation.Horizontal };
             r.Children.Add(IconBox(it.Icon, it.Name, 22));
             r.Children.Add(new TextBlock { Text = it.Name, FontSize = 12, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 4, 0), MaxWidth = 190, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (it.OnGain || it.OnLoss || it.OnReady || it.WarnBefore > 0) r.Children.Add(new TextBlock { Text = "\uEA8F", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex("#F2C230"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0), ToolTip = T("Tiene avisos", "Has alerts") });
+            if (it.OnGain || it.SaysLoss || it.OnReady || it.WarnBefore > 0) r.Children.Add(new TextBlock { Text = "\uEA8F", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex("#F2C230"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0), ToolTip = T("Tiene avisos", "Has alerts") });
             var x = SmallIcon("\uE711", T("Quitar de la barra", "Take off the bar"), () => { bar.Items.RemoveAt(k); editItem = -1; Saved(); }, true); x.Width = x.Height = 20; r.Children.Add(x);
             var chip = new Border { Child = r, Padding = new Thickness(4, 3, 4, 3), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand, BorderThickness = new Thickness(1),
                 Background = Hex(here ? Styles.AccentDark : "#1C1D21"), BorderBrush = Hex(here ? Styles.Accent : Styles.Line), ToolTip = T("Toca para sus avisos y su orden", "Click for its alerts and order") };
@@ -435,10 +451,12 @@ public partial class App
             g.Children.Add(IconBox(it.Icon, it.Name, 30));
             var words = new StackPanel { Margin = new Thickness(10, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
             words.Children.Add(new TextBlock { Text = it.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
-            words.Children.Add(new TextBlock { Text = it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
+            words.Children.Add(new TextBlock { Text = it.Id == Sigils.LastId ? T("Se queda hasta la siguiente ulti", "It stays until the next ultimate") : it.Id == Sigils.Id ? T("Thunder Sigils gastados en los últimos 10 s (20 s con el factor X2). Desde 100, Ultimate Slash ya no pega más", "Thunder Sigils spent in the last 10 s (20 s with the factor X2). From 100 on, Ultimate Slash hits no harder") : it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
             g.Children.Add(words);
             var m = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             if (bar.Tracks == 3) m.Children.Add(new TextBlock { Text = T("En la party no hay avisos: solo se ve en la barra.", "No alerts for the party: it only shows on the bar."), FontSize = 11.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center });
+            else if (it.Id == Sigils.LastId) m.Visibility = Visibility.Collapsed;
+            else if (it.Id == Sigils.Id) m.Children.Add(Moment(T("Avisar al llegar, con la ulti lista", "Say it when it gets there, with the ultimate ready"), it.OnReady, () => { it.OnReady = !it.OnReady; if (it.OnReady && it.Charges <= 1) it.Charges = Sigils.Usual; Saved(); }));
             else if (it.IsSkill) m.Children.Add(Moment(T("Avisar cuando esté lista", "Alert when ready"), it.OnReady, () => { it.OnReady = !it.OnReady; Saved(); }));
             else
             {
@@ -447,11 +465,35 @@ public partial class App
                 m.Children.Add(Moment(it.WarnBefore > 0 ? T($"{it.WarnBefore} s antes de que acabe", $"{it.WarnBefore} s before it ends") : T("Antes de que acabe", "Before it ends"), it.WarnBefore > 0, () => { it.WarnBefore = next; Saved(); }));
                 m.Children.Add(Moment(T("Al perderlo", "When lost"), it.OnLoss, () => { it.OnLoss = !it.OnLoss; Saved(); }));
             }
-            g.Children.Add(m);
             var order = new StackPanel { Orientation = Orientation.Horizontal };
             order.Children.Add(SmallIcon("\uE76B", T("Antes", "Earlier"), () => { if (k > 0) { (bar.Items[k], bar.Items[k - 1]) = (bar.Items[k - 1], bar.Items[k]); editItem = k - 1; Saved(); } }));
             order.Children.Add(SmallIcon("\uE76C", T("Después", "Later"), () => { if (k < bar.Items.Count - 1) { (bar.Items[k], bar.Items[k + 1]) = (bar.Items[k + 1], bar.Items[k]); editItem = k + 1; Saved(); } }));
-            var pick = Card(Spread(g, order), new Thickness(12, 10, 10, 10)); pick.Margin = new Thickness(0, 2, 0, 0); pick.BorderBrush = Hex(Styles.Accent);
+            var whole = new StackPanel();
+            if (it.Id == Sigils.Id)
+            {
+                // The counter has more to choose: each thing in its own line.
+                whole.Children.Add(Spread(g, order));
+                var red = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+                red.Children.Add(new TextBlock { Text = T("Verde desde", "Green from"), FontSize = 12, Foreground = Hex(Styles.Soft), Width = 130, VerticalAlignment = VerticalAlignment.Center });
+                var from = new TextBox { Text = it.Charges > 1 ? it.Charges.ToString() : "", Width = 64, MaxLength = 3, FontSize = 13, TextAlignment = TextAlignment.Center, Padding = new Thickness(6, 4, 6, 4), Foreground = Hex(Styles.Ink), Background = Hex("#111214"), BorderBrush = Hex(Styles.Line), CaretBrush = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center };
+                from.PreviewTextInput += (_, e) => e.Handled = !e.Text.All(char.IsAsciiDigit);
+                // Kept as it is typed, so that it counts even without Enter; the page is not made again, or the box would lose the cursor.
+                from.TextChanged += (_, _) =>
+                {
+                    int v = int.TryParse(from.Text.Trim(), out int typed) && typed > 1 ? typed : 1; if (v == it.Charges) return;
+                    it.Charges = v; if (v == 1) it.OnReady = false; Tracking.Save(); previewBar?.Set(TrackPanel.Sample(bar), true);
+                };
+                from.KeyDown += (_, e) => { if (e.Key == Key.Enter) Keyboard.ClearFocus(); };
+                red.Children.Add(from);
+                red.Children.Add(new TextBlock { Text = T("cargas o más, con la ulti lista. Vacío: nunca.", "charges or more, with the ultimate ready. Empty: never."), FontSize = 11.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
+                whole.Children.Add(red);
+                var extra = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+                extra.Children.Add(new TextBlock { Text = T("Enfriamiento", "Cooldown"), FontSize = 12, Foreground = Hex(Styles.Soft), Width = 130, VerticalAlignment = VerticalAlignment.Center });
+                extra.Children.Add(Moment(T("Mostrar enfriamiento de la ulti", "Show the ultimate's cooldown"), it.ShowsUlt, () => { it.ShowsUlt = !it.ShowsUlt; Saved(); }));
+                whole.Children.Add(extra); m.Margin = new Thickness(0, 8, 0, 0); whole.Children.Add(m);
+            }
+            else { g.Children.Add(m); whole.Children.Add(Spread(g, order)); }
+            var pick = Card(whole, new Thickness(12, 10, 10, 10)); pick.Margin = new Thickness(0, 2, 0, 0); pick.BorderBrush = Hex(Styles.Accent);
             page.Children.Add(pick);
         }
 
@@ -469,7 +511,28 @@ public partial class App
         return page;
     }
 
-    static bool Matches(Catalog.Entry e, string q) => q == "" || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Id.ToString() == q;
+    /// <summary>A party bar follows everyone around or only one player, chosen among those near.</summary>
+    UIElement WhoToFollow(Tracking.Bar bar, Action saved)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 12, 0, 0) };
+        row.Children.Add(new TextBlock { Text = T("Seguir a", "Follow"), FontSize = 12.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+        var box = new ComboBox { FontSize = 13, Width = 230, Padding = new Thickness(8, 5, 8, 5) };
+        var names = new List<string> { "" };
+        void Fill()
+        {
+            names.Clear(); names.Add(""); if (bar.Only != "") names.Add(bar.Only);
+            foreach (var (name, _) in world.PlayersNear()) if (!names.Contains(name)) names.Add(name);
+            box.ItemsSource = names.Select(x => x == "" ? T("Toda la party", "The whole party") : x).ToArray(); box.SelectedIndex = Math.Max(0, names.IndexOf(bar.Only));
+        }
+        Fill();
+        box.DropDownOpened += (_, _) => Fill();
+        box.DropDownClosed += (_, _) => { int i = box.SelectedIndex; if (i >= 0 && i < names.Count && names[i] != bar.Only) { bar.Only = names[i]; saved(); } };
+        row.Children.Add(box);
+        row.Children.Add(new TextBlock { Text = T("Tiene que estar cerca para aparecer en la lista.", "They have to be near to be on the list."), FontSize = 11.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) });
+        return row;
+    }
+
+    static bool Matches(Catalog.Entry e, string q) => q == "" || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Id.ToString() == q || Sigils.Ours(e.Id) && Sigils.Found(q);
 
     /// <summary>A search and, as chips with their icon, the skills and buffs to add for the chosen class; a chip already on the bar comes off with a click.</summary>
     UIElement AddArea(Tracking.Bar bar, Action again)
@@ -503,9 +566,14 @@ public partial class App
                         world.MyBuffs(myBuffs);
                         groups.Add((T("Tus buffs ahora", "Your buffs now"), myBuffs.Select(x => x.Id).Distinct().Select(id => bf.FirstOrDefault(e => e.Id == id) ?? new Catalog.Entry('B', id, $"Buff {id}", "", 0, 0, 0)).ToList()));
                     }
+                    if (bar.Tracks == 3 && bar.Only != "")
+                    {
+                        world.PartyBuffs(partyBuffs); // what the one followed has on now
+                        groups.Add((T($"{bar.Only} ahora", $"{bar.Only} now"), partyBuffs.Where(x => x.Who == bar.Only).Select(x => x.Id).Distinct().Select(id => bf.FirstOrDefault(e => e.Id == id)).Where(e => e != null && e.Name != "").OrderBy(e => e.Icon == "").Take(40).ToList()));
+                    }
                     if (catalog != null && catalog.Suggested.TryGetValue(editClass, out var sug)) groups.Add((T($"Buffs sugeridos de {cls}", $"Suggested {cls} buffs"), sug.Select(id => bf.FirstOrDefault(e => e.Id == id)).Where(e => e != null).ToList()));
                 }
-                else groups.Add((T("Buffs", "Buffs"), bf.Where(e => Matches(e, q)).OrderBy(e => e.Icon == "").ThenBy(e => e.Name.Length).Take(30).ToList()));
+                else groups.Add((T("Buffs", "Buffs"), bf.Where(e => Matches(e, q)).OrderBy(e => !Sigils.Ours(e.Id)).ThenBy(e => e.Icon == "").ThenBy(e => e.Name.Length).Take(30).ToList()));
             }
             return groups;
         }
@@ -534,7 +602,7 @@ public partial class App
                     {
                         trackQuery = search.Text;
                         if (have) bar.Items.RemoveAt(at);
-                        else if (bar.Items.Count < MaxItems) bar.Items.Add(new Tracking.Item { Kind = kind, Id = x.Id, Name = x.Name, Icon = x.Icon, Charges = kind == 'S' ? catalog?.Charges.GetValueOrDefault(x.Id, 1) ?? 1 : 1 });
+                        else if (bar.Items.Count < MaxItems) bar.Items.Add(new Tracking.Item { Kind = kind, Id = x.Id, Name = x.Name, Icon = x.Icon, Charges = kind == 'S' ? catalog?.Charges.GetValueOrDefault(x.Id, 1) ?? 1 : x.Id == Sigils.Id ? Sigils.Usual : 1 });
                         editItem = -1; Tracking.Save(); again();
                     };
                     wrap.Children.Add(chip);

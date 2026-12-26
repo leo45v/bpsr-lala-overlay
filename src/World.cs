@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public long Uuid, TopHp; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public long Uuid, TopHp; public int SigilRoom; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal; public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -256,7 +256,7 @@ public partial class World
     public bool Tracking
     {
         get => tracking;
-        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); foreach (var e in entities.Values) { e.Timing = null; e.Mine = null; } targetOf = 0; } } }
+        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); sigils.Clear(); foreach (var e in entities.Values) { e.Timing = null; e.Mine = null; } targetOf = 0; } } }
     }
     public const int FlatCooldown = 11750;
     int buffsVersion;
@@ -287,8 +287,8 @@ public partial class World
         into.Clear();
         lock (gate)
         {
-            if (me == 0 || !entities.TryGetValue(me, out var p)) return;
-            foreach (var e in Teammates(p))
+            entities.TryGetValue(me, out var p); // not known until you do something: then, everyone in sight
+            foreach (var e in Around(p))
             {
                 if (e.State == Dead) continue;
                 foreach (var (i, id) in e.Buffs)
@@ -367,6 +367,7 @@ public partial class World
             else if (id == 220) { e.ClassId = (int)Pb.Varint(v); e.ClassSaid = e.ClassId > 0; }
             else if (id == 50) { double q = Pb.Varint(v) / 100.0; if (Math.Abs(q) < 1000) { e.Facing = q; e.FacedAt = Clock(); } }
             else if (id == 11) e.State = (int)Pb.Varint(v);
+            else if (id == 50002) e.SigilRoom = (int)Pb.Varint(v); // how many Thunder Sigils fit
             else if (id == 121) e.Remodel = (int)Pb.Varint(v);
             else if (id == 11440) e.Season = (long)Pb.Varint(v);
             else if (id == 10000) e.Level = (long)Pb.Varint(v);
@@ -405,7 +406,7 @@ public partial class World
         if (e.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, e);
         if (meter != null && IsPlayer(u) && (e.Gear != null || e.SkillList != null)) SeePlayer(u, e);
         var b = new Pb(bf);
-        while (b.Next()) if (b.Field == 2) Buff(e, b.Payload);
+        appearing = true; while (b.Next()) if (b.Field == 2) Buff(e, b.Payload); appearing = false;
         e.Known = true; return u;
     }
 
@@ -426,7 +427,7 @@ public partial class World
         if (id != 0 && meter != null && Conditions.Counts(id)) { if (id != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, id, stacks, Clock()); } else if (IsPlayer(by)) { (e.CursedBy ??= new())[instance] = by; meter.Sign(by, id, stacks, Clock()); } }
         if (id != 0 && IsPlayer(e.Uuid)) NoteFood(e, instance, id, created, duration);
         if (Talents.Counts(id) && IsPlayer(e.Uuid)) NoteNode(e, id);
-        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
+        if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { if (IsPlayer(e.Uuid)) NoteSigils(e, id, stacks); (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
         if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
 
@@ -471,6 +472,7 @@ public partial class World
             }
             if (self.Id == Boss.Id && self.Using != 0) boss.OnSkill(self.Using, Clock());
             if (self.Using != 0) OnRaidSkill(u, self);
+            if (self.Using != 0 && tracking && IsPlayer(u)) NoteSigilUse(u, self.Using);
             if (self.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, self);
             if (meter != null && IsPlayer(u) && (self.Gear != null || self.SkillList != null)) SeePlayer(u, self);
             if (own == 1 && self.Using == SearchSkill) searchedAt = Clock();
@@ -731,6 +733,8 @@ public partial class World
     static readonly Dictionary<int, string> ClassNames = new() { [1] = "Stormblade", [2] = "Frost Mage", [4] = "Wind Knight", [5] = "Verdant Oracle", [9] = "Heavy Guardian", [11] = "Marksman", [12] = "Shield Knight", [13] = "Beat Performer" };
     readonly Dictionary<long, string> names = new(); // remembered across rooms
     static bool IsPlayer(long u) => (u & 0xFFFF) == 640;
+    /// <summary>The same for the bars, with the ones whose place is not known yet: opened in the middle of a map, the game says it only when they (or you) move, and it only sends who is in sight.</summary>
+    IEnumerable<Entity> Around(Entity p) => entities.Where(e => IsPlayer(e.Key) && e.Value != p && (p == null || !p.HasPosition || !e.Value.HasPosition || Math.Abs(e.Value.X - p.X) < 90 && Math.Abs(e.Value.Z - p.Z) < 90)).Select(e => e.Value);
     IEnumerable<Entity> Teammates(Entity p) => entities.Where(e => IsPlayer(e.Key) && e.Value != p && e.Value.HasPosition && Math.Abs(e.Value.X - p.X) < 90 && Math.Abs(e.Value.Z - p.Z) < 90).Select(e => e.Value);
 
     // Final fight: what is coming, how soon, and whether to get away from Nappo.

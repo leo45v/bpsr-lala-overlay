@@ -11,7 +11,7 @@ namespace LalaOverlay;
 /// <summary>How the damage meter looks and counts. Saved in medidor.txt.</summary>
 public static class MeterLook
 {
-    public static bool On, Locked, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers;
+    public static bool On, Locked, Folded, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers;
     public static int Targets = Meter.All, Whose = 2, Keep = 4, Between = 0, Style = 0, Rows = 10, Refresh = 2;
     public static bool ShowPower = true, ShowDeaths = true, ShowDps = true, ShowHps = true, ShowShare = true, ShowTotal = true;
     public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, RaidAll = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowAim = true, ShowCast = true, ShowBreak = true;
@@ -61,7 +61,7 @@ public static class MeterLook
                 bool B() => v == "1"; int I() => int.TryParse(v, out int x) ? x : 0; double D() => double.TryParse(v, NumberStyles.Float, Inv, out double x) ? x : double.NaN;
                 switch (k)
                 {
-                    case "on": On = B(); break; case "locked": Locked = B(); break; case "solo": SoloSkills = B(); break; case "clear": ClearOnZone = B(); break; case "save": SaveFights = B(); break; case "players": KeepPlayers = B(); break;
+                    case "on": On = B(); break; case "locked": Locked = B(); break; case "folded": Folded = B(); break; case "solo": SoloSkills = B(); break; case "clear": ClearOnZone = B(); break; case "save": SaveFights = B(); break; case "players": KeepPlayers = B(); break;
                     case "targets": Targets = Math.Clamp(I(), 0, 2); break; case "whose": Whose = Math.Clamp(I(), 0, 2); break; case "keep": Keep = Math.Clamp(I(), 0, 4); break;
                     case "between": Between = Math.Clamp(I(), 0, 1); break; case "style": Style = Math.Clamp(I(), 0, 3); break; case "rows": Rows = Math.Clamp(I(), 3, 24); break; case "refresh": Refresh = Math.Clamp(I(), 0, 4); break;
                     case "power": ShowPower = B(); break; case "deaths": ShowDeaths = B(); break; case "dps": ShowDps = B(); break; case "hps": ShowHps = B(); break; case "share": ShowShare = B(); break; case "total": ShowTotal = B(); break;
@@ -95,7 +95,7 @@ public static class MeterLook
             Directory.CreateDirectory(Path.GetDirectoryName(File));
             System.IO.File.WriteAllLines(File, new[]
             {
-                "on=" + B(On), "locked=" + B(Locked), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
+                "on=" + B(On), "locked=" + B(Locked), "folded=" + B(Folded), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
                 "power=" + B(ShowPower), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
                 "aim=" + B(ShowAim), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),
@@ -120,7 +120,7 @@ public static class MeterLook
 /// <summary>What the meter shows at one moment, copied out of the fight so it can be drawn without holding anything.</summary>
 public sealed class MeterView
 {
-    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0);
+    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false);
     /// <summary>A raid team (more than one group): it has its own arrangement and shows everybody.</summary>
     public bool Raid;
     /// <summary>Seconds to kill the boss at the recent pace and to its enrage (-1: not known), and its life when the enrage comes (-1: not known).</summary>
@@ -202,7 +202,10 @@ public sealed partial class MeterPanel : FrameworkElement
 
     int RowsShown => View.ShowHistory ? Math.Min(View.History.Count + 1, Math.Max(MeterLook.Rows, 6)) : View.Card ? 0 : Math.Min(View.Rows.Count, View.Raid && MeterLook.RaidAll ? 24 : MeterLook.Rows);
     /// <summary>Where the lock is: while locked, only that spot still takes the mouse.</summary>
-    public Rect LockSpot;
+    public Rect LockSpot, FoldSpot;
+    /// <summary>Minimized: only one line, with the time, the DPS and the buttons.</summary>
+    public bool Folded; public Action FoldClicked;
+    const double FoldedH = 24;
     public long NoticeUntil;
     public Action BackClicked; public Action<int> SkillClicked;
     int drawn; long drawnAt;
@@ -215,6 +218,7 @@ public sealed partial class MeterPanel : FrameworkElement
     }
     double Measure()
     {
+        if (Folded) return FoldedH;
         double h = HeadH + (MeterLook.ShowBoss && !(Layout == BarsOnly && !View.Nearby) && View.Boss != "" && !View.ShowHistory && !View.Card ? BossH + DoingH : 0);
         if (View.Test != null && !View.ShowHistory) h += TestH;
         if (View.Card) return h - 26 + 64 + (View.MyName != "" ? 54 : 0);
@@ -285,7 +289,8 @@ public sealed partial class MeterPanel : FrameworkElement
 
         // Header: time, DPS and damage in big numbers, the buttons on the right.
         var ink = B(Styles.Ink); var soft = B(Styles.Soft); var dim = B("#6E737C");
-        if (Slim) { SlimHead(d, accent); goto Body; }
+        if (Folded && style == 2 && Layout != BarsOnly) d.DrawRoundedRectangle(B("#121418", .82), null, new Rect(0, 0, W, h), 8, 8);
+        if (Slim) { SlimHead(d, accent); if (Folded) return; goto Body; }
         if (style == 2) d.DrawRoundedRectangle(B("#121418", .82), null, new Rect(0, 0, W, Head - 2), 8, 8);
         Put(d, "LALA", 9.5, dim, 10, 4, 14, Bold);
         if (MeterLook.ShowTimer && !View.Card) Put(d, (View.Live ? "" : "") + MeterLook.Clock(View.Seconds), 10.5, View.Live ? ink : soft, 40, 4, 14, Bold);
@@ -297,6 +302,7 @@ public sealed partial class MeterPanel : FrameworkElement
             // If a fight is going on meanwhile, in red with its DPS.
             bool live = View.LiveDps > 0;
             var bt = Text(live ? T($"● EN VIVO {MeterLook.Short(View.LiveDps)} DPS · volver", $"● LIVE {MeterLook.Short(View.LiveDps)} DPS · back") : T("ANTERIOR · volver al vivo", "EARLIER · back to live"), 9.5, live ? Brushes.White : B("#1A1300"), Bold);
+            if (78 + bt.Width + 14 > W - 118) bt = Text(live ? T("● volver", "● back") : T("volver", "back"), 9.5, live ? Brushes.White : B("#1A1300"), Bold); // narrow: up to the buttons
             var br = new Rect(78, 3, bt.Width + 10, 16);
             d.DrawRoundedRectangle(live ? B("#E04848") : B("#F2C230"), null, br, 4, 4); d.DrawText(bt, new Point(br.X + 5, br.Y + (16 - bt.Height) / 2));
             spots.Add((br, () => BackClicked?.Invoke()));
@@ -315,9 +321,9 @@ public sealed partial class MeterPanel : FrameworkElement
             Put(d, T("DAÑO", "DMG"), 9.5, soft, x + dmg.Width + 3, 24, 14, Bold);
         }
         double bx = W - 8;
-        foreach (var (glyph, tip, act, lit) in new (string, string, Action, bool)[] { ("\uE713", "", SettingsClicked, false), ("\uE72C", "", ResetClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", "", LockClicked, MeterLook.Locked), ("\uE81C", "", HistoryClicked, View.ShowHistory) })
+        foreach (var (glyph, tip, act, lit) in new (string, string, Action, bool)[] { ("\uE921", "", FoldClicked, false), ("\uE713", "", SettingsClicked, false), ("\uE72C", "", ResetClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", "", LockClicked, MeterLook.Locked), ("\uE81C", "", HistoryClicked, View.ShowHistory) })
         {
-            var r = new Rect(bx - 20, 3, 20, 18);
+            var r = new Rect(bx - 20, 3, 20, 18); if (glyph == "\uE921") FoldSpot = r;
             bool isLock = act == LockClicked && act != null;
             if (isLock) LockSpot = r;
             if (isLock && lit) d.DrawRoundedRectangle(B("#F2C230", .9), null, r, 4, 4);
@@ -339,6 +345,7 @@ public sealed partial class MeterPanel : FrameworkElement
         if (Environment.TickCount64 < NoticeUntil)
         {
             var nt = Text(MeterLook.Locked ? T("Bloqueado: los clics pasan al juego", "Locked: clicks go to the game") : T("Desbloqueado", "Unlocked"), 10, B("#1A1300"), Bold);
+            if (nt.Width + 14 > bx) nt = Text(MeterLook.Locked ? T("Bloqueado", "Locked") : T("Desbloqueado", "Unlocked"), 10, B("#1A1300"), Bold);
             var nr = new Rect(bx - nt.Width - 12, 3, nt.Width + 10, 18);
             d.DrawRoundedRectangle(B("#F2C230"), null, nr, 4, 4); d.DrawText(nt, new Point(nr.X + 5, nr.Y + (18 - nt.Height) / 2));
         }
@@ -416,8 +423,8 @@ public sealed partial class MeterPanel : FrameworkElement
         else for (int i = 0; i < n; i++)
         {
             var row = View.Rows[i + scroll];
-            var c = ColorOf(row.Class);
-            var box = new Rect(6, y + 1, W - 12, rh - 2);
+            var c = ColorOf(row);
+            var box = new Rect(6, y + 1, W - 12, rh - 2); if (row.Down) d.PushOpacity(Faint);
             d.DrawRoundedRectangle(B("#FFFFFF", style == 2 ? .0 : .035), null, box, 4, 4);
             if (style == 2) d.DrawRoundedRectangle(B("#121418", .78), null, box, 4, 4);
             double fill = Math.Clamp(row.Total / top, 0, 1);
@@ -446,19 +453,19 @@ public sealed partial class MeterPanel : FrameworkElement
                     if (row.Imagines == null || k >= row.Imagines.Length) { d.DrawRoundedRectangle(B("#FFFFFF", .04), new Pen(B("#FFFFFF", .08), 1), r, 3, 3); continue; }
                     var im = row.Imagines[k];
                     d.DrawRoundedRectangle(B("#000000", .5), null, r, 3, 3);
-                    if (IconStore.Get(im.Icon) is { } pic) { d.PushClip(new RectangleGeometry(r, 3, 3)); d.DrawImage(pic, r); d.Pop(); }
+                    if (IconStore.Get(im.Icon) is { } pic) { d.PushClip(new RectangleGeometry(r, 3, 3)); d.DrawImage(Lit(row, pic), r); d.Pop(); }
                     else Put(d, im.Name.Length > 0 ? im.Name[..1] : "?", s * .5, soft, r.X + s / 2, r.Y, s, Bold, center: true);
                     if (im.Left > 0)
                     {
-                        d.DrawRoundedRectangle(B("#000000", .45), new Pen(B("#F2C230", .6), 1), r, 3, 3);
+                        d.DrawRoundedRectangle(B("#000000", .45), new Pen(B(Lit(row, "#F2C230"), .6), 1), r, 3, 3);
                         Put(d, ((int)Math.Ceiling(im.Left)).ToString(), s * .44, ink, r.X + s / 2, r.Y - s * .08, s, Bold, center: true);
                     }
-                    else d.DrawRoundedRectangle(null, new Pen(B("#5BE08A", .95), 1.3), r, 3, 3);
+                    else d.DrawRoundedRectangle(null, new Pen(B(Lit(row, "#5BE08A"), .95), 1.3), r, 3, 3);
                     if (im.Tier >= 0)
                     {
                         // Big enough to read at a glance: it sticks out of the corner.
                         var tb = new Rect(r.Right - s * .38, r.Bottom - s * .5, s * .62, s * .64);
-                        d.DrawRoundedRectangle(B("#F2C230"), new Pen(B("#1A1300"), 1.2), tb, 3, 3);
+                        d.DrawRoundedRectangle(B(Lit(row, "#F2C230")), new Pen(B("#1A1300"), 1.2), tb, 3, 3);
                         Put(d, im.Tier.ToString(), s * .58, B("#1A1300"), tb.X + tb.Width / 2, tb.Y - s * .02, tb.Height, Bold, center: true);
                     }
                 }
@@ -486,13 +493,13 @@ public sealed partial class MeterPanel : FrameworkElement
                 {
                     if (row.Deaths > 0) { Put(d, row.Deaths.ToString(), fs - 1, B("#EE6B6B"), rx, box.Y, box.Height, Bold, right: true); Put(d, "\u2620", fs, B("#EE6B6B"), rx - 9 * wide, box.Y, box.Height, Symbols, right: true); }
                 }
-                else Put(d, Cell(key, row, false), key == "power" ? fs - 1.5 : fs, key switch { "dps" => ink, "hps" => B("#5BE08A"), "power" => dim, _ => soft }, rx, box.Y, box.Height, key == "dps" ? Bold : Semi, right: true);
+                else Put(d, Cell(key, row, false), key == "power" ? fs - 1.5 : fs, key switch { "dps" => ink, "hps" => B(Lit(row, "#5BE08A")), "power" => dim, _ => soft }, rx, box.Y, box.Height, key == "dps" ? Bold : Semi, right: true);
                 rx -= width;
                 // With a warning next to the name, the room its neighbor does not use goes to the name.
                 if (k == 0 && row.Bad > 0) { double used = key == "deaths" ? (row.Deaths > 0 ? 26 * wide : 0) : Text(Cell(key, row, false), key == "power" ? fs - 1.5 : fs, ink, Semi).Width; rx += Math.Max(0, width - used - 6); }
             }
             Put(d, row.Name == "" ? "?" : row.Name, fs, row.Skill ? ink : B(Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60))), cx, box.Y, box.Height, Semi, max: Math.Max(20, rx - cx - 4 - BadRoom(row)));
-            Bad(d, row, fs, cx, rx - 4, box.Y, box.Height);
+            Bad(d, row, fs, cx, rx - 4, box.Y, box.Height); if (row.Down) d.Pop();
             long u = row.Uuid; if (!row.Skill) spots.Add((box, () => RowClicked?.Invoke(u))); else spots.Add((box, () => SkillClicked?.Invoke((int)u)));
             if (i == n - 1 && View.Rows.Count > n)
             {

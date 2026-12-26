@@ -81,6 +81,20 @@ public static class Conditions
 
 public sealed partial class MeterDetail
 {
+    /// <summary>Each Ultimate Slash of the fight: when, with how many charges and what it did.</summary>
+    static void UltCard(StackPanel p, DetailData d)
+    {
+        if (d.Ults?.Invoke() is not { Length: > 0 } casts) return; const string name = "Ultimate Slash"; var s = new StackPanel();
+        var head = new StackPanel { Orientation = Orientation.Horizontal }; head.Children.Add(Icon(Sigils.Icon, name, 20)); head.Children.Add(Txt(name, 13, Styles.Ink, FontWeights.SemiBold));
+        var times = Txt(T($"salió {casts.Length} {(casts.Length == 1 ? "vez" : "veces")}", $"came out {casts.Length}×"), 12.5, Styles.Accent, FontWeights.SemiBold); times.Margin = new Thickness(10, 0, 0, 0); times.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(times); s.Children.Add(head);
+        var how = Small(T("Pega más con cada Thunder Sigil gastado justo antes, hasta 100 cargas", "It hits harder with each Thunder Sigil spent right before, up to 100 charges")); how.Margin = new Thickness(0, 3, 0, 5); s.Children.Add(how);
+        TextBlock Right(string t, string color, double size = 12) => Txt(t, size, color, size > 11 ? FontWeights.SemiBold : null, TextAlignment.Right);
+        s.Children.Add(Row((Txt(T("Momento", "When"), 10.5, Styles.Soft), 0), (Right(T("Cargas", "Charges"), Styles.Soft, 10.5), 90), (Right(T("Daño", "Damage"), Styles.Soft, 10.5), 90)));
+        foreach (var c in casts) { var g = Row((Txt(MeterLook.Clock(c.At), 12, Styles.Ink), 0), (Right(c.Count + (c.AtLeast ? "+" : ""), c.Count >= Sigils.Usual ? FineInk : c.AtLeast ? Styles.Ink : LossInk), 90), (Right(c.Damage > 0 ? MeterLook.Short(c.Damage) : "-", Styles.Ink), 90)); g.Margin = new Thickness(0, 5, 0, 0); s.Children.Add(g); }
+        if (casts.Any(c => c.AtLeast)) { var say = Small(T("Con «+» fueron más: hubo un Thunder Cut sin todos los sigils y el juego no dice cuántos gastó.", "With “+” there were more: a Thunder Cut came out without all the sigils, and the game does not say how many it spent.")); say.Margin = new Thickness(0, 7, 0, 0); s.Children.Add(say); }
+        p.Children.Add(CycleBox(s));
+    }
+
     /// <summary>In the rotation: each skill that Volt Surge changes, as Thunder Cut has its own, and the buffs that come and go.</summary>
     static void ChangedCards(StackPanel p, DetailData d)
     {

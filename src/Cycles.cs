@@ -98,7 +98,7 @@ public sealed partial class MeterDetail
     static void CycleCards(StackPanel p, DetailData d)
     {
         if (d.Cycles?.Invoke() is { Count: > 0 } all) foreach (var c in all) p.Children.Add(CycleCard(c, d));
-        ChangedCards(p, d);
+        UltCard(p, d); ChangedCards(p, d);
         if (KeepCard(d) is { } k) p.Children.Add(k);
     }
     static Border CycleBox(UIElement e) => new() { Child = e, Background = Hex("#FFFFFF", .035), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 0, 0, 8) };
