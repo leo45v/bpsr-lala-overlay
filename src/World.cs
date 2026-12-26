@@ -147,8 +147,8 @@ public partial class World
     /// <summary>Known players, one per line: id, class and name.</summary>
     public string People
     {
-        get { lock (gate) return string.Join("\n", names.TakeLast(400).Select(n => $"{n.Key}\t{classes.GetValueOrDefault(n.Key)}\t{n.Value}")); }
-        set { lock (gate) foreach (var x in value.Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))) if (x.Length == 3 && long.TryParse(x[0], out long u) && int.TryParse(x[1], out int c) && x[2] != "") { names[u] = x[2]; if (c > 0) classes[u] = c; } }
+        get { lock (gate) return string.Join("\n", names.TakeLast(400).Select(n => $"{n.Key}\t{classes.GetValueOrDefault(n.Key)}\t{n.Value}").Concat(longUlt.Where(l => l.Value).Select(l => $"{l.Key}\tlong\t20").TakeLast(100))); }
+        set { lock (gate) foreach (var x in value.Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))) if (x.Length == 3 && x[1] == "long" && long.TryParse(x[0], out long f)) longUlt[f] = true; else if (x.Length == 3 && long.TryParse(x[0], out long u) && int.TryParse(x[1], out int c) && x[2] != "") { names[u] = x[2]; if (c > 0) classes[u] = c; } }
     }
 
     // A loading screen, from the moment the server sends you to another place until the game says it is ready. If that word is missed, moving or a few minutes end it.
@@ -406,7 +406,7 @@ public partial class World
         if (e.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, e);
         if (meter != null && IsPlayer(u) && (e.Gear != null || e.SkillList != null)) SeePlayer(u, e);
         var b = new Pb(bf);
-        appearing = true; while (b.Next()) if (b.Field == 2) Buff(e, b.Payload); appearing = false;
+        appearing = true; while (b.Next()) if (b.Field == 2) Buff(e, b.Payload); appearing = false; if (IsPlayer(e.Uuid)) SeenWhole(e);
         e.Known = true; return u;
     }
 
@@ -426,7 +426,7 @@ public partial class World
         if (id != 0 && meter != null && Cycles.Counts(id) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, false, Clock()); // a new one starts from none
         if (id != 0 && meter != null && Conditions.Counts(id)) { if (id != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, id, stacks, Clock()); } else if (IsPlayer(by)) { (e.CursedBy ??= new())[instance] = by; meter.Sign(by, id, stacks, Clock()); } }
         if (id != 0 && IsPlayer(e.Uuid)) NoteFood(e, instance, id, created, duration);
-        if (Talents.Counts(id) && IsPlayer(e.Uuid)) NoteNode(e, id);
+        if (Talents.Counts(id) && IsPlayer(e.Uuid)) { NoteNode(e, id); if (id == Sigils.LongFactor) longUlt[e.Uuid] = true; }
         if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { if (IsPlayer(e.Uuid)) NoteSigils(e, id, stacks); (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
         if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
@@ -449,6 +449,7 @@ public partial class World
         if (u == 0) return;
         if (dm.Length > 0 && IsPlayer(u)) OnDamage(u, dm);
         if (dm.Length > 0 && tracking) NoteFight(u, dm);
+        if (dm.Length > 0 && tracking) NoteUltHits(dm);
         if (dm.Length > 0 && meter != null) Measure(u, dm);
         if (at.Length > 0)
         {

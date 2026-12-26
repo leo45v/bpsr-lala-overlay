@@ -129,7 +129,7 @@ public partial class App
                 {
                     var ss = world.MySigils(); double back = world.TryCooldown(Sigils.Ult, out var uc) || world.TryCooldown(Sigils.PlainUlt, out uc) ? Tracking.Cooldown(uc, 1, now, cdReduction, cdBoost, 0).Left : 0;
                     var sc = Sigils.Cell(it, ss, back, false, b.Bars); cells.Add(sc);
-                    if (first) { if (trackPrimed && front && it.OnReady && sc.Ready && !hadBuff.Contains(it.Id)) trackAlerts.Add(T($"Ulti lista con {ss.Count} cargas", $"Ultimate ready with {ss.Count} charges"), Hex("#6EE7A0"), now); if (sc.Ready) hadBuff.Add(it.Id); else hadBuff.Remove(it.Id); }
+                    if (first) { if (trackPrimed && front && it.OnReady && sc.Ready && !hadBuff.Contains(it.Id)) trackAlerts.Add(T($"Ulti lista con {ss.Count} cargas", $"Ultimate ready with {ss.Count} charges"), Hex("#6EE7A0"), now); if (sc.Ready) hadBuff.Add(it.Id); else if (!it.Guides || back > 0 || ss.Count < it.Charges) hadBuff.Remove(it.Id); }
                     continue;
                 }
                 if (!it.IsSkill)
@@ -451,7 +451,7 @@ public partial class App
             g.Children.Add(IconBox(it.Icon, it.Name, 30));
             var words = new StackPanel { Margin = new Thickness(10, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
             words.Children.Add(new TextBlock { Text = it.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
-            words.Children.Add(new TextBlock { Text = it.Id == Sigils.LastId ? T("Se queda hasta la siguiente ulti", "It stays until the next ultimate") : it.Id == Sigils.Id ? T("Thunder Sigils gastados en los últimos 10 s (20 s con el factor X2). Desde 100, Ultimate Slash ya no pega más", "Thunder Sigils spent in the last 10 s (20 s with the factor X2). From 100 on, Ultimate Slash hits no harder") : it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
+            words.Children.Add(new TextBlock { Text = it.Id == Sigils.LastId ? T("Se queda hasta la siguiente ulti", "It stays until the next ultimate") : it.Id == Sigils.Id ? T("Thunder Sigils gastados en los últimos 10 s (20 s con el factor X2). Abajo: cuándo vencen las siguientes → cuántas quedan 3 s después si paras", "Thunder Sigils spent in the last 10 s (20 s with the factor X2). Below: when the next ones run out → how many are left 3 s later if you stop") : it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
             g.Children.Add(words);
             var m = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             if (bar.Tracks == 3) m.Children.Add(new TextBlock { Text = T("En la party no hay avisos: solo se ve en la barra.", "No alerts for the party: it only shows on the bar."), FontSize = 11.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center });
@@ -488,7 +488,8 @@ public partial class App
                 red.Children.Add(new TextBlock { Text = T("cargas o más, con la ulti lista. Vacío: nunca.", "charges or more, with the ultimate ready. Empty: never."), FontSize = 11.5, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
                 whole.Children.Add(red);
                 var extra = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-                extra.Children.Add(new TextBlock { Text = T("Enfriamiento", "Cooldown"), FontSize = 12, Foreground = Hex(Styles.Soft), Width = 130, VerticalAlignment = VerticalAlignment.Center });
+                extra.Children.Add(new TextBlock { Text = T("Tiempos", "Times"), FontSize = 12, Foreground = Hex(Styles.Soft), Width = 130, VerticalAlignment = VerticalAlignment.Center });
+                extra.Children.Add(Moment(T("Decir cuándo se vencen", "Say when they run out"), it.Guides, () => { it.Guides = !it.Guides; Saved(); }));
                 extra.Children.Add(Moment(T("Mostrar enfriamiento de la ulti", "Show the ultimate's cooldown"), it.ShowsUlt, () => { it.ShowsUlt = !it.ShowsUlt; Saved(); }));
                 whole.Children.Add(extra); m.Margin = new Thickness(0, 8, 0, 0); whole.Children.Add(m);
             }

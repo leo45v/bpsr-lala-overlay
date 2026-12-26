@@ -481,13 +481,30 @@ public sealed class Meter
     public void Press(long who, int skill, double t)
     {
         if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || !p.Own && !p.Tested && !Charges.Knows(p.Class) || p.Pressed.Count >= MostHitsOthers) return;
-        p.Pressed.Add(((float)(t - Now.Start), skill));
+        TakeEarly(who, p, t); p.Pressed.Add(((float)(t - Now.Start), skill));
+    }
+
+    /// <summary>Sigils spent lately and the fight they were kept in (null: none, whoever spent them was not in one yet). The ones from before a fight still count for its first ultimate.</summary>
+    readonly List<(long Who, double At, int Count, object In)> early = new();
+    void TakeEarly(long who, Fighter p, double t)
+    {
+        for (int i = 0; i < early.Count; i++)
+        {
+            var x = early[i]; if (x.Who != who || x.In == (object)Now || x.At <= Now.Start - 21 || x.At > t) continue;
+            p.Signs.Add(new((float)(x.At - Now.Start), Sigils.LastId, (short)x.Count)); early[i] = x with { In = Now };
+        }
     }
 
     /// <summary>One of the buffs that tell whether a condition was met changed. The same stacks again are only a renewal; on an enemy, once each half a second is enough.</summary>
     public void Sign(long who, int buff, int stacks, double t)
     {
-        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class != 1 || p.Signs.Count >= MostHitsOthers) return; float at = (float)(t - Now.Start);
+        bool sigils = buff is Conditions.Spent or Conditions.Whole && stacks > 0;
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class != 1 || p.Signs.Count >= MostHitsOthers) { if (sigils && (Now == null || Now.Ended || Now.People.GetValueOrDefault(who)?.Class != 1)) Lately(null); return; }
+        void Lately(object fight) { early.RemoveAll(x => t - x.At > 21 || x.At > t); early.Add((who, t, buff == Conditions.Whole ? Sigils.Holds : stacks, fight)); }
+        if (sigils) Lately(Now);
+        float at = (float)(t - Now.Start);
+        // What was spent before the first blow (the skill that opens the fight does it a moment before) counts for the ultimate too.
+        TakeEarly(who, p, t);
         int i = p.Signs.FindLastIndex(s => s.Buff == buff);
         if (i >= 0 && buff == Conditions.Curse && at - p.Signs[i].At < .5f || i >= 0 && buff is Cuts.Surge or Conditions.Combo or Conditions.Charge or Conditions.Burst && p.Signs[i].Stacks == stacks) return;
         p.Signs.Add(new(at, buff, (short)Math.Clamp(stacks, 0, 999)));

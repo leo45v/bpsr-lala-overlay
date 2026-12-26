@@ -179,7 +179,7 @@ public partial class World
     {
         if (e.Nodes == null || !e.Buffs.TryGetValue(instance, out int id) || !Talents.Counts(id)) return;
         foreach (var (k, b) in e.Buffs) if (b == id && k != instance) return;
-        if (e.Nodes.Remove(id)) { e.NodesAt = Clock(); nodesChanged.Add(e.Uuid); }
+        if (e.Nodes.Remove(id)) { if (id == Sigils.LongFactor) longUlt[e.Uuid] = false; e.NodesAt = Clock(); nodesChanged.Add(e.Uuid); }
     }
     /// <summary>The list comes in pieces: it is read once it has been quiet for a second.</summary>
     void ReadTalents(bool now = false)
