@@ -125,6 +125,8 @@ public sealed class MeterView
     public bool Raid;
     /// <summary>Seconds to kill the boss at the recent pace and to its enrage (-1: not known), and its life when the enrage comes (-1: not known).</summary>
     public double BossKill = -1, BossEnrage = -1, BossLifeAtEnrage = -1, BossEnrageTotal;
+    /// <summary>The boss is in its enrage right now: its life glows.</summary>
+    public bool BossEnraged;
     /// <summary>What the boss is doing (null: no live boss), the name of what it casts, and whether it has cast anything yet.</summary>
     public World.BossState? Doing; public string CastName = "";
     /// <summary>What your group has on the boss (left 0: it does not run out), and the skills marked as to be dodged.</summary>
@@ -152,7 +154,7 @@ public sealed class MeterView
     public int Stamp()
     {
         var h = new HashCode(); void Of<TX>(TX x) => h.Add(x);
-        Of(Raid); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
+        Of(Raid); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
         Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(ShowHistory); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
         foreach (var x in Marks) Of(x); foreach (var x in Dodge) Of(x); foreach (var x in Recap) Of(x); foreach (var x in History) Of(x);
         foreach (var r in Rows) { Of(r with { Imagines = null }); if (r.Imagines != null) foreach (var i in r.Imagines) Of(i); }
@@ -214,7 +216,7 @@ public sealed partial class MeterPanel : FrameworkElement
     {
         long t = Environment.TickCount64; int now = View.Stamp();
         if (!force && now == drawn && t >= NoticeUntil + 1500 && t - drawnAt < 2000) { KeepGlide(); return; } // every two seconds anyway, for what the view does not say (a setting, a picture that arrived)
-        drawn = now; drawnAt = t; StartGlide(); Width = W; Height = Measure(); InvalidateVisual();
+        drawn = now; drawnAt = t; StartGlide(); Width = W; Height = Measure(); InvalidateVisual(); KeepGlow();
     }
     double Measure()
     {
@@ -360,15 +362,18 @@ public sealed partial class MeterPanel : FrameworkElement
         if (MeterLook.ShowBoss && View.Boss != "" && !(Layout == BarsOnly && !View.Nearby))
         {
             var r = new Rect(8, y, W - 16, BossH - 4);
-            d.DrawRoundedRectangle(B("#3A1E22", .75), null, r, 4, 4);
-            if (View.BossLife >= 0) d.DrawRoundedRectangle(B("#B3343F", .75), null, new Rect(r.X, r.Y, r.Width * View.BossLife, r.Height), 4, 4);
+            bool hot = View.BossEnraged && View.BossLife >= 0;
+            if (hot) DrawGlow(d, r); else d.DrawRoundedRectangle(B("#3A1E22", .75), null, r, 4, 4);
+            if (View.BossLife >= 0 && !hot) d.DrawRoundedRectangle(B("#B3343F", .75), null, new Rect(r.X, r.Y, r.Width * View.BossLife, r.Height), 4, 4);
             double right = r.Right - 6;
-            if (View.BossLife >= 0) { Put(d, (View.BossLife * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%", 11, ink, right, r.Y, r.Height, Bold, right: true); right -= 46; }
+            if (hot) Edged(d, (View.BossLife * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%", 16, right, r, Bold, right: true);
+            if (View.BossLife >= 0) { Put(d, (View.BossLife * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%", hot ? 16 : 11, hot ? B("#FFE3E0") : ink, right, r.Y, r.Height, Bold, right: true); right -= hot ? 62 : 46; }
             // Time to kill at the recent pace; red when the enrage comes first.
             if (View.BossKill >= 0)
             {
                 bool late = View.BossEnrage >= 0 && View.BossKill > View.BossEnrage;
                 string kill = MeterLook.Clock(View.BossKill); var kb = late ? B("#FF8A8A") : ink;
+                if (hot) Edged(d, kill, 10.5, right, r, Semi, right: true);
                 Put(d, kill, 10.5, kb, right, r.Y, r.Height, Semi, right: true);
                 // A plain stopwatch outline before it (the emoji looked like a colored blob).
                 double cx = right - kill.Length * 6.3 - 8, cy = r.Y + r.Height / 2 + .5; var pen = new Pen(kb, 1.2);
@@ -377,6 +382,7 @@ public sealed partial class MeterPanel : FrameworkElement
                 d.DrawLine(pen, new Point(cx - 1.6, cy - 6), new Point(cx + 1.6, cy - 6));
                 right = cx - 10;
             }
+            if (hot) Edged(d, View.Boss, 11, r.X + 6, r, Semi, max: Math.Max(30, right - r.X - 10));
             Put(d, View.Boss, 11, ink, r.X + 6, r.Y, r.Height, Semi, max: Math.Max(30, right - r.X - 10));
             // Time left to the enrage: a white mark with a soft glow that moves left over the life bar as the time runs out
             // (life to the left of it: ahead of the enrage; to the right: behind).

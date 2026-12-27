@@ -229,10 +229,10 @@ public static class IconStore
             web ??= new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             var bytes = Directory.Exists(Origin) ? await File.ReadAllBytesAsync(Path.Combine(Origin, icon)) : await web.GetByteArrayAsync(Origin + string.Join("/", icon.Split('/').Select(Uri.EscapeDataString)));
             Directory.CreateDirectory(Path.GetDirectoryName(file));
-            await File.WriteAllBytesAsync(file, bytes);
+            await File.WriteAllBytesAsync(file + ".new", bytes); File.Move(file + ".new", file, true); // whole or not at all: half written it would be taken as broken
             Version++;
         }
-        catch { }
+        catch { await Task.Delay(60000); asked.Remove(icon); } // no internet: asked for again in a minute
     }
     /// <summary>Lets go of the icons in memory (they stay on disk).</summary>
     public static void Release() { kept.Clear(); asked.Clear(); web?.Dispose(); web = null; }

@@ -80,7 +80,7 @@ public class StreamBuffer
             queue[seq] = d.ToArray();
             if (queue.Count > 80) Resync();
         }
-        while (queue.Remove(nextSeq, out var q)) { Push(q); nextSeq += (uint)q.Length; }
+        while (queue.Count > 0 && TakeNext()) { }
         int p = 0;
         while (n - p >= 6)
         {
@@ -91,6 +91,20 @@ public class StreamBuffer
             onMessage(r[..l].ToArray()); p += l;
         }
         if (p > 0) { Buffer.BlockCopy(buf, p, buf, 0, n - p); n -= p; }
+    }
+
+    /// <summary>The next piece that was waiting. One already covered by a resend cut in other places is let go (its tail, if new, counts): left there, they piled up over the hours until old data was read again.</summary>
+    bool TakeNext()
+    {
+        if (queue.Remove(nextSeq, out var q)) { Push(q); nextSeq += (uint)q.Length; return true; }
+        foreach (var k in queue.Keys)
+        {
+            int covered = (int)(nextSeq - k); if (covered <= 0) continue;
+            queue.Remove(k, out q);
+            if (covered < q.Length) { Push(q.AsSpan(covered)); nextSeq += (uint)(q.Length - covered); }
+            return true;
+        }
+        return false;
     }
 
     void Resync() // a packet was lost: continue at the next message start

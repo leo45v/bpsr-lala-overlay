@@ -26,18 +26,21 @@ public static class Updater
     static readonly HttpClient net = MakeClient();
     static HttpClient MakeClient() { var h = new HttpClient { Timeout = TimeSpan.FromSeconds(60), MaxResponseContentBufferSize = 50_000_000 }; h.DefaultRequestHeaders.UserAgent.ParseAdd("LalaOverlay"); return h; }
 
+    /// <summary>The last search could not reach the versions (no internet, or the site did not answer).</summary>
+    public static bool Unreachable { get; private set; }
     public static async Task<Release> Search()
     {
         if (Origin == null) return null;
         try
         {
+            Unreachable = false;
             using var j = JsonDocument.Parse(await net.GetStringAsync(Origin + "version.json"));
             string v = j.RootElement.GetProperty("version").GetString(), z = j.RootElement.GetProperty("zip").GetString(), x = j.RootElement.GetProperty("exe").GetString();
             using var k = ECDsa.Create(); k.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKey), out _);
             if (!k.VerifyData(Encoding.UTF8.GetBytes(v + "\n" + z + "\n" + x), Convert.FromBase64String(j.RootElement.GetProperty("signature").GetString()), HashAlgorithmName.SHA256)) return null;
             return Version.Parse(v) > new Version(Current.Major, Current.Minor, Current.Build) ? new(Version.Parse(v), SingleFile ? x : z) : null;
         }
-        catch { return null; } // no internet or no releases: keep using this one
+        catch { Unreachable = true; return null; } // no internet or no releases: keep using this one
     }
 
     /// <summary>Downloads, verifies and swaps the files. If anything fails it leaves everything as it was and throws.</summary>
@@ -57,21 +60,30 @@ public static class Updater
         if (!SingleFile && (!newFiles.ContainsKey("LalaOverlay.exe") || !newFiles.ContainsKey("LalaOverlay.dll"))) throw new InvalidDataException("content");
         // Windows allows renaming files in use: the previous one stays as .old and the new one takes its place.
         foreach (var (f, b) in newFiles) File.WriteAllBytes(Path.Combine(folder, f + ".new"), b);
-        var ready = new List<string>();
+        var ready = new List<(string File, string Kept)>();
         try
         {
             foreach (var f in newFiles.Keys)
             {
                 string r = Path.Combine(folder, f);
-                if (File.Exists(r)) File.Move(r, r + ".old", true);
-                ready.Add(f);
+                ready.Add((r, File.Exists(r) ? SetAside(r) : null));
                 File.Move(r + ".new", r);
             }
         }
         catch
         {
-            foreach (var f in ready) { string r = Path.Combine(folder, f); if (File.Exists(r + ".old")) File.Move(r + ".old", r, true); }
+            foreach (var (r, kept) in ready) if (kept != null) File.Move(kept, r, true);
             throw;
+        }
+    }
+
+    /// <summary>Renames the file in use to .old. If that one is taken by another copy of the app that is still running, to .old2 and so on.</summary>
+    static string SetAside(string file)
+    {
+        for (int i = 1; ; i++)
+        {
+            string kept = file + ".old" + (i == 1 ? "" : i.ToString());
+            try { File.Move(file, kept, true); return kept; } catch (Exception x) when (i < 9 && File.Exists(kept) && x is (IOException or UnauthorizedAccessException)) { }
         }
     }
 

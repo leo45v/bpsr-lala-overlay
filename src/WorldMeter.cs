@@ -176,14 +176,16 @@ public partial class World
         return true;
     }
 
+    /// <summary>In enrage right now: the game said so, or its countdown ran out. Never with its life full or gone: that is another attempt, or a dead boss.</summary>
+    bool IsEnraged(Entity e) => e.Hp > 0 && e.Hp < e.MaxHp * .999 && (!double.IsNaN(e.EnragedAt) || !e.SealBroken && e.EnrageAt <= Clock());
     /// <summary>The boss of the fight: its name and how much life it has left (0 to 1), if it is still around.</summary>
     /// <summary>The fight's boss: name, life (0..1, -1 unknown), max HP, and when its hard enrage comes (NaN: not known).</summary>
-    public (string Name, double Life, long MaxHp, double EnrageAt, double EnrageTotal) BossOf(Meter m, Meter.Fight f)
+    public (string Name, double Life, long MaxHp, double EnrageAt, double EnrageTotal, bool Enraged) BossOf(Meter m, Meter.Fight f)
     {
-        if (f.BossUuid == 0) return (null, -1, 0, double.NaN, 0);
+        if (f.BossUuid == 0) return (null, -1, 0, double.NaN, 0, false);
         var tg = f.Targets[f.BossUuid];
         string name = m.MonsterName(tg.Id);
-        if (entities.TryGetValue(f.BossUuid, out var e) && e.MaxHp > 0) return (name, Math.Clamp((double)e.Hp / e.MaxHp, 0, 1), e.MaxHp, e.EnrageAt, e.EnrageTotal);
-        return (name, -1, 0, double.NaN, 0);
+        if (entities.TryGetValue(f.BossUuid, out var e) && e.MaxHp > 0) return (name, Math.Clamp((double)e.Hp / e.MaxHp, 0, 1), e.MaxHp, e.EnrageAt, e.EnrageTotal, IsEnraged(e));
+        return (name, -1, 0, double.NaN, 0, false);
     }
 }

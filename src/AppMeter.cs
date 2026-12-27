@@ -202,6 +202,7 @@ public partial class App
             var b = world.BossOf(m, fight); v.Boss = b.Name ?? ""; v.BossLife = fight.Ended ? -1 : b.Life;
             if (!fight.Ended && b.Life >= 0) BossPace(fight, b.Life, b.EnrageAt, now, v);
             if (!fight.Ended && b.EnrageTotal > 0) v.BossEnrageTotal = b.EnrageTotal;
+            v.BossEnraged = !fight.Ended && b.Enraged; if (v.BossEnraged) v.BossEnrage = v.BossLifeAtEnrage = -1; // it is here: no mark any more
             v.Doing = world.BossDoing(fight); if (v.Doing is { Cast: not 0 } doing) v.CastName = CastTitle(m, doing.Cast);
         }
         FillExtras(m, fight, v);

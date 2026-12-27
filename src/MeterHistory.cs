@@ -23,6 +23,7 @@ public static partial class MeterHistory
 
     static string Clean(string s) => (s ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
 
+    static readonly object writing = new(); // two fights that end together are saved one after the other
     /// <summary>Writes a finished fight at the end of today's file.</summary>
     public static void Save(Meter m, Meter.Fight f, long me)
     {
@@ -57,7 +58,7 @@ public static partial class MeterHistory
             FightDetail(more, f);
             s.Append("Z|").Append(Pack(more.ToString())).Append('\n').Append('\n');
             Directory.CreateDirectory(Folder);
-            File.AppendAllText(Path.Combine(Folder, f.When.ToString("yyyy-MM-dd", Inv) + ".txt"), s.ToString());
+            lock (writing) File.AppendAllText(Path.Combine(Folder, f.When.ToString("yyyy-MM-dd", Inv) + ".txt"), s.ToString());
         }
         catch { }
     }
@@ -71,7 +72,7 @@ public static partial class MeterHistory
             if (!Directory.Exists(Folder)) return all;
             foreach (var file in Directory.GetFiles(Folder, "*.txt").OrderByDescending(x => x))
             {
-                using var r = new StreamReader(file, Encoding.UTF8);
+                using var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite), Encoding.UTF8); // does not stop a fight from being saved meanwhile
                 long at = 0; string top = null; Entry open = null;
                 var found = new List<Entry>();
                 for (string l; (l = r.ReadLine()) != null;)

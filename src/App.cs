@@ -454,15 +454,23 @@ public partial class App : Application
         if (Array.IndexOf(a, "--after") is >= 0 and var q && q + 1 < a.Length && int.TryParse(a[q + 1], out int previous)) try { Process.GetProcessById(previous).WaitForExit(15000); } catch { }
         if (a.Length > 5 && a[0] == "--test-glide") { MeterPanel.TestGlide(a[1], int.Parse(a[2]), int.Parse(a[3]), a[4] == "1", a[5] == "1"); return; }
         bool photo = a.Length > 1 && a[0] == "--photo";
-        using var mx = new Mutex(true, photo ? "LalaOverlayPhoto" : "LalaOverlayBPSR", out bool only);
+        using var mx = TakeTurn(photo ? "LalaOverlayPhoto" : "LalaOverlayBPSR", out bool only);
         if (!only && !a.Contains("--no-npcap")) { ShowRunning(); return; }
         new App().Execute(a);
+    }
+
+    /// <summary>Marks this copy as the open one. When the one already open runs as administrator, Windows does not even let this one look: that means there is one.</summary>
+    static Mutex TakeTurn(string name, out bool only)
+    {
+        try { return new Mutex(true, name, out only); }
+        catch (UnauthorizedAccessException) { only = false; return null; }
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+    [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr h, int m, int action, IntPtr info);
     static readonly int OpenAgain = RegisterWindowMessage("LalaOverlayOpenAgain");
     /// <summary>Opened twice: brings up the window that is already there, but never on top of the game. The other one is asked to show itself: shown from here while it is in the tray, it would not draw and stay black.</summary>
     static void ShowRunning()
@@ -560,13 +568,14 @@ public partial class App : Application
         panel.SourceInitialized += (_, _) =>
         {
             var s = (HwndSource)PresentationSource.FromVisual(panel);
-            DarkTitle(s.Handle);
+            DarkTitle(s.Handle); try { ChangeWindowMessageFilterEx(s.Handle, OpenAgain, 1, IntPtr.Zero); } catch { } // so that a second opening reaches it when it runs as administrator
             RegisterHotKey(s.Handle, 1, 6, 0x4D); RegisterHotKey(s.Handle, 2, 6, 0x48); // Ctrl+Shift+M: edit over the game; Ctrl+Shift+H: hide or show all panels
             s.AddHook((IntPtr h, int m, IntPtr w, IntPtr l, ref bool ok) => { if (m == OpenAgain) { FromTray(); ok = true; } if (m == 0x18 && w != IntPtr.Zero && inTray) Dispatcher.BeginInvoke(FromTray); // shown by another program (an older copy of this one) while in the tray: it would stay black
                 if (m == 0x312) { if (w == (IntPtr)2) overlaysHidden = !overlaysHidden; else ToggleMove(); ok = true; } return IntPtr.Zero; });
         };
         panel.Closing += (_, e) => { if (!quitting) { e.Cancel = true; Dispatcher.BeginInvoke(AskClose); } };
-        panel.Closed += (_, _) => { if (!a.Contains("--photo")) SaveSizes(); SaveMyStats(); tray?.Dispose(); SavePeople(); capture.Halt(); foreach (var w in Panels) w.Close(); };
+        panel.Closed += (_, _) => { foreach (var step in new Action[] { () => { if (!a.Contains("--photo")) SaveSizes(); }, SaveMyStats, () => tray?.Dispose(), SavePeople, capture.Halt, () => { foreach (var w in Panels) w.Close(); } }) try { step(); } catch { } };
+        SessionEnding += (_, _) => quitting = true; // Windows is turning off: no question
         int turns = 0; var turn = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         turn.Tick += (_, _) => { if (light && !moving && ++turns % 4 != 0) return; needle.Step(light && !moving ? .9 : .5); };
         arrow.IsVisibleChanged += (_, _) => { if (arrow.IsVisible) turn.Start(); else { turn.Stop(); needle.LetGo(); } };
@@ -576,14 +585,14 @@ public partial class App : Application
         clock.Tick += (_, _) => { bool idle = !moving && Panels.All(w => !w.IsVisible); if (idle && n % 3 != 0) { n++; return; } Pulse(n++); };
         clock.Start();
         Pulse(0);
-        // Checks for a new version on startup and every hour.
-        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
-        updateTimer.Tick += async (_, _) => { if (fresh != null) return; fresh = await Updater.Search(); if (fresh != null) { ShowUpdate(); NotifyUpdate(); } };
+        // Checks for a new version on startup and every ten minutes (a file of a few letters).
+        var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
+        updateTimer.Tick += async (_, _) => { if (fresh != null || searching) return; var found = await Updater.Search(); if (fresh != null) return; fresh = found; if (fresh != null) { ShowUpdate(); NotifyUpdate(); } };
         updateTimer.Start();
         // On opening, a new version installs itself right away (outside dungeons and raids): nobody has to notice the notice.
         panel.Loaded += async (_, _) =>
         {
-            fresh = await Updater.Search(); ShowUpdate();
+            var found = await Updater.Search(); fresh ??= found; ShowUpdate();
             if (fresh != null && !World.IsDungeon(world.Scene) && !World.IsRaid(world.Scene) && !a.Contains("--no-auto-update")) ApplyUpdate();
             else if (fresh != null) NotifyUpdate();
         };
@@ -608,12 +617,33 @@ public partial class App : Application
     /// <summary>The new version notice; inside the dungeon it waits so the fight is not interrupted.</summary>
     void ShowUpdate()
     {
+        ShowSearch();
         if (updateText == null) return;
         ((UIElement)updateText.Parent).Visibility = fresh != null ? Visibility.Visible : Visibility.Collapsed;
         if (fresh == null) return;
         bool inside = World.IsDungeon(world.Scene) || World.IsRaid(world.Scene);
         updateText.Text = installing ? T("Actualizando...", "Updating...") : failure ?? (T("Hay una versión nueva", "A new version is available") + $" ({fresh.Version})" + (inside ? T(". Podrás instalarla al salir de la mazmorra.", ". You can install it after leaving the dungeon.") : ""));
         updateButton.IsEnabled = !installing && !inside; updateButton.Opacity = updateButton.IsEnabled ? 1 : .45;
+    }
+
+    TextBlock updateLink; bool searching; string searched; long searchedAt;
+    /// <summary>Under the version, on every page: looks for a new one right now, and installs it when there is one.</summary>
+    async void LookNow()
+    {
+        if (searching || installing) return;
+        if (fresh != null) { if (!World.IsDungeon(world.Scene) && !World.IsRaid(world.Scene)) ApplyUpdate(); return; }
+        searching = true; ShowSearch();
+        var found = await Updater.Search(); searching = false; fresh ??= found; searchedAt = Environment.TickCount64;
+        searched = fresh != null ? null : Updater.Unreachable ? T("No se pudo buscar. Prueba otra vez", "Could not check. Try again") : T("Ya tienes la última", "You have the latest");
+        ShowUpdate();
+    }
+    void ShowSearch()
+    {
+        if (updateLink == null) return;
+        if (searched != null && Environment.TickCount64 - searchedAt > 8000) searched = null;
+        bool inside = World.IsDungeon(world.Scene) || World.IsRaid(world.Scene);
+        string s = installing ? T("Actualizando...", "Updating...") : searching ? T("Buscando...", "Checking...") : fresh != null ? inside ? T($"{fresh.Version}: al salir de aquí", $"{fresh.Version}: after you leave") : failure != null ? T("Falló. Probar otra vez", "Failed. Try again") : T($"Actualizar a {fresh.Version}", $"Update to {fresh.Version}") : searched ?? T("Buscar actualización", "Check for updates");
+        if (updateLink.Text != s) { updateLink.Text = s; updateLink.Foreground = Hex(fresh != null ? "#5BE08A" : "#9A9EA6"); }
     }
 
     /// <summary>A new version while the app is open: a notice next to the clock (also when the window is hidden), and the button in the window.</summary>
@@ -623,7 +653,7 @@ public partial class App : Application
         try
         {
             bool made = tray == null;
-            if (made) { tray = new System.Windows.Forms.NotifyIcon { Text = AppTitle }; try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { } }
+            MakeTray();
             bool was = tray.Visible; tray.Visible = true;
             tray.BalloonTipClicked -= OpenForUpdate; tray.BalloonTipClicked += OpenForUpdate;
             tray.ShowBalloonTip(8000, AppTitle, T($"Hay una versión nueva ({fresh.Version}). Haz clic para actualizar.", $"A new version is available ({fresh.Version}). Click to update."), System.Windows.Forms.ToolTipIcon.Info);
@@ -638,7 +668,7 @@ public partial class App : Application
         if (installing || fresh == null) return;
         installing = true; failure = null; ShowUpdate();
         try { await Updater.Install(fresh, AppContext.BaseDirectory); Updater.Relaunch(AppContext.BaseDirectory, startArgs); Quit(); }
-        catch (Exception x) { try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} update\n{x}\n\n"); } catch { } installing = false; failure = T("No se pudo actualizar. La versión que tienes sigue funcionando; prueba más tarde.", "The update failed. Your current version still works; try again later."); ShowUpdate(); }
+        catch (Exception x) { try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} update\n{x}\n\n"); } catch { } installing = false; failure = x is UnauthorizedAccessException ? T("Windows no deja cambiar los archivos en esta carpeta. Cierra la app, muévela a otra carpeta (por ejemplo, Documentos) y ábrela de nuevo.", "Windows does not allow changing the files in this folder. Close the app, move it to another folder (for example, Documents) and open it again.") : T("No se pudo actualizar. La versión que tienes sigue funcionando; prueba más tarde.", "The update failed. Your current version still works; try again later."); ShowUpdate(); }
     }
 
     /// <summary>Everything in the window; it is rebuilt when the language changes.</summary>
@@ -731,6 +761,7 @@ public partial class App : Application
         var topBar = new Border { Height = 36, BorderBrush = Hex("#1F2024"), BorderThickness = new Thickness(0, 0, 0, 1), Child = chrome };
         ShowGameState();
         nav.Children.Add(new TextBlock { Text = "v" + Updater.Current.ToString(3), FontSize = 11, Foreground = Hex("#575B63"), Margin = new Thickness(10, 30, 0, 0) });
+        updateLink = new TextBlock { FontSize = 12, TextDecorations = TextDecorations.Underline, Cursor = Cursors.Hand, Margin = new Thickness(10, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }; updateLink.MouseLeftButtonUp += (_, _) => LookNow(); nav.Children.Add(updateLink); ShowSearch();
         var root = new Grid();
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -997,9 +1028,17 @@ public partial class App : Application
     static readonly string CloseFile = Path.Combine(SettingsFolder, "cerrar.txt");
     bool quitting; System.Windows.Forms.NotifyIcon tray;
     /// <summary>Closing in the middle of a fight saves it first.</summary>
-    void Quit() { quitting = true; try { World.SaveNow = true; world.ReadMeter(m => { m.End(); return 0; }); } catch { } panel.Close(); }
+    void Quit()
+    {
+        // Whatever fails or hangs on the way, the program ends: without its window it could only be closed from the Task Manager.
+        if (!leaving) new System.Threading.Thread(() => { System.Threading.Thread.Sleep(8000); Environment.Exit(0); }) { IsBackground = true }.Start();
+        leaving = quitting = true; try { World.SaveNow = true; world.ReadMeter(m => { m.End(); return 0; }); } catch { }
+        try { panel.Close(); } finally { Shutdown(); }
+    }
+    Window asking; bool leaving;
     void AskClose()
     {
+        if (asking != null) { asking.Activate(); return; } // the question is already open
         string saved = null; try { saved = File.ReadAllText(CloseFile).Trim(); } catch { }
         if (saved == "exit") { Quit(); return; }
         if (saved == "tray") { ToTray(); return; }
@@ -1037,22 +1076,21 @@ public partial class App : Application
         w.Content = new Border { Child = grid, Background = Hex("#18191C"), BorderBrush = Hex("#2E3036"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(24, 22, 24, 20), Margin = new Thickness(16),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Opacity = .55, Color = Colors.Black } };
         w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
-        w.ShowDialog();
+        asking = w; w.Closed += (_, _) => asking = null; w.ShowDialog();
     }
     /// <summary>Hides the window; an icon by the clock brings it back or closes the app.</summary>
-    void ToTray()
+    void ToTray() { MakeTray(); tray.Visible = true; panel.Hide(); inTray = true; }
+    /// <summary>The icon by the clock, always with its menu: the notice of a new version uses the same one, and without the menu the app could not be opened or closed from it.</summary>
+    void MakeTray()
     {
-        if (tray == null)
-        {
-            tray = new System.Windows.Forms.NotifyIcon { Text = AppTitle };
-            try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { }
-            var menu = new System.Windows.Forms.ContextMenuStrip();
-            menu.Items.Add(T("Abrir", "Open"), null, (_, _) => FromTray());
-            menu.Items.Add(T("Salir", "Exit"), null, (_, _) => Dispatcher.Invoke(Quit));
-            tray.ContextMenuStrip = menu;
-            tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) FromTray(); };
-        }
-        tray.Visible = true; panel.Hide(); inTray = true;
+        if (tray != null) return;
+        tray = new System.Windows.Forms.NotifyIcon { Text = AppTitle };
+        try { tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath); } catch { } tray.Icon ??= System.Drawing.SystemIcons.Application; // without a picture Windows does not show it
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add(T("Abrir", "Open"), null, (_, _) => FromTray());
+        menu.Items.Add(T("Salir", "Exit"), null, (_, _) => Dispatcher.Invoke(Quit));
+        tray.ContextMenuStrip = menu;
+        tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) FromTray(); };
     }
     bool inTray;
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
