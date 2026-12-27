@@ -20,7 +20,9 @@ public partial class World
     const double TrashHalf = 18, TrashFree = 8, Spare = .6; // green only this far out of an attack: right at its edge it is not sure
     (double X, double Z, double At) trashEye = (0, 0, double.MinValue);
 
-    static bool IsBoyceTrash(int id) => id is Guilt or MobSpear or MobBow or MobMage or MobSword;
+    // Three small ones, together: every 3 s each hits only whoever it is looking at, .9 s after it starts. 34 deaths in one run.
+    static bool IsEcho(int id) => id is 34032 or 34033 or 34034;
+    static bool IsBoyceTrash(int id) => IsEcho(id) || id is Guilt or MobSpear or MobBow or MobMage or MobSword;
 
     void OnTrashSkill(long u, Entity e)
     {
@@ -37,19 +39,21 @@ public partial class World
         List<TimerBar> bars = null; var zones = new List<Zone>(); var lanes = new List<Lane>(); var ms = new List<Marker>();
         var coming = new List<(double Left, Func<double, double, double, bool> Hits)>();
         static double D(double x, double z, double x2, double z2) => Math.Sqrt((x - x2) * (x - x2) + (z - z2) * (z - z2));
-        string away = T("Bien, lejos", "Good, away");
+        string away = T("Bien, lejos", "Good, away"); int onMeNow = 0;
         foreach (var (u, e) in entities)
         {
             if (!IsBoyceTrash(e.Id) || !e.HasPosition || e.State == Dead || D(p.X, p.Z, e.X, e.Z) > TrashSees) continue;
             double Since(int skill) => mobCasts.TryGetValue((u, skill), out double at) && at <= t ? t - at : double.MaxValue;
             bool fighting = mobFights.TryGetValue(u, out var fight) && t - fight.Last < 12;
             entities.TryGetValue(e.Aim, out var target); if (target is not { HasPosition: true }) target = null;
+            if (IsEcho(e.Id)) { if (!fighting) continue; ms.Add(new(MarkerKind.Bad, e.X, e.Z, "", target == p, true)); if (target == p) onMeNow++; continue; }
             bool onMe = target == p; double face = e.Facing ?? 0, a = face * Math.PI / 180, ex = e.X, ez = e.Z;
             void Bar(string label, double left, double total, Tone tone, string advice, IconKind icon, bool pinned) => (bars ??= new()).Add(new(label, Math.Max(left, .05), total, tone, advice, pinned, icon));
             void Circle(double x, double z, double r, double left, string label, double total, string advice, IconKind icon, bool mine = false)
             {
                 bool inside = alive && D(p.X, p.Z, x, z) < r + Spare;
-                zones.Add(new(x, z, r, mine, left < 2, alive && !mine && !inside)); // green while it does not reach this player if (!mine) coming.Add((left, (px, pz, m) => D(px, pz, x, z) < r + m));
+                zones.Add(new(x, z, r, mine, left < 2, alive && !mine && !inside)); // green while it does not reach this player
+                if (!mine) coming.Add((left, (px, pz, m) => D(px, pz, x, z) < r + m));
                 Bar(label, left, total, mine ? Tone.Own : inside ? Tone.Danger : Tone.Good, mine || inside ? advice : away, icon, true);
             }
             void Front(double left, string label, double total, string advice, IconKind icon)
@@ -123,6 +127,7 @@ public partial class World
             if (name != null) ms.Add(new(MarkerKind.Bad, ex, ez, name, false, true));
         }
         if (ms.Count == 0) return null;
+        if (alive && !tank && onMeNow > 0) (bars ??= new()).Add(new(T($"Van por ti x{onMeNow}", $"On you x{onMeNow}"), 0, 1, Tone.Danger, T("¡Llévalos al tank o defensa!", "Take them to the tank, or defensive!"), true, IconKind.Shield, 1));
         foreach (var c in Teammates(p).Where(c => D(p.X, p.Z, c.X, c.Z) < TrashSees)) ms.Add(new(c.State == Dead ? MarkerKind.Bad : MarkerKind.Neutral, c.X, c.Z, "", false, true));
         (double X, double Z)? goal = null; bool risk = false; 
         bool Bad(double x, double z, double m) => coming.Any(c => c.Hits(x, z, m));
@@ -143,6 +148,6 @@ public partial class World
             trashEye = ((near.Sum(e => e.X) + p.X) / (near.Count + 1), (near.Sum(e => e.Z) + p.Z) / (near.Count + 1), t);
         }
         trashEye = (Math.Clamp(trashEye.X, p.X - TrashFree, p.X + TrashFree), Math.Clamp(trashEye.Z, p.Z - TrashFree, p.Z + TrashFree), t);
-        return new("Boyce · Trash", trashEye.X, trashEye.Z, (p.X, p.Z), ms, goal, null, TrashHalf, Bars: bars?.OrderBy(b => b.Remaining).ToList(), Zones: zones, Lanes: lanes, AtRisk: hurt, Safe: calm, Party: Fallen(), MeName: string.IsNullOrEmpty(p.Label) ? T("Tú", "You") : p.Label);
+        return new("Boyce · Trash", trashEye.X, trashEye.Z, (p.X, p.Z), ms, goal, null, TrashHalf, Bars: bars?.OrderBy(b => b.IconKind == IconKind.Shield && b.Fill != null ? 99 : b.Remaining).ToList(), Zones: zones, Lanes: lanes, AtRisk: hurt, Safe: calm, Party: Fallen(), MeName: string.IsNullOrEmpty(p.Label) ? T("Tú", "You") : p.Label);
     }
 }

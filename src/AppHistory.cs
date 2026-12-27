@@ -14,7 +14,7 @@ namespace LalaOverlay;
 /// </summary>
 public partial class App
 {
-    const int HistoryPage = 9;
+    const int HistoryPage = 11;
     Action<bool> historyShown;
     int histTab; HistRun histRun; MeterHistory.Entry histFight; readonly HashSet<string> histOpen = new();
     Meter histNames; internal static (int Run, bool Fight)? histPick; internal static string sharePhoto; // names of places, monsters and skills; let go when the page is hidden

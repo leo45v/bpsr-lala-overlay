@@ -58,7 +58,8 @@ public partial class World
         if (e.Id == 0 && e.Using / 100 == Boss3) e.Id = Boss3; // its attacks are 10350xxx: known even if it appeared before we started
         if (e.Using == HoleSkill && e.HasPosition) holes[u] = (e.X, e.Z, Clock());
         else if (e.Id == BoyceId) { if (e.Using == BoyceOpens) { raidCasts.Clear(); fightStart = Clock(); } raidCasts[e.Using] = Clock(); }
-        else if (IsBoyceTrash(e.Id)) OnTrashSkill(u, e);
+        else if (IsBoyceTrash(e.Id) || IsBarrenTrash(e.Id) || IsDragonTrash(e.Id)) OnTrashSkill(u, e);
+        else if (e.Id is Wirda or Denvel or Igoreus) raidCasts[e.Using] = Clock();
         else if (e.Id == PolarNight || IsLampsis(e.Id) || Unmask(u, e))
         {
             raidCasts[e.Using] = Clock();

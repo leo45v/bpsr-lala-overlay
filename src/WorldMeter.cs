@@ -70,12 +70,13 @@ public partial class World
         if (e.SkillList != null)
             foreach (var (sk, _, tier) in e.SkillList)
                 if (meter.ImagineOf.TryGetValue(sk, out int img) && img > 0) meter.Know(u, img, tier);
-        if (KeepPlayers || u == me) { meter.SeePlayer(u, e.Label, e.ClassId, e.Power, e.Season, e.Gear, e.SkillList); meter.Levels(u, e.Level, e.SeasonLevel); }
+        if (KeepPlayers || u == me) { meter.SeePlayer(u, e.Label, e.ClassId, e.Power, e.Season, e.Gear, e.SkillList); meter.Levels(u, e.Level, e.SeasonLevel); meter.Weapon(u, e.WeaponLook); }
     }
 
     void UsedSkill(long u, Entity e)
     {
         meter.Press(u, e.Using, Clock());
+        if (u == me && e.Using == Formless.Cleave && cleaveReady.Waited(Clock()) is >= 0 and var waited) meter.Sign(u, Formless.Cleave, 1 + (int)Math.Round(Math.Min(waited, 60) * 10), Clock());
         if (meter.ImagineOf.TryGetValue(e.Using, out int img) && img > 0) meter.Cast(u, img, e.Remodel, Clock());
     }
 
@@ -170,6 +171,12 @@ public partial class World
         }
         if (f.Name == "") f.Name = names.GetValueOrDefault(u, "");
         if (f.Class == 0) f.Class = KnownClass(u);
+        // What they already had on when the fight began: the game does not say it again.
+        if (!f.Seeded && f.Class is (1 or 3) && e != null && meter?.Now is { Ended: false } fight)
+        {
+            f.Seeded = true; float at = (float)Math.Max(0, Clock() - fight.Start);
+            foreach (var b in e.Buffs) if ((Moon.Counts(b.Value) || Formless.Counts(b.Value) || b.Value is Conditions.Burst or Conditions.Charge) && !f.Signs.Any(s => s.Buff == b.Value)) f.Signs.Add(new(at, b.Value, (short)Math.Clamp(Math.Max(1, e.Stacks.GetValueOrDefault(b.Key)), 1, 999)));
+        }
         if (team.GroupOf(u) is > 0 and var g) f.Group = g;
         if (team.Has(u)) f.Mate = true;
         if (u == me) { f.Mate = true; if (f.Class == 0) f.Class = classId; }

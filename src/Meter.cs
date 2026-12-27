@@ -76,7 +76,7 @@ public sealed class Meter
         /// <summary>The skills pressed, whether they hit or not: kept for the same players as the hits.</summary>
         public readonly List<(float At, int Skill)> Pressed = new();
         /// <summary>The buffs that tell whether a condition was met (see <see cref="Conditions"/>), each time they changed.</summary>
-        public readonly List<Conditions.Sign> Signs = new();
+        public readonly List<Conditions.Sign> Signs = new(); public bool Seeded;
         /// <summary>The uses of the skills that give a buff, and whether it came (see <see cref="LalaOverlay.Given"/>): of every player.</summary>
         public readonly List<Given.Use> Given = new();
         readonly Dictionary<int, List<(double At, HashSet<long> On)>> landing = new();
@@ -284,7 +284,7 @@ public sealed class Meter
     string Same(string s) { if (s == "") return ""; if (texts.TryGetValue(s, out var x)) return x; texts[s] = s; return s; }
 
     /// <summary>A player seen nearby: who, their gear and imagines, as the game sends them. Kept across fights and zones.</summary>
-    public sealed class Known { public long Uuid; public string Name = ""; public int Class; public long Power, Season, Level, SeasonLevel; public (int Slot, int Id)[] Gear = Array.Empty<(int, int)>(); public (int Id, int Tier)[] Imagines = Array.Empty<(int, int)>(); public DateTime Seen; }
+    public sealed class Known { public int WeaponLook; public long Uuid; public string Name = ""; public int Class; public long Power, Season, Level, SeasonLevel; public (int Slot, int Id)[] Gear = Array.Empty<(int, int)>(); public (int Id, int Tier)[] Imagines = Array.Empty<(int, int)>(); public DateTime Seen; }
     public readonly Dictionary<long, Known> Persons = new();
     public const int MostPersons = 400;
     /// <summary>The talents of each player the game sent them for (see <see cref="LalaOverlay.Talents"/>).</summary>
@@ -295,6 +295,7 @@ public sealed class Meter
         Talents[u] = s;
     }
 
+    public void Weapon(long u, int look) { if (look != 0 && Persons.TryGetValue(u, out var p)) p.WeaponLook = look; }
     public void Levels(long u, long level, long season) { if (Persons.TryGetValue(u, out var p)) { if (level > 0) p.Level = level; if (season > 0) p.SeasonLevel = season; } }
     public void SeePlayer(long u, string name, int cls, long power, long season, (int, int)[] gear, (int Skill, int Level, int Tier)[] skills)
     {
@@ -326,10 +327,9 @@ public sealed class Meter
 
     public Meter()
     {
-        using var s = typeof(Meter).Assembly.GetManifestResourceStream("Medidor.dat");
+        using var s = Pack.Open("Medidor.dat");
         if (s == null) return;
-        using var z = new GZipStream(s, CompressionMode.Decompress);
-        using var r = new StreamReader(z);
+        using var r = new StreamReader(s);
         for (string l; (l = r.ReadLine()) != null;)
         {
             var p = l.Split('\t'); if (p.Length < 3 || !int.TryParse(p[1], out int id)) continue;
@@ -351,6 +351,8 @@ public sealed class Meter
         // The "(Passive)" ones add damage but are not a use.
         var byName = new Dictionary<string, int>();
         foreach (var (iid, im) in Imagines) byName.TryAdd(im.Name, iid);
+        // The blow Tonatiuh adds to a Divine Sickle: the tables leave it without a name.
+        if (!SkillNames.ContainsKey(Moon.Wrath)) SkillNames[Moon.Wrath] = ("Light·Tonatiuh's Wrath", Imagines.TryGetValue(3988, out var dragon) ? dragon.Icon : ""); BuffNames.TryAdd(Moon.Wrath, SkillNames[Moon.Wrath].Name);
         foreach (var (sid, sk) in SkillNames)
         {
             if (sk.Name == null) continue;
@@ -390,11 +392,9 @@ public sealed class Meter
     public readonly Dictionary<int, int> ImagineOf = new();
     public string SkillIcon(int id) => SkillNames.GetValueOrDefault(id).Icon ?? "";
     public int KindOf(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Kind : 0;
-    public string MonsterName(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Name : EventBosses.TryGetValue(monster, out var own) ? own : unnamed.Contains(monster) ? Language.T("Jefe", "Boss") : "";
+    public string MonsterName(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Name : EventBosses.TryGetValue(bySkill.GetValueOrDefault(monster, monster), out var own) ? own : unnamed.Contains(monster) ? Language.T("Jefe", "Boss") : "";
     /// <summary>The bosses of the Subjugation event, which the tables do not have yet, with the names the game shows. They pause between phases, so they are treated as the ones the table does not know.</summary>
     static readonly Dictionary<int, string> EventBosses = new() { [940111] = "Ultimate Cabbage Blaster", [940113] = "Muku Commander", [940118] = "Icefire Goblin Mage" };
-    /// <summary>The places of that event.</summary>
-    static readonly Dictionary<int, string> EventScenes = new() { [9406] = "Subjugation: Ultimate Cabbage Blaster", [9407] = "Subjugation: Muku Commander", [9408] = "Subjugation: Icefire Goblin Mage" };
     /// <summary>The bosses of the event by their skills (all but the last two figures): with another difficulty they can be another monster, and without its sheet that is all there is to know it by.</summary>
     static readonly Dictionary<int, int> SkillBosses = new() { [9401] = 940101, [9402] = 940105, [9403] = 940108, [9407] = 940118, [9408] = 940119 };
     readonly Dictionary<int, int> bySkill = new();
@@ -420,6 +420,8 @@ public sealed class Meter
         if (monster != 0 && !Monsters.ContainsKey(monster) && !EventBosses.ContainsKey(monster)) bySkill[monster] = who;
         return who;
     }
+    /// <summary>The places of that event.</summary>
+    static readonly Dictionary<int, string> EventScenes = new() { [9406] = "Subjugation: Ultimate Cabbage Blaster", [9407] = "Subjugation: Muku Commander", [9408] = "Subjugation: Icefire Goblin Mage" };
     /// <summary>Monsters the table does not have (a new event) with the life of a boss: they count as one, without its name.</summary>
     readonly HashSet<int> unnamed = new(); readonly HashSet<long> big = new(); const long BossLifeFrom = 100_000_000;
     int KindOf(int monster, long uuid)
@@ -556,14 +558,14 @@ public sealed class Meter
     public void Sign(long who, int buff, int stacks, double t)
     {
         bool sigils = buff is Conditions.Spent or Conditions.Whole && stacks > 0;
-        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class != 1 || p.Signs.Count >= MostHitsOthers) { if (sigils && (Now == null || Now.Ended || Now.People.GetValueOrDefault(who)?.Class != 1)) Lately(null); return; }
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class is not (1 or 3) || p.Signs.Count >= MostHitsOthers) { if (sigils && (Now == null || Now.Ended || Now.People.GetValueOrDefault(who)?.Class != 1)) Lately(null); return; }
         void Lately(object fight) { early.RemoveAll(x => t - x.At > 21 || x.At > t); early.Add((who, t, buff == Conditions.Whole ? Sigils.Holds : stacks, fight)); }
         if (sigils) Lately(Now);
         float at = (float)(t - Now.Start);
         // What was spent before the first blow (the skill that opens the fight does it a moment before) counts for the ultimate too.
         TakeEarly(who, p, t);
         int i = p.Signs.FindLastIndex(s => s.Buff == buff);
-        if (i >= 0 && buff == Conditions.Curse && at - p.Signs[i].At < .5f || i >= 0 && buff is Cuts.Surge or Conditions.Combo or Conditions.Charge or Conditions.Burst && p.Signs[i].Stacks == stacks) return;
+        if (i >= 0 && buff == Conditions.Curse && at - p.Signs[i].At < .5f || i >= 0 && buff is Cuts.Surge or Conditions.Combo or Conditions.Charge or Conditions.Burst or Moon.Twice or Moon.Power or Moon.Wrath or Moon.Muku or Moon.StormUp or Moon.ChaosReady or Moon.Mark or Moon.Seeds or Moon.Thunder && p.Signs[i].Stacks == stacks || i >= 0 && Formless.Renews(buff) && p.Signs[i].Stacks == stacks) return;
         p.Signs.Add(new(at, buff, (short)Math.Clamp(stacks, 0, 999)));
     }
 

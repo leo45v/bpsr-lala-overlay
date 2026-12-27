@@ -60,6 +60,7 @@ public static partial class MeterHistory
             foreach (var h in g) { int at = (int)Math.Round(h.At * 10); if (!first) s.Append(','); s.Append(at - last).Append(':').Append(h.Value); if ((h.Flags & 7) != 0) s.Append(':').Append(h.Flags & 7); last = at; first = false; }
             s.Append('\n');
         }
+        if (hits && p.Signs.Count > 0 && p.Log.Any(h => h.Skill == Moon.Divine)) s.Append("v|").Append(Moon.Divine).Append('|').Append(string.Join(',', p.Log.Where(h => h.Skill == Moon.Divine).Select(h => (int)Math.Round(h.At * 100)))).Append('\n');
         if (hits) foreach (var g in p.Charged.GroupBy(c => c.Rule)) // by the counter's id, so the order of the rules can change
         {
             s.Append("q|").Append(Charges.All[g.Key].Counter).Append('|'); int last = 0; bool first = true;
@@ -80,8 +81,9 @@ public static partial class MeterHistory
         }
         if (hits) foreach (var g in p.Signs.GroupBy(c => c.Buff))
         {
-            s.Append("j|").Append(g.Key).Append('|'); int last = 0; bool first = true;
-            foreach (var c in g) { int at = (int)Math.Round(c.At * 10); if (!first) s.Append(','); s.Append(at - last).Append(':').Append(c.Stacks); last = at; first = false; }
+            // In hundredths: a tenth is not enough to tell whether a buff was on when a hit came.
+            s.Append("J|").Append(g.Key).Append('|'); int last = 0; bool first = true;
+            foreach (var c in g) { int at = (int)Math.Round(c.At * 100); if (!first) s.Append(','); s.Append(at - last).Append(':').Append(c.Stacks); last = at; first = false; }
             s.Append('\n');
         }
         if (p.Revived.Count > 0) s.Append("r|").Append(string.Join('|', p.Revived.Select(t => N(t)))).Append('\n');
@@ -166,6 +168,8 @@ public static partial class MeterHistory
                     break;
                 }
                 case "j" when p != null && x.Length > 2: { long at = 0; int id = (int)L(x[1]); foreach (var t in x[2].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Signs.Add(new(at / 10f, id, (short)Math.Clamp(L(z[1]), 0, 999))); } break; }
+                case "J" when p != null && x.Length > 2: { long at = 0; int id = (int)L(x[1]); foreach (var t in x[2].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Signs.Add(new(at / 100f, id, (short)Math.Clamp(L(z[1]), 0, 999))); } break; }
+                case "v" when p != null && x.Length > 2: { int id = (int)L(x[1]), nth = 0; var at = x[2].Split(','); for (int i = 0; i < p.Log.Count && nth < at.Length; i++) if (p.Log[i].Skill == id) p.Log[i] = p.Log[i] with { At = L(at[nth++]) / 100f }; break; }
                 case "G" when p != null && x.Length > 2:
                 {
                     int rule = Given.RuleOf((int)L(x[1])); if (rule < 0) break;

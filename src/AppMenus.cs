@@ -39,6 +39,13 @@ public partial class App
     static readonly string MenusFile = Path.Combine(SettingsFolder, "menus.txt");
     readonly HashSet<string> hiddenInMenus = new(); readonly MenuWatch menuWatch = new(); bool veiled;
     internal static bool menuTest; // test pictures: as if a menu were open
+    internal static (int X, int Y)? pointerTest;
+    /// <summary>The meter is there to be clicked on, and Alt cannot be told from a menu when the game runs as administrator (Windows does not show its keys): it takes longer to go away, and it stays or comes back when the pointer is on it or close to it.</summary>
+    const double MeterWait = 1.5; const int MeterNear = 40;
+    double veiledSince;
+    [StructLayout(LayoutKind.Sequential)] struct WindowEdges { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out WindowEdges edges);
+    static bool PointerNear(Window w, int x, int y) => GetWindowRect(new System.Windows.Interop.WindowInteropHelper(w).Handle, out var e) && x >= e.Left - MeterNear && x < e.Right + MeterNear && y >= e.Top - MeterNear && y < e.Bottom + MeterNear;
 
     void LoadMenus() { try { foreach (var k in File.ReadAllText(MenusFile).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) hiddenInMenus.Add(k); } catch { } }
     void SaveMenus() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(MenusFile, string.Join(",", hiddenInMenus)); } catch { } }
@@ -54,15 +61,16 @@ public partial class App
     void VeilInMenus()
     {
         if (hiddenInMenus.Count == 0 && !veiled) return;
-        bool menu = false;
+        bool menu = false; int x = 0, y = 0; double now = Environment.TickCount64 / 1000.0;
         if (!moving && hiddenInMenus.Count > 0)
         {
-            var p = new PointerInfo { Size = Marshal.SizeOf<PointerInfo>() }; bool pointer = GetCursorInfo(ref p) && (p.Flags & 1) != 0;
+            var p = new PointerInfo { Size = Marshal.SizeOf<PointerInfo>() }; bool pointer = GetCursorInfo(ref p) && (p.Flags & 1) != 0; (x, y) = pointerTest ?? (p.X, p.Y);
             GetWindowThreadProcessId(GetForegroundWindow(), out uint front);
-            menu = menuTest || menuWatch.Look(GameInFront(), front == Environment.ProcessId, pointer, GetAsyncKeyState(0x12) < 0, Environment.TickCount64 / 1000.0);
+            menu = menuTest || menuWatch.Look(GameInFront(), front == Environment.ProcessId, pointer, GetAsyncKeyState(0x12) < 0, now);
         }
+        if (menu && !veiled) veiledSince = now;
         veiled = menu;
-        foreach (var (key, w) in MenuPanels()) if (w != null) w.Veiled = menu && hiddenInMenus.Contains(key);
+        foreach (var (key, w) in MenuPanels()) if (w != null) w.Veiled = menu && hiddenInMenus.Contains(key) && (key != "meter" || now - veiledSince >= MeterWait && !PointerNear(w, x, y));
     }
 
     /// <summary>The choice in the panel editor: a button per panel.</summary>
@@ -70,7 +78,7 @@ public partial class App
     {
         var s = new StackPanel { Margin = new Thickness(0, 18, 0, 0), MaxWidth = width, HorizontalAlignment = HorizontalAlignment.Left };
         s.Children.Add(new TextBlock { Text = T("Ocultar al abrir un menú del juego", "Hide when a game menu opens"), FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
-        s.Children.Add(new TextBlock { Text = T("Los que marques desaparecen mientras tengas abierto el perfil, la mochila, el mapa u otra ventana, y vuelven al cerrarla. Mantener Alt para usar el puntero no los oculta.", "The ones you pick go away while the profile, the bag, the map or another window is open, and come back when you close it. Holding Alt to use the pointer does not hide them."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 9) });
+        s.Children.Add(new TextBlock { Text = T("Los que marques desaparecen mientras tengas abierto el perfil, la mochila, el mapa u otra ventana, y vuelven al cerrarla. El medidor tarda un poco más y vuelve al acercarle el puntero, para que puedas hacerle clic con Alt.", "The ones you pick go away while the profile, the bag, the map or another window is open, and come back when you close it. The meter takes a little longer and comes back when the pointer gets close, so that you can click on it with Alt."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 9) });
         var row = new WrapPanel(); var draw = new List<Action>();
         (string Key, string Name)[] all = { ("meter", T("Medidor de daño", "Damage meter")), ("stats", T("Stats del personaje", "Character stats")), ("bars", T("Barras de buffs", "Buff bars")), ("map", T("Mapa", "Map")), ("party", T("Lista del grupo", "Party list")), ("life", T("Vida del grupo y la raid", "Party and raid life")),
             ("arrow", T("Flecha", "Arrow")), ("next", T("Lo que viene", "Coming up")), ("now", T("Lo que está por salir", "About to happen")), ("alerts", T("Avisos de la pelea", "Fight alerts")), ("food", T("Comida y serums", "Food and serums")), ("tracking", T("Avisos de rastreo", "Tracking alerts")) };

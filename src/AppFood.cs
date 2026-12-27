@@ -16,7 +16,7 @@ public partial class App
     {
         if (n % (light ? 60 : 15) != 0) return;
         bool show = false;
-        if (MeterLook.On && MeterLook.Food > 0 && world.Reading && GameInFront() && (MeterLook.Food == 2 || world.SinceFight > 8))
+        if (MeterLook.Food > 0 && world.Reading && GameInFront() && (MeterLook.Food switch { 1 => world.SinceFight > 8, 3 => world.SinceFight < 10, _ => true }))
         {
             var l = world.FoodNow(false); show = l.Count > 0;
             if (show) foodPanel.Set(l, world.Clock());
@@ -77,13 +77,46 @@ public partial class App
         return box;
     }
 
-    /// <summary>The tab of the meter's settings: the panel, and who has what right now.</summary>
+    const int FoodPage = 6; Action<bool> foodShown;
+    /// <summary>Its own page: it does not need the damage meter.</summary>
+    UIElement BuildFood()
+    {
+        var host = new ContentControl();
+        void Fill() => host.Content = FoodSettings(Fill);
+        foodShown = on => { if (on) Fill(); else { host.Content = null; IconStore.Release(); } };
+        return host;
+    }
+    UIElement FoodSettings(Action again)
+    {
+        void Saved() { MeterLook.Save(); previews.Remove((12, false)); previews.Remove((12, true)); again(); }
+        var page = new StackPanel { Width = 760, HorizontalAlignment = HorizontalAlignment.Left };
+        page.Children.Add(Heading(T("Comida y serums", "Food and serums")));
+        page.Children.Add(new TextBlock { Text = T("Quién de tu grupo o raid tiene comida y serum, qué le da y cuánto le queda. Funciona aunque el medidor de daño esté apagado.", "Who of your party or raid has food and serum, what it gives and how long is left. It works with the damage meter turned off too."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 14) });
+        Grid Line(string name, UIElement control, string help, bool below)
+        {
+            var g = new Grid { Margin = new Thickness(0, 5, 0, 8) }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var n = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; n.Children.Add(new TextBlock { Text = name, FontSize = 12.5, Foreground = Hex(Styles.Ink) });
+            if (help != null) n.Children.Add(new TextBlock { Text = help, FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) });
+            g.Children.Add(n); Grid.SetColumn(control, 1); g.Children.Add(control); return g;
+        }
+        UIElement Slide(double min, double max, double value, Func<double, string> text, Action<double> set)
+        {
+            var label = new TextBlock { Text = text(value), FontSize = 12, Foreground = Hex(Styles.Accent), Width = 50, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            var s = new Slider { Minimum = min, Maximum = max, Value = value, Width = 200, IsSnapToTickEnabled = true, TickFrequency = 1, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
+            s.ValueChanged += (_, _) => { set(s.Value); label.Text = text(s.Value); }; s.PreviewMouseLeftButtonUp += (_, _) => Saved(); s.LostKeyboardFocus += (_, _) => MeterLook.Save();
+            var g = new StackPanel { Orientation = Orientation.Horizontal }; g.Children.Add(s); g.Children.Add(label); return g;
+        }
+        var box = new StackPanel(); FoodTab(box, Line, Slide, Saved); page.Children.Add(Card(box)); return page;
+    }
+
+    /// <summary>The panel, and who has what right now.</summary>
     void FoodTab(StackPanel box, Func<string, UIElement, string, bool, Grid> line, Func<double, double, double, Func<double, string>, Action<double>, UIElement> slide, Action saved)
     {
-        box.Children.Add(line(T("Panel sobre el juego", "Panel over the game"), Segmented(new[] { T("No", "Off"), T("Fuera de combate", "Out of combat"), T("Siempre", "Always") }, MeterLook.Food, i => { MeterLook.Food = i; saved(); }), T("Quién de tu grupo o raid tiene comida y serum, y cuánto le queda.", "Who of your party or raid has food and serum, and how long is left."), true));
+        box.Children.Add(line(T("Panel sobre el juego", "Panel over the game"), Segmented(new[] { T("No", "Off"), T("Fuera de peleas", "Out of fights"), T("En peleas", "In fights"), T("Siempre", "Always") }, MeterLook.Food switch { 0 => 0, 1 => 1, 3 => 2, _ => 3 }, i => { MeterLook.Food = i switch { 0 => 0, 1 => 1, 2 => 3, _ => 2 }; saved(); }), T("Su lugar y su tamaño se cambian en el Editor de paneles.", "Its place and size are changed in the Panel editor."), false));
         var pic = new FoodPanel(); pic.Set(FoodPanel.Sample(false), 0);
         if (MeterLook.Food > 0)
         {
+            box.Children.Add(line(T("Qué da cada uno", "What each one gives"), Switch(MeterLook.FoodTells, x => { MeterLook.FoodTells = x; saved(); }), T("Debajo del tiempo: cuánto ATK, si suma a élites y jefes, defensa, y el tipo de serum.", "Under the time: how much ATK, whether it adds against elites and bosses, defense, and the kind of serum."), false));
             box.Children.Add(line(T("Estilo", "Style"), Segmented(new[] { T("Oscuro", "Dark"), T("Negro", "Black"), T("Flotante", "Floating") }, MeterLook.FoodStyle, i => { MeterLook.FoodStyle = i; saved(); }), null, false));
             box.Children.Add(line(T("Fondo", "Background"), slide(0, 100, MeterLook.FoodBack * 100, v => $"{v:0}%", v => { MeterLook.FoodBack = v / 100; pic.Set(FoodPanel.Sample(false), 0); }), T("100 %: nada de lo que hay detrás se ve.", "100%: nothing behind it shows through."), false));
         }

@@ -79,22 +79,45 @@ public partial class App
         var pingClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
         pingClock.Tick += (_, _) => { if (meterWin == null) pingClock.Stop(); else PingServer(); };
         pingClock.Start();
+        var fpsClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+        fpsClock.Tick += (_, _) => { if (meterWin == null) { fpsClock.Stop(); Fps.Watch(0); } else ReadFps(); };
+        fpsClock.Start();
         meterClock.Start();
     }
     /// <summary>The meter's window for the panel editor (made even with the meter off, so it can be placed; it only shows when on).</summary>
     Overlay MeterEditorWindow() { MakeMeterWindows(); return meterWin; }
+    /// <summary>The level of a piece; of your own, with the times you raised it.</summary>
+    int PieceLevel(Meter m, long who, int slot, int id) => LevelOf(m, who, slot, id).Level;
+    /// <summary>The same, and whether it could be more: of another player's weapon only the look is known.</summary>
+    (int Level, bool More) LevelOf(Meter m, long who, int slot, int id)
+    {
+        if (!m.Gear.TryGetValue(id, out var x)) return (0, false);
+        var mine = who == world.Me ? world.MyBuild.Pieces?.FirstOrDefault(p => p.Slot == slot && p.Config == id) : null;
+        if (mine != null || !World.MyPiece.CanRise(slot, x.Gs)) return (World.MyPiece.Level(slot, x.Gs, mine?.Raised ?? 0), false);
+        int seen = m.Persons.TryGetValue(who, out var k) ? World.MyPiece.BreaksSeen(k.WeaponLook) : 0;
+        return (World.MyPiece.Level(slot, x.Gs, seen), seen is 0 or 2);
+    }
     /// <summary>Your character on the session card: name, class, level, ability score and gear level.</summary>
     void Profile(Meter m, MeterView v)
     {
         if (!m.Persons.TryGetValue(world.Me, out var k) || k.Name == "") return;
         v.MyName = k.Name; v.MyClass = k.Class; v.MyPower = k.Power; v.MyLevel = k.Level; v.MySeason = k.SeasonLevel;
-        if (k.Gear.Length > 0) v.MyGs = k.Gear.Sum(g => m.Gear.TryGetValue(g.Id, out var x) ? x.Gs : 0);
+        if (k.Gear.Length > 0) v.MyGs = k.Gear.Sum(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
     }
 
     // The ping, every 5 s while the meter is on screen: the game's own; if it is not known, a plain echo to its server, like the ping command.
     /// <summary>Milliseconds between refreshes of the meter.</summary>
     static int MeterEvery => light ? Math.Max(500, MeterLook.RefreshMs[MeterLook.Refresh]) : MeterLook.RefreshMs[MeterLook.Refresh];
     int meterPing = -1; bool pinging;
+    int meterFps = -1, fpsIdle;
+    /// <summary>The game's frames per second, once a second while the meter is on screen. Half a minute without it and it stops being read.</summary>
+    void ReadFps()
+    {
+        if (!MeterLook.On || !MeterLook.ShowFps) { Fps.Watch(0); meterFps = -1; return; }
+        if (!meterWin.IsVisible) { if (++fpsIdle > 30) Fps.Watch(0); return; }
+        fpsIdle = 0; if (GameInFront()) Fps.Watch(lastPid);
+        meterFps = Fps.Now();
+    }
     async void PingServer()
     {
         if (Capture.GamePing is >= 0 and var own) { meterPing = own; return; }
@@ -137,7 +160,7 @@ public partial class App
     void DrawMeter(bool now)
     {
         if (meterPanel == null || !meterWin.IsVisible && !now) return;
-        var v = new MeterView { PastOpen = meterHistory, Ping = meterPing };
+        var v = new MeterView { PastOpen = meterHistory, Ping = meterPing, Fps = meterFps };
         try { world.ReadMeter(m => { world.ExactImagines(m); Fill(m, v); return 0; }); }
         catch (Exception x)
         {
@@ -413,6 +436,8 @@ public partial class App
             var extras = Copy(p.Extras); d.Cuts = () => Cuts.Sum(cycled(), landed(), pressed(), falls, keep ? others : world.ReadMeter(_ => Others()), LalaOverlay.Cuts.Kit.Of(d.Buffs.Buffs.Keys, d.Talents, d.When), extras());
         } }
         if (p.Class == 1 && p.Signs.Count > 0 && p.Pressed.Any(x => x.Skill == Sigils.Ult)) { var spent = Copy(p.Signs); d.Ults = () => Sigils.Casts(spent(), pressed(), log(), d.Talents?.Buffs?.Contains(Sigils.LongFactor) == true ? 20 : 10); }
+        if (p.Class == 1 && d.Conditions == null && p.Signs.Count > 0 && p.Log.Count > 0) { var signs = Copy(p.Signs); d.Conditions = () => Moon.Is(pressed()) ? Moon.Sum(signs(), pressed(), log(), d.Seconds) : null; }
+        if (p.Class == 3 && p.Signs.Count > 0 && p.Log.Count > 0) { var signs = Copy(p.Signs); d.Conditions = () => Formless.Is(pressed()) ? Formless.Sum(signs(), pressed(), log(), d.Seconds, d.Talents) : null; }
         if (p.Log.Count > 0) d.Echo = () => Echoes.Sum(log(), pressed());
         if (test && !testMine) u = testOf; // what is known of them: imagines and gear
         var seenBy = m.Seen.GetValueOrDefault(u);
@@ -450,8 +475,8 @@ public partial class App
             (string, string, double, int)[] imgs = null;
             if (m.Seen.TryGetValue(k.Uuid, out var seen) && seen.Count > 0)
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - world.Now, 0, 300), i.Tier)).ToArray();
-            long gs = k.Gear.Length == 0 ? 0 : (long)k.Gear.Average(g => m.Gear.TryGetValue(g.Id, out var x) ? x.Gs : 0);
-            v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs));
+            long gs = k.Gear.Length == 0 ? 0 : (long)k.Gear.Average(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
+            v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs) { Weapon = WeaponOf(m, k) });
         }
     }
 
@@ -510,7 +535,7 @@ public partial class App
                 foreach (var p in pieces)
                 {
                     if (!m.Gear.TryGetValue(p.Config, out var g)) continue;
-                    d.Gear.Add((p.Slot, g.Name, g.Gs, g.Quality, Exact(p, 0), Exact(p, 1)));
+                    d.Gear.Add((p.Slot, g.Name, World.MyPiece.Level(p.Slot, g.Gs, p.Raised), g.Quality, Exact(p, 0), Exact(p, 1)));
                     string sigil = p.Sigil == 0 ? "" : (m.ItemNames.TryGetValue(p.Sigil, out var sn) ? sn : $"#{p.Sigil}") + (p.SigilLevel > 0 ? T($" Nv.{p.SigilLevel}", $" Lv.{p.SigilLevel}") : "");
                     d.Extra[p.Slot] = (p.Refine, p.Perfection, p.MaxPerfection, Exact(p, 2), Exact(p, 3), sigil);
                 }
@@ -529,12 +554,22 @@ public partial class App
         return string.IsNullOrEmpty(name) ? null : m.Talents.Values.Where(s => s.Name == name && Fits(s)).MaxBy(s => s.When);
     }
 
-    static void AddGear(Meter m, long u, DetailData d)
+    /// <summary>The weapon of a player for their row: its level and its color.</summary>
+    (int Level, bool More, int Quality) WeaponOf(Meter m, Meter.Known k)
+    {
+        int id = k.Gear.FirstOrDefault(g => g.Slot == 200).Id; if (id == 0 || !m.Gear.TryGetValue(id, out var x)) return default;
+        var (level, more) = LevelOf(m, k.Uuid, 200, id); return (level, more, x.Quality);
+    }
+
+    void AddGear(Meter m, long u, DetailData d)
     {
         if (!m.Persons.TryGetValue(u, out var k)) return;
         if (d.Season == 0) d.Season = k.Season;
         foreach (var (slot, id) in k.Gear)
-            d.Gear.Add(m.Gear.TryGetValue(id, out var g) ? (slot, g.Name, g.Gs, g.Quality, g.Basic, g.Advanced) : (slot, $"#{id}", 0, 0, "", ""));
+        {
+            var (level, more) = LevelOf(m, u, slot, id); d.WeaponMore |= more;
+            d.Gear.Add(m.Gear.TryGetValue(id, out var g) ? (slot, g.Name, level, g.Quality, g.Basic, g.Advanced) : (slot, $"#{id}", 0, 0, "", ""));
+        }
     }
 
     // ---- The settings page: on the left a preview, on the right the tabs like the meter's own settings. ----
@@ -574,7 +609,7 @@ public partial class App
         cols.Children.Add(left);
 
         var right = new StackPanel(); Grid.SetColumn(right, 2);
-        string[] tabs = { T("Conteo", "Counting"), T("Columnas", "Columns"), T("Filas", "Rows"), T("Cabecera y pie", "Header and footer"), T("Entre combates", "Between fights"), T("Estilo", "Style"), T("Historial", "History"), T("Jugadores", "Players"), T("Vida y avisos", "Life and alerts"), T("Análisis", "Analysis"), T("Comida y serums", "Food and serums") };
+        string[] tabs = { T("Conteo", "Counting"), T("Columnas", "Columns"), T("Filas", "Rows"), T("Cabecera y pie", "Header and footer"), T("Entre combates", "Between fights"), T("Estilo", "Style"), T("Historial", "History"), T("Jugadores", "Players"), T("Vida y avisos", "Life and alerts"), T("Análisis", "Analysis") };
         var tabRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
         for (int i = 0; i < tabs.Length; i++)
         {
@@ -659,6 +694,7 @@ public partial class App
                 box.Children.Add(Line(T("A quién apunta el jefe", "Who the boss is on"), Flag(MeterLook.ShowAim, x => MeterLook.ShowAim = x)));
                 box.Children.Add(Line(T("Qué está casteando", "What it is casting"), Flag(MeterLook.ShowCast, x => MeterLook.ShowCast = x), T("Con el tiempo que le queda. En una habilidad nueva, el tiempo aparece desde la segunda vez.", "With the time left. For a new skill, the time shows from the second use on.")));
                 box.Children.Add(Line("Ping", Flag(MeterLook.ShowPing, x => MeterLook.ShowPing = x)));
+                box.Children.Add(Line(T("FPS del juego", "Game FPS"), Flag(MeterLook.ShowFps, x => MeterLook.ShowFps = x), Fps.Denied ? T("Windows no le da permiso a esta cuenta para leerlos. Abre Lala Overlay como administrador para verlos.", "Windows does not let this account read them. Open Lala Overlay as administrator to see them.") : null));
                 box.Children.Add(Line(T("Contador de pulls", "Pull counter"), Segmented(new[] { T("No", "Off"), T("En raid", "In raids"), T("Siempre", "Always") }, MeterLook.Pulls, i => { MeterLook.Pulls = i; Saved(); }), T("Cuántos pulls van con ese jefe, cuántos wipes y si ya murió.", "How many pulls on that boss, how many wipes and whether it died.")));
                 box.Children.Add(Line(T("Resumen al terminar contra un jefe", "Summary after a boss fight"), Flag(MeterLook.ShowRecap, x => MeterLook.ShowRecap = x), T("Vida que le quedó, tu DPS contra el pull anterior y quién murió con qué.", "Life it had left, your DPS against the last pull and who fell to what.")));
                 box.Children.Add(Line(T("Pie con totales", "Footer with totals"), Flag(MeterLook.ShowFooter, x => MeterLook.ShowFooter = x)));
@@ -682,7 +718,6 @@ public partial class App
                 break;
             case 6: HistoryTab(box, again); break;
             case 8: TeamTab(box, (n, c, h, b) => Line(n, c, h, b), Saved); break;
-            case 10: FoodTab(box, (n, c, h, b) => Line(n, c, h, b), Slide, Saved); break;
             case 9: ExtrasTab(box, (n, c, h, b) => Line(n, c, h, b), Saved); break;
             default: PlayersTab(box, again); break;
         }
@@ -727,7 +762,7 @@ public partial class App
             list.Children.Clear();
             var (all, named) = world.ReadMeter(m => (m.Persons.Count, m.Persons.Values.Count(k => k.Name != "")));
             var people = world.ReadMeter(m => m.Persons.Values.Where(k => k.Name != "" && (playerSearch == "" || k.Name.Contains(playerSearch, StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(k => k.Seen).Select(k => (k.Uuid, k.Name, k.Class, k.Power, Gs: k.Gear.Length == 0 ? 0 : k.Gear.Average(g => m.Gear.TryGetValue(g.Id, out var x) ? x.Gs : 0), k.Seen)).ToList()) ?? new();
+                .OrderByDescending(k => k.Seen).Select(k => (k.Uuid, k.Name, k.Class, k.Power, Gs: k.Gear.Length == 0 ? 0 : k.Gear.Average(g => PieceLevel(m, k.Uuid, g.Slot, g.Id)), k.Seen)).ToList()) ?? new();
             count.Text = T($"Guardados {named} de {Meter.MostPersons}", $"Kept {named} of {Meter.MostPersons}") + (playerSearch != "" ? T($"  ·  {people.Count} coinciden con «{playerSearch}»", $"  ·  {people.Count} match «{playerSearch}»") : "");
             foreach (var k in people)
             {
@@ -876,7 +911,7 @@ public partial class App
         {
             var near = new MeterPanel { View = new MeterView { Nearby = true, Empty = false } };
             foreach (var (n, cl, pw, gs, t) in new[] { ("Aria", 1, 75848L, 349L, 5), ("Kai", 7, 71864L, 345L, 5), ("Nova", 1, 75477L, 347L, 4), ("Rin", 9, 35164L, 320L, 2) })
-                near.View.Rows.Add(new(1, n, cl, pw, 0, 0, 0, 0, gs, n == "Aria", false, "", new[] { ("resonance_skill/skill_aoyi_skill_icon_100.png", "Blaze Purge", 0.0, t), ("resonance_skill/skill_aoyi_skill_icon_018.png", "Blazing Axe", 0.0, 5) }));
+                near.View.Rows.Add(new(1, n, cl, pw, 0, 0, 0, 0, gs, n == "Aria", false, "", new[] { ("resonance_skill/skill_aoyi_skill_icon_100.png", "Blaze Purge", 0.0, t), ("resonance_skill/skill_aoyi_skill_icon_018.png", "Blazing Axe", 0.0, 5) }) { Weapon = n switch { "Aria" => (380, false, 5), "Kai" => (360, true, 5), "Nova" => (340, false, 5), _ => (320, true, 4) } });
             near.Refresh(); Save(near, "medidor-cerca.png");
         }
         for (int s = 0; s < 2; s++) { var lp = new LifePanel(); lp.Set(LifePanel.Sample(s == 1)); if (s == 0) { IconStore.Get(World.HarmOf(881613).Icon); System.Threading.Thread.Sleep(400); } Save(lp, $"vida-{s}.png"); }
@@ -894,7 +929,7 @@ public partial class App
         var h = new MeterPanel { View = MeterPanel.Sample() }; h.View.ShowHistory = true; h.View.Fight = -1;
         h.View.History.AddRange(new[] { ("Lampsis", DateTime.Now.AddMinutes(-4), 222.0, 247300.0, 0, "", ""), ("Lampsis: Polar Night", DateTime.Now.AddMinutes(-11), 114.0, 191200.0, 1, "", ""), ("Lampsis: Midnight Sun", DateTime.Now.AddMinutes(-19), 248.0, 123400.0, 2, "", ""), ("", DateTime.Now.AddMinutes(-25), 42.0, 64700.0, 3, "", "") });
         h.Refresh(); Save(h, "medidor-historial.png");
-        var c = new MeterPanel { View = new MeterView { Card = true, Empty = false, Bosses = 8, Fights = 14, BestDps = 141960, InCombat = 2434, MyName = "Aria", MyClass = 2, MyLevel = 60, MySeason = 34, MyPower = 266750, MyGs = 3418, Ping = 42 } }; c.Refresh(); Save(c, "medidor-resumen.png");
+        var c = new MeterPanel { View = new MeterView { Card = true, Empty = false, Bosses = 8, Fights = 14, BestDps = 141960, InCombat = 2434, MyName = "Aria", MyClass = 2, MyLevel = 60, MySeason = 34, MyPower = 266750, MyGs = 3418, Ping = 42, Fps = 90 } }; c.Refresh(); Save(c, "medidor-resumen.png");
         for (int t = 0; t < 6; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 ? 1 : 0 }; d.Set(DetailData.Sample()); Save(d, $"detalle-{t}.png"); }
     }
 }

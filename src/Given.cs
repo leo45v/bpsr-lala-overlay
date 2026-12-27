@@ -10,13 +10,12 @@ namespace LalaOverlay;
 /// </summary>
 public static class Given
 {
-    const int Storm = 1731, Divine = 1737, Wrath = 2110173;
     /// <summary>After: when the buff comes, in seconds from the press. Lasts: how long it is on, at least. Atk: how much more they hit with it (0: it works through haste or crits, and depends on their talents).</summary>
     public sealed record Rule(int Skill, int Buff, float After, float Lasts, double Atk, string Name);
     public static readonly Rule[] All =
     {
-        new(Storm, 43201, .32f, 10, 0, "Stormflash"),
-        new(Cuts.Volt, Cuts.Surge, .26f, 12, .07, "Volt Surge"),
+        new(Moon.Storm, Moon.StormUp, .32f, 10, 0, "Stormflash"),
+        new(Moon.Volt, Cuts.Surge, .26f, 12, .07, "Volt Surge"),
         new(1615, 35102, .32f, 15, .05, "Wasteland's End"),
         new(2231, 55223, .24f, 12, 0, "Focus"),
         new(1243, 27007, 0, 10, 0, "Permafrost"),
@@ -46,7 +45,7 @@ public static class Given
             var all = g.Where(u => u.Came || u.At + due < end && !Cut(u.At)).OrderBy(u => u.At).ToArray(); var gone = all.Where(u => !u.Came).Select(u => u.At).ToArray(); if (gone.Length == 0) continue;
             float To(float at) => Math.Min(at + r.After + r.Lasts, uses.Where(u => u.Came && All[u.Rule].Buff == r.Buff && u.At > at + .05f).Select(u => u.At + All[u.Rule].After).DefaultIfEmpty(end).Min());
             long damage;
-            if (r.Skill == Storm) damage = gone.Sum(t => scythe(t + r.After, To(t)));
+            if (r.Skill == Moon.Storm) damage = gone.Sum(t => scythe(t + r.After, To(t)));
             else if (r.Atk > 0) damage = (long)gone.Sum(t => Done(t + r.After, To(t)) * r.Atk);
             else
             {
@@ -62,8 +61,8 @@ public static class Given
     public static long Scythes(Charges.Change[] charged, (float At, int Skill)[] landed, IEnumerable<(int Id, long Damage)> skills, float from, float to)
     {
         int came = charged.Where(c => Charges.All[c.Rule].Lands && c.Up == 0 && c.At >= from && c.At < to).Count(); if (came == 0) return 0;
-        long hits = landed.Count(l => Charges.All[0].Gives.Contains(l.Skill)), did = 0, divine = 0; foreach (var s in skills) if (Charges.All[0].Gives.Contains(s.Id)) did += s.Damage; else if (s.Id is Divine or Wrath) divine += s.Damage;
-        int uses = charged.Count(c => Charges.All[c.Rule].Gives.Contains(Divine) && c.Up == 0);
+        long hits = landed.Count(l => Charges.All[0].Gives.Contains(l.Skill)), did = 0, divine = 0; foreach (var s in skills) if (Charges.All[0].Gives.Contains(s.Id)) did += s.Damage; else if (s.Id is Moon.Divine or Moon.Wrath) divine += s.Damage;
+        int uses = charged.Count(c => Charges.All[c.Rule].Gives.Contains(Moon.Divine) && c.Up == 0);
         return hits == 0 ? 0 : (long)(came * ((double)did / hits + (uses == 0 ? 0 : divine / (double)uses / 21)));
     }
 }

@@ -9,7 +9,18 @@ public partial class World
 {
     public sealed class MyPiece
     {
-        public int Slot, Config, Refine, Perfection, MaxPerfection, Sigil, SigilLevel;
+        public int Slot, Config, Refine, Perfection, MaxPerfection, Sigil, SigilLevel, Breaks;
+        /// <summary>The level of a piece raised so many times: a weapon goes 320, 340, 360, 380; the rest 340, 350 or 360, 365, 370.</summary>
+        public static int Level(int slot, int gs, int breaks) => gs + (breaks == 0 ? 0 : slot == 200 ? 20 * breaks + (gs == 100 ? 20 : 0) : (gs % 100 == 60 ? 5 : 10) * breaks);
+        // Each time a piece is raised its attributes come from another part of the tables: from an id, to an id, times raised. No id is in two of them.
+        static readonly (int From, int To, int Times)[] Plain = { (3496, 3513, 1), (3514, 3522, 2), (4131, 4136, 1), (4137, 4139, 2), (4773, 4778, 1), (4779, 4781, 2) };
+        static readonly (int From, int To, int Times)[] OfSchool = { (291, 304, 1), (321, 336, 2), (353, 368, 3), (369, 384, 1), (401, 416, 2), (433, 448, 3), (577, 592, 3), (593, 656, 1), (657, 688, 2), (691, 692, 1), (693, 694, 2), (695, 696, 3), (701, 702, 1), (703, 704, 2), (705, 708, 3), (745, 762, 1), (763, 780, 2), (781, 798, 3), (835, 852, 1), (853, 870, 2), (871, 888, 3), (1825, 1860, 1), (1915, 1950, 1), (1951, 1986, 2), (2317, 2320, 1), (2321, 2322, 2), (2323, 2326, 1), (2327, 2328, 2), (2383, 2400, 1), (2401, 2418, 2), (2419, 2436, 3), (2491, 2508, 1), (2509, 2526, 2), (2527, 2544, 3), (3715, 3750, 1), (3805, 3840, 1), (3841, 3876, 2) };
+        /// <summary>Times raised: what the game says, or what its attributes tell (a build saved by an older version has only those).</summary>
+        public int Raised => Breaks > 0 ? Breaks : Attrs.Where(a => a.Kind < 2).Select(a => (a.School ? OfSchool : Plain).FirstOrDefault(r => a.Id >= r.From && a.Id <= r.To).Times).DefaultIfEmpty(0).Max();
+        /// <summary>How many times at least a weapon was raised, from how it looks: this season it changes the first and the second time, last season the third. The third time looks like the second.</summary>
+        public static int BreaksSeen(int look) => look / 100000 != 73 && look / 100000 != 74 ? 0 : (look % 1000) switch { 141 => 1, 142 => 2, 62 => 3, _ => 0 };
+        /// <summary>A weapon that can still be raised: of other players the game only says which one it is.</summary>
+        public static bool CanRise(int slot, int gs) => slot == 200 && (gs % 100 == 20 || gs == 100);
         /// <summary>Attribute id, the roll inside its range (0..100), the kind (0 basic, 1 advanced, 2 reforged, 3 special), and the table (school or plain).</summary>
         public readonly List<(int Id, int Roll, int Kind, bool School)> Attrs = new();
     }
@@ -36,7 +47,7 @@ public partial class World
                 if (x[0] == "E") myEmblem = x.Skip(1).Where(v => v != "").Select(int.Parse).ToList();
                 else if (x[0] == "P" && x.Length >= 9)
                 {
-                    var p = new MyPiece { Slot = int.Parse(x[1]), Config = int.Parse(x[2]), Refine = int.Parse(x[3]), Perfection = int.Parse(x[4]), MaxPerfection = int.Parse(x[5]), Sigil = int.Parse(x[6]), SigilLevel = int.Parse(x[7]) };
+                    var p = new MyPiece { Slot = int.Parse(x[1]), Config = int.Parse(x[2]), Refine = int.Parse(x[3]), Perfection = int.Parse(x[4]), MaxPerfection = int.Parse(x[5]), Sigil = int.Parse(x[6]), SigilLevel = int.Parse(x[7]), Breaks = x.Length > 9 && int.TryParse(x[9], out int up) ? up : 0 };
                     foreach (var a in x[8].Split(',', StringSplitOptions.RemoveEmptyEntries)) { var q = a.Split(':'); p.Attrs.Add((int.Parse(q[0]), int.Parse(q[1]), int.Parse(q[2]), q[3] == "1")); }
                     pieces.Add(p);
                 }
@@ -51,7 +62,7 @@ public partial class World
         if (!SaveMine || mineOf == 0 || myPieces == null) return;
         try
         {
-            var lines = myPieces.Select(p => string.Join("\t", "P", p.Slot, p.Config, p.Refine, p.Perfection, p.MaxPerfection, p.Sigil, p.SigilLevel, string.Join(",", p.Attrs.Select(a => $"{a.Id}:{a.Roll}:{a.Kind}:{(a.School ? 1 : 0)}")))).ToList();
+            var lines = myPieces.Select(p => string.Join("\t", "P", p.Slot, p.Config, p.Refine, p.Perfection, p.MaxPerfection, p.Sigil, p.SigilLevel, string.Join(",", p.Attrs.Select(a => $"{a.Id}:{a.Roll}:{a.Kind}:{(a.School ? 1 : 0)}")), p.Breaks)).ToList();
             if (myEmblem != null) lines.Add("E\t" + string.Join("\t", myEmblem));
             Directory.CreateDirectory(Path.GetDirectoryName(MineFile(mineOf))); File.WriteAllLines(MineFile(mineOf), lines);
         }
@@ -64,18 +75,20 @@ public partial class World
     void ReadMine(ReadOnlySpan<byte> d)
     {
         var items = new Dictionary<long, MyPiece>();
-        List<MyPiece> pieces = null; List<int> emblem = null; long owner = me;
+        List<MyPiece> pieces = null; List<int> emblem = null; long owner = me; ReadOnlySpan<byte> packages = default, modules = default;
         var r = new Pb(d);
         while (r.Next())
         {
             if (r.Field == 1 && r.Num != 0) owner = (r.Num << 16) | 640; // the character id, as a player uuid
-            else if (r.Field == 7) ReadItems(r.Payload, items);
+            else if (r.Field == 7) { packages = r.Payload; ReadItems(r.Payload, items); }
+            else if (r.Field == 57) modules = r.Payload;
             else if (r.Field == 12) pieces = ReadEquip(r.Payload, items);
             else if (r.Field == 101) emblem = ReadEmblem(r.Payload);
         }
         if (pieces is { Count: > 0 }) myPieces = pieces;
         if (emblem != null) myEmblem = emblem;
         if (pieces is { Count: > 0 } || emblem != null) { mineOf = owner; WriteMine(); }
+        ReadModules(packages, modules, owner);
     }
 
     // ItemPackage: packages (map) -> Package.items (map) -> Item {1 uuid, 2 config, 10 equip attributes}. Only gear has field 10.
@@ -99,6 +112,7 @@ public partial class World
                     switch (a.Field)
                     {
                         case 7: p.Perfection = (int)a.Num; break;
+                        case 18: p.Breaks = (int)a.Num; break;
                         case 15: p.MaxPerfection = (int)a.Num; break;
                         case 10: case 11: case 12: AddAttr(p, a.Payload, a.Field - 10, false); break;
                         case 17: { var s = new Pb(a.Payload); while (s.Next()) if (s.Field is >= 1 and <= 4) AddAttr(p, s.Payload, s.Field - 1, true); break; }

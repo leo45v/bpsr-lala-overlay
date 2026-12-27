@@ -13,7 +13,7 @@ public static class Conditions
     /// <summary>Spent: comes with each of those skills, with as many stacks as sigils it spent (none: it had none). Whole: comes with a Thunder Cut that had all of them.</summary>
     public const int Spent = 42201, Whole = 50042, Turn = 3050541, Charge = 3005901, Burst = 3005902, Combo = 3210181, Curse = 2200251, ComboTop = 5;
     static readonly int[] Imagine = { 2110138, 2110103 };
-    public static bool Counts(int buff) => buff is Cuts.Surge or Spent or Whole or Turn or Charge or Burst or Combo or Curse || Array.IndexOf(Imagine, buff) >= 0;
+    public static bool Counts(int buff) => buff is Cuts.Surge or Spent or Whole or Turn or Charge or Burst or Combo or Curse || Moon.Counts(buff) || Formless.Counts(buff) || Array.IndexOf(Imagine, buff) >= 0;
     /// <summary>The skills whose damage goes up by 25% with each sigil, and what they hit with.</summary>
     static readonly (int Skill, int[] Hits, string Name)[] Eaters = { (Cuts.Phantom, new[] { Cuts.Phantom, Cuts.PhantomEnd }, "Phantom Slash"), (Cuts.Draco, new[] { Cuts.Draco }, "Dracoflash"), (1718, new[] { 1718 }, "Raijin Dash"), (1717, new[] { 1717 }, "Flash Strike") };
 
@@ -23,7 +23,7 @@ public static class Conditions
     public sealed record Need(string Name, string What, int Met, int Of, long Damage, (float At, string What, string Why)[] Failed);
     /// <summary>A buff that comes and goes. Share: how much of the fight it was on; Of: -1 when only that is known.</summary>
     public sealed record Up(int Buff, string Name, double Share, int Times, string Note, bool Bad);
-    public sealed record Summary(Need[] Needs, Up[] Ups) { public long Damage => Needs.Sum(n => n.Damage); }
+    public sealed record Summary(Need[] Needs, Up[] Ups) { public long Damage => Needs.Sum(n => n.Damage); public Moon.Sickle[] Sickles; public Formless.Use[] Uses; public string Note; }
 
     /// <summary>Null: this fight did not keep it.</summary>
     public static Summary Sum(Sign[] signs, (float At, int Skill)[] pressed, Func<int[], long> damage, double seconds)
@@ -69,7 +69,7 @@ public static class Conditions
         foreach (int id in Imagine) { var on = Spans(signs, id, end); if (on.Count > 0) ups.Add(new(id, id == Imagine[0] ? "Thunderwind Power (imagine)" : "Azure Gale (imagine)", Share(Sum(on)), on.Count, T($"{on.Count} {(on.Count == 1 ? "vez" : "veces")}", $"{on.Count}×"), false)); }
         return needs.Count + ups.Count == 0 ? null : new(needs.ToArray(), ups.ToArray());
     }
-    static List<(float From, float To, int Most)> Spans(Sign[] signs, int buff, float end)
+    internal static List<(float From, float To, int Most)> Spans(Sign[] signs, int buff, float end)
     {
         var all = new List<(float, float, int)>(); float from = -1; int most = 0;
         // On since before the first hit: the first thing seen of it is that it went away.
@@ -133,7 +133,7 @@ public sealed partial class MeterDetail
             Line(); s.Children.Add(Row((Txt(T("Condiciones", "Conditions"), 10.5, Styles.Soft), 0), (Right(T("Se cumplió", "Met"), Styles.Soft, 10.5), 90), (Right(T("Daño", "Damage"), Styles.Soft, 10.5), 72)));
             foreach (var n in x.Needs) Put(n.Name, n.What, T($"{n.Met} de {n.Of}", $"{n.Met} of {n.Of}"), n.Met == n.Of ? good : soft, n.Damage == 0 ? "-" : "− " + MeterLook.Short(n.Damage), n.Damage == 0 ? Styles.Soft : soft);
             if (moments) Moments(s, x.Needs.SelectMany(n => n.Failed).OrderBy(f => f.At).Select(f => (f.At, f.What, f.Why)), 12);
-            if (moments && x.Damage > 0) s.Children.Add(Wrap(T("El daño de las condiciones es aproximado y va por lo bajo: solo cuenta que cada sigil da 25 % más a esas skills.", "The damage of the conditions is approximate and on the low side: it only counts that each sigil gives those skills 25% more."), 4));
+            if (moments && x.Damage > 0) s.Children.Add(Wrap(x.Note ?? T("El daño de las condiciones es aproximado y va por lo bajo: solo cuenta que cada sigil da 25 % más a esas skills.", "The damage of the conditions is approximate and on the low side: it only counts that each sigil gives those skills 25% more."), 4));
         }
         if (x.Ups.Length > 0)
         {

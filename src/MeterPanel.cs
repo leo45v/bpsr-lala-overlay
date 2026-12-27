@@ -14,11 +14,11 @@ public static class MeterLook
     public static bool On, Locked, Folded, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers;
     public static int Targets = Meter.All, Whose = 2, Keep = 4, Between = 0, Style = 0, Rows = 10, Refresh = 2;
     public static bool ShowPower = true, ShowDeaths = true, ShowDps = true, ShowHps = true, ShowShare = true, ShowTotal = true;
-    public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, RaidAll = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowAim = true, ShowCast = true, ShowBreak = true;
+    public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, RaidAll = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowFps = true, ShowAim = true, ShowCast = true, ShowBreak = true;
     /// <summary>The team's life over the game: 0 off, 1 in raids, 2 in parties too. And the alerts of the fight: a debuff on several, what killed you, a new record.</summary>
     public static int Life = 1;
     /// <summary>Who has food and serum, over the game: 0 off, 1 out of combat, 2 always.</summary>
-    public static int Food, FoodStyle; /* 0 dark, 1 black, 2 floating: no box, only the rows */ public static double FoodBack = 1; public static readonly double[] FoodAt = { double.NaN, double.NaN, 1 };
+    public static bool FoodTells; /* what each food and serum gives, under its time */ public static int Food, FoodStyle; /* 0 dark, 1 black, 2 floating: no box, only the rows */ public static double FoodBack = 1; public static readonly double[] FoodAt = { double.NaN, double.NaN, 1 };
     public static bool WarnShared = true, WarnDeath = true, WarnRecord = true;
     /// <summary>The deeper look at a fight, off until it is chosen: the debuffs on the boss, the moments of most damage and who took each mechanic.</summary>
     public static bool BossMarks, Burst, Mechanics;
@@ -67,9 +67,9 @@ public static class MeterLook
                     case "power": ShowPower = B(); break; case "deaths": ShowDeaths = B(); break; case "dps": ShowDps = B(); break; case "hps": ShowHps = B(); break; case "share": ShowShare = B(); break; case "total": ShowTotal = B(); break;
                     case "icon": ShowIcon = B(); break; case "timer": ShowTimer = B(); break; case "boss": ShowBoss = B(); break; case "footer": ShowFooter = B(); break; case "imagines": ShowImagines = B(); break;
                     case "layout": Layout = Math.Clamp(I(), 0, 5); break; case "raidlayout": RaidLayout = Math.Clamp(I(), 0, 5); break; case "rank": ShowRank = B(); break; case "raidall": RaidAll = B(); break;
-                    case "crit": ShowCrit = B(); break; case "luck": ShowLuck = B(); break; case "recap": ShowRecap = B(); break; case "ping": ShowPing = B(); break; case "aim": ShowAim = B(); break; case "cast": ShowCast = B(); break; case "break": ShowBreak = B(); break;
+                    case "crit": ShowCrit = B(); break; case "luck": ShowLuck = B(); break; case "recap": ShowRecap = B(); break; case "ping": ShowPing = B(); break; case "fps": ShowFps = B(); break; case "aim": ShowAim = B(); break; case "cast": ShowCast = B(); break; case "break": ShowBreak = B(); break;
                     case "life": Life = Math.Clamp(I(), 0, 2); break; case "shared": WarnShared = B(); break; case "death": WarnDeath = B(); break; case "record": WarnRecord = B(); break;
-                    case "food": Food = Math.Clamp(I(), 0, 2); break; case "foodstyle": FoodStyle = Math.Clamp(I(), 0, 2); break; case "foodback": if (D() is >= 0 and <= 1 and var fb) FoodBack = fb; break;
+                    case "food": Food = Math.Clamp(I(), 0, 3); break; case "foodtells": FoodTells = v == "1"; break; case "foodstyle": FoodStyle = Math.Clamp(I(), 0, 2); break; case "foodback": if (D() is >= 0 and <= 1 and var fb) FoodBack = fb; break;
                     case "lifeat": case "noticeat": case "foodat": { var q = v.Split(','); var to = k == "lifeat" ? LifeAt : k == "foodat" ? FoodAt : NoticeAt; if (q.Length == 3 && q.All(z => double.TryParse(z, NumberStyles.Float, Inv, out _))) for (int n = 0; n < 3; n++) to[n] = double.Parse(q[n], Inv); break; }
                     case "shown": Shown = B(); break; case "marks": BossMarks = B(); break; case "burst": Burst = B(); break; case "mechanics": Mechanics = B(); break;
                     case "pulls": Pulls = Math.Clamp(I(), 0, 2); break;
@@ -97,9 +97,9 @@ public static class MeterLook
             {
                 "on=" + B(On), "locked=" + B(Locked), "folded=" + B(Folded), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
                 "power=" + B(ShowPower), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
-                "aim=" + B(ShowAim), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
+                "aim=" + B(ShowAim), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodtells=" + (FoodTells ? 1 : 0), "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),
-                "scale=" + D(Scale), "width=" + D(Widths[0]), "widths=" + string.Join(",", Widths.Select(D)), "layout=" + Layout, "raidlayout=" + RaidLayout, "raidrow=" + D(RaidRowHeight), "rank=" + B(ShowRank), "raidall=" + B(RaidAll), "crit=" + B(ShowCrit), "luck=" + B(ShowLuck), "recap=" + B(ShowRecap), "ping=" + B(ShowPing), "pulls=" + Pulls, "order=" + string.Join(",", Order), "bar=" + D(Bar), "back=" + D(Back), "text=" + D(TextSize), "corner=" + D(Corner), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
+                "scale=" + D(Scale), "width=" + D(Widths[0]), "widths=" + string.Join(",", Widths.Select(D)), "layout=" + Layout, "raidlayout=" + RaidLayout, "raidrow=" + D(RaidRowHeight), "rank=" + B(ShowRank), "raidall=" + B(RaidAll), "crit=" + B(ShowCrit), "luck=" + B(ShowLuck), "recap=" + B(ShowRecap), "ping=" + B(ShowPing), "fps=" + B(ShowFps), "pulls=" + Pulls, "order=" + string.Join(",", Order), "bar=" + D(Bar), "back=" + D(Back), "text=" + D(TextSize), "corner=" + D(Corner), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
             });
         }
         catch { }
@@ -120,7 +120,10 @@ public static class MeterLook
 /// <summary>What the meter shows at one moment, copied out of the fight so it can be drawn without holding anything.</summary>
 public sealed class MeterView
 {
-    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false, bool Turned = false);
+    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false, bool Turned = false) { public (int Level, bool More, int Quality) Weapon { get; init; } }
+    // A small sword, point up to the right, in a square of 16.
+    internal static readonly Geometry Sword = Frozen("M14.8,1.2 L14.4,4.6 L7.2,11.8 L4.2,8.8 L11.4,1.6 Z M2.6,8.2 L3.7,7.1 L8.9,12.3 L7.8,13.4 L5.9,11.5 L3.4,14 A1.3,1.3 0 1 1 2,12.6 L4.5,10.1 Z");
+    static Geometry Frozen(string path) { var g = Geometry.Parse(path); g.Freeze(); return g; }
     /// <summary>A raid team (more than one group): it has its own arrangement and shows everybody.</summary>
     public bool Raid;
     /// <summary>Seconds to kill the boss at the recent pace and to its enrage (-1: not known), and its life when the enrage comes (-1: not known).</summary>
@@ -142,6 +145,8 @@ public sealed class MeterView
     public int Bosses, Fights; public double BestDps, InCombat; public string MyName = ""; public int MyClass; public long MyPower, MyLevel, MySeason; public double MyGs;
     /// <summary>Ping to the game server in ms (-1: not known).</summary>
     public int Ping = -1;
+    /// <summary>The game's frames per second (-1: not known).</summary>
+    public int Fps = -1;
     public readonly List<(string Boss, DateTime When, double Seconds, double Dps, int Index, string Test, string Kind)> History = new();
     /// <summary>The line of the list that is being looked at, when it is a saved fight (-1: none).</summary>
     public int Lit = -1;
@@ -157,7 +162,7 @@ public sealed class MeterView
     {
         var h = new HashCode(); void Of<TX>(TX x) => h.Add(x);
         Of(Raid); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
-        Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(ShowHistory); Of(PastOpen); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
+        Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(Fps); Of(ShowHistory); Of(PastOpen); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
         foreach (var x in Marks) Of(x); foreach (var x in Dodge) Of(x); foreach (var x in Recap) Of(x); foreach (var x in History) Of(x);
         foreach (var r in Rows) { Of(r with { Imagines = null }); if (r.Imagines != null) foreach (var i in r.Imagines) Of(i); }
         return h.ToHashCode();
@@ -317,18 +322,19 @@ public sealed partial class MeterPanel : FrameworkElement
             d.DrawRoundedRectangle(live ? B("#E04848") : B("#F2C230"), null, br, 4, 4); d.DrawText(bt, new Point(br.X + 5, br.Y + (16 - bt.Height) / 2));
             spots.Add((br, () => BackClicked?.Invoke()));
         }
+        double headEnd = 10; // where the big numbers end
         if (View.Card) { }
         else if (View.Nearby)
         {
             var cnt = Text(View.Rows.Count.ToString(), 19, B(accent), Bold); d.DrawText(cnt, new Point(10, 18));
-            Put(d, T("CERCA · sin pelea · clic para ver su equipo", "NEARBY · no fight · click to see gear"), 9.5, soft, 10 + cnt.Width + 4, 24, 14, Bold);
+            Put(d, T("CERCA · sin pelea · clic para ver su equipo", "NEARBY · no fight · click to see gear"), 9.5, soft, 10 + cnt.Width + 4, 24, 14, Bold); headEnd = W;
         }
         else
         {
             var big = Text(MeterLook.Short(View.Dps), 19, B(accent), Bold); d.DrawText(big, new Point(10, 18));
             double x = 10 + big.Width + 3; Put(d, "DPS", 9.5, soft, x, 24, 14, Bold); x += 26;
             var dmg = Text(MeterLook.Short(View.Total), 19, ink, Bold); d.DrawText(dmg, new Point(x, 18));
-            Put(d, T("DAÑO", "DMG"), 9.5, soft, x + dmg.Width + 3, 24, 14, Bold);
+            Put(d, T("DAÑO", "DMG"), 9.5, soft, x + dmg.Width + 3, 24, 14, Bold); headEnd = x + dmg.Width + 36;
         }
         double bx = W - 8;
         foreach (var (glyph, tip, act, lit) in new (string, string, Action, bool)[] { ("\uE921", "", FoldClicked, false), ("\uE713", "", SettingsClicked, false), ("\uE72C", "", ResetClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", "", LockClicked, MeterLook.Locked), ("\uE81C", "", HistoryClicked, View.ShowHistory || View.PastOpen) })
@@ -342,6 +348,7 @@ public sealed partial class MeterPanel : FrameworkElement
             if (act != null) spots.Add((r, act));
             bx -= 22;
         }
+        double free = bx; // the header is empty up to here
         // The ping to the game server: bars and ms, green when low.
         if (View.Ping >= 0 && MeterLook.ShowPing)
         {
@@ -350,6 +357,15 @@ public sealed partial class MeterPanel : FrameworkElement
             if (fits) d.DrawText(pt, new Point(px, 3 + (18 - pt.Height) / 2));
             int lit = View.Ping < 100 ? 4 : View.Ping < 200 ? 3 : View.Ping < 300 ? 2 : 1;
             if (fits) for (int i = 0; i < 4; i++) { double bh = 3 + i * 2.2; d.DrawRectangle(i < lit ? pc : B("#FFFFFF", .15), null, new Rect(px - 22 + i * 4.5, 17 - bh, 3, bh)); }
+            free = px - 22;
+        }
+        // The game's frames per second, before the ping; if a sign takes that place, below, at the right of the big numbers.
+        if (View.Fps >= 0 && MeterLook.ShowFps)
+        {
+            var ft = Text($"{View.Fps} fps", 10, B(View.Fps >= 50 ? "#43D17A" : View.Fps >= 30 ? "#F2C230" : "#FF7A6B"), Bold);
+            bool sign = View.Fight != -1 || View.Old || View.Pull > 0; double fx = free - 8 - ft.Width;
+            if (!sign && fx >= 78) d.DrawText(ft, new Point(fx, 3 + (18 - ft.Height) / 2));
+            else if (W - 10 - ft.Width > headEnd + 4) d.DrawText(ft, new Point(W - 10 - ft.Width, 24));
         }
         // For a moment after locking or unlocking, say what it does.
         if (Environment.TickCount64 < NoticeUntil)
@@ -494,7 +510,15 @@ public sealed partial class MeterPanel : FrameworkElement
                 if (row.Power > 0) Put(d, row.Power.ToString("N0", CultureInfo.InvariantCulture), fs - .5, soft, rx, box.Y, box.Height, Semi, right: true);
                 else if (row.Total == 0) Put(d, T("sin datos", "no data"), fs - 1.5, dim, rx + 54, box.Y, box.Height, Semi, right: true);
                 rx -= 56;
-                Put(d, row.Name == "" ? "?" : row.Name, fs, B(Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60))), cx, box.Y, box.Height, Semi, max: Math.Max(20, rx - cx - 4));
+                string weapon = row.Weapon.Level > 0 ? row.Weapon.Level + (row.Weapon.More ? "+" : "") : ""; double armed = weapon == "" ? 0 : Text(weapon, fs - .5, ink, Bold).Width + fs + 14; if (rx - cx - armed < 40) armed = 0; // no room: the name first
+                Put(d, row.Name == "" ? "?" : row.Name, fs, B(Color.FromRgb((byte)Math.Min(255, c.R + 60), (byte)Math.Min(255, c.G + 60), (byte)Math.Min(255, c.B + 60))), cx, box.Y, box.Height, Semi, max: Math.Max(20, rx - cx - 4 - armed));
+                if (armed > 0)
+                {
+                    // Their weapon: a sword and its level, right after the name.
+                    double wx = cx + Math.Min(Text(row.Name == "" ? "?" : row.Name, fs, ink, Semi).Width, Math.Max(20, rx - cx - 4 - armed)) + 8, sw = fs + 1; var gold = B(MeterDetail.QualityColor[Math.Clamp(row.Weapon.Quality, 0, 6)]);
+                    d.PushTransform(new MatrixTransform(sw / 16, 0, 0, sw / 16, wx, box.Y + (box.Height - sw) / 2)); d.DrawGeometry(gold, null, MeterView.Sword); d.Pop();
+                    Put(d, weapon, fs - .5, gold, wx + sw + 3, box.Y, box.Height, Bold);
+                }
                 long nu = row.Uuid; spots.Add((box, () => RowClicked?.Invoke(nu)));
                 y += rh; continue;
             }

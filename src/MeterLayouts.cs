@@ -273,7 +273,7 @@ public sealed partial class MeterPanel
     {
         string[] names = { "Lala", "Kuro", "Nappo", "Toru", "Sora", "Mimi", "Rin", "Haru", "Yuki", "Nao", "Aki", "Ren", "Kai", "Momo", "Taro", "Hina", "Jun", "Emi", "Shin", "Uta" };
         int[] cls = { 1, 2, 11, 4, 2, 1, 11, 4, 2, 1, 11, 9, 12, 4, 9, 12, 5, 13, 5, 13 };
-        var v = new MeterView { Raid = true, Boss = "Lampsis", BossLife = .62, BossKill = 140, BossEnrage = 390, BossEnrageTotal = 480, BossLifeAtEnrage = .09, Seconds = 222, Live = true, Empty = false, Ping = 42, Doing = new("Kai", 12, false, 3395163, 2, 3.5, .94, -1), CastName = "Triple Light Blade Cleave" };
+        var v = new MeterView { Raid = true, Boss = "Lampsis", BossLife = .62, BossKill = 140, BossEnrage = 390, BossEnrageTotal = 480, BossLifeAtEnrage = .09, Seconds = 222, Live = true, Empty = false, Ping = 42, Fps = 90, Doing = new("Kai", 12, false, 3395163, 2, 3.5, .94, -1), CastName = "Triple Light Blade Cleave" };
         double sum = 0; var dps = names.Select((_, i) => { double x = 92000 * Math.Pow(.925, i); sum += x; return x; }).ToArray();
         string[] icons = { "resonance_skill/skill_aoyi_skill_icon_100.png", "resonance_skill/skill_aoyi_skill_icon_018.png", "resonance_skill/skill_aoyi_skill_icon_026.png", "resonance_skill/skill_aoyi_skill_icon_099.png" };
         for (int i = 0; i < names.Length; i++)

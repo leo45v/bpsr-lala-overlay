@@ -456,13 +456,15 @@ public partial class App : Application
     public static void Main(string[] a)
     {
         World.AlwaysShield = a.Contains("--shield"); if (a.Contains("--english")) English = true; if (a.Contains("--spanish")) English = false; World.WatchTeammate = a.Contains("--replay") && a.Contains("--teammate");
-        if (a.Length > 1 && a[0] == "--replay") { World.SaveMine = false; Replay.Execute(a); return; }
+        if (a.Length > 1 && a[0] == "--replay") { World.SaveMine = false; int fo = Array.IndexOf(a, "--follow"); if (fo > 0) World.FollowTest = new(); Replay.Execute(a); if (fo > 0) File.WriteAllLines(a[fo + 1], World.FollowTest); return; }
         if (a.Length > 1 && a[0] == "--test-disguise") { Replay.Disguises(a[1]); return; }
         if (a.Length > 1 && a[0] == "--meter-photos") { if (Array.IndexOf(a, "--icons-from") is >= 0 and var mi && mi + 1 < a.Length) IconStore.Origin = a[mi + 1]; TestExtras(a); MeterPhotos(a[1]); return; }
         if (Array.IndexOf(a, "--history-from") is >= 0 and var hf && hf + 1 < a.Length) MeterHistory.FolderOverride = a[hf + 1];
         if (Array.IndexOf(a, "--history-run") is >= 0 and var hr && hr + 1 < a.Length) histPick = (int.Parse(a[hr + 1]), a.Contains("--history-fight")); if (Array.IndexOf(a, "--share") is >= 0 and var sh && sh + 1 < a.Length) sharePhoto = a[sh + 1]; if (Array.IndexOf(a, "--fight-tab") is >= 0 and var ft && ft + 1 < a.Length) fightTab = int.Parse(a[ft + 1]); // test pictures of the history
         if (Array.IndexOf(a, "--history-show") is >= 0 and var hs && hs + 1 < a.Length) histShow = a[hs + 1];
         if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
+        if (a.Length > 2 && a[0] == "--test-modules") { Modules.Test(a[1], a[2]); return; }
+        if (Array.IndexOf(a, "--modules-from") is >= 0 and var mo && mo + 1 < a.Length) World.ModulesFrom = a[mo + 1]; if (Array.IndexOf(a, "--modules-do") is >= 0 and var md && md + 1 < a.Length) modulesDo = a[md + 1]; // test pictures of the modules page
         if (a.Length > 1 && a[0] == "--test-dummy") { Replay.TestDummy(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-icons") { Replay.AllIcons(a[1]); return; }
         if (a.Length > 1 && a[0] == "--test-networks") { Replay.TestNetworks(a[1]); return; }
@@ -559,6 +561,7 @@ public partial class App : Application
             var b3 = new Tracking.Bar { Name = "Party", Tracks = 3, Size = 34, Visible = false }; b3.Items.AddRange(new[] { B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png"), B(2200231, "Thundercut Final Strike Mark", "buff/taidao150_-7716163340458354964.png") });
             if (Array.IndexOf(a, "--example") is >= 0 and var ex && ex + 1 < a.Length) Sigils.FirstExample = int.Parse(a[ex + 1]);
             if (a.Contains("--sigils")) { var sg = B(Sigils.Id, Sigils.Name, Sigils.Icon); sg.Charges = 80; sg.ShowsUlt = a.Contains("--ult-time"); var su = B(Sigils.LastId, Sigils.LastName, Sigils.LastIcon); foreach (var q in new[] { b1, b2, b3 }) { q.Items.Insert(0, su); q.Items.Insert(0, sg); } b3.Only = "Lala"; b3.Visible = true; }
+            if (a.Contains("--formless")) { Tracking.LastClass = 3; if (a.Contains("--food-sample")) { MeterLook.Food = 2; MeterLook.FoodTells = true; } if (a.Contains("--stats-sets")) { Stats.Sets.Add(new() { Spec = 128, When = 1, Rows = Stats.Shown.Take(5).ToList() }); Stats.Sets.Add(new() { Spec = 102 }); var q = Stats.Sets[1].Rows; q.Add(new(11760, "#A3E635", "Red. CD")); q.Add(new(12530, "#C4B5FD")); } if (a.Contains("--stats-fit")) foreach (var q in Stats.Sets) q.Fit = true; var f = new Tracking.Bar { Name = "HomeBuff", Tracks = 1, Size = 44 }; f.Items.AddRange(Catalog.Clearer.Select(x => B(x.Key, x.Value.Name, x.Value.Icon))); if (a.Contains("--grid")) { f.Columns = 6; f.Inside = f.Keep = true; f.Ending = Array.IndexOf(a, "--ending") is >= 0 and var en ? int.Parse(a[en + 1]) : 0; if (f.Ending > 0) TrackPanel.Time = () => 6300; f.Back = "#1E3A5F"; f.Solid = 60; f.Items[1].WarnBefore = 2; f.Items[3].WarnBefore = 1; } if (a.Contains("--backed")) { f.Bars = true; f.Size = 28; f.Back = "#4C1D95"; f.Solid = 50; f.Items.RemoveRange(6, f.Items.Count - 6); } Tracking.Profiles[3] = new() { Presets = new() { new() { Name = "Preajuste 1", Spec = 128, Bars = new() { f } }, new() { Name = "Preajuste 2" } } }; Tracking.LastSpec[3] = 128; }
             Tracking.Profiles[1] = new() { Presets = new() { new() { Name = "Preajuste 1", Bars = new() { b1, b2, b3 } }, new() { Name = "Raid" } } };
         }
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
@@ -577,16 +580,16 @@ public partial class App : Application
         if (Array.IndexOf(a, "--page") is >= 0 and var pg && pg + 1 < a.Length && int.TryParse(a[pg + 1], out int pn)) page = pn; // test pictures of each tab
         try { var c = File.ReadAllText(LookFile).Trim(); Styles.Parse(c); Styles.Chosen = c; } catch { }
         Styles.Apply(this);
-        LoadSizes(); if (Array.IndexOf(a, "--window-scale") is >= 0 and var ws && ws + 1 < a.Length) windowScale = double.Parse(a[ws + 1], System.Globalization.CultureInfo.InvariantCulture); // test
+        LoadSizes(); if (Array.IndexOf(a, "--window-size") is >= 0 and var wz && wz + 2 < a.Length) (windowW, windowH) = (double.Parse(a[wz + 1]), double.Parse(a[wz + 2])); if (Array.IndexOf(a, "--window-scale") is >= 0 and var ws && ws + 1 < a.Length) windowScale = double.Parse(a[ws + 1], System.Globalization.CultureInfo.InvariantCulture); // test
         ApplyPanelScale();
         var body = BuildBody();
         panel = new Window { Width = Math.Min(windowW, SystemParameters.WorkArea.Width), Height = Math.Min(windowH, SystemParameters.WorkArea.Height - 40), MinWidth = 700, MinHeight = 480, ResizeMode = ResizeMode.CanResize, Background = Hex("#111214"), FontFamily = new FontFamily("Segoe UI"), Content = body, WindowStartupLocation = WindowStartupLocation.CenterScreen, Title = AppTitle };
-        panel.Icon = BitmapFrame.Create(new Uri("pack://application:,,,/nappo.ico"));
+        panel.Icon = BitmapFrame.Create(new Uri("pack://application:,,,/nappo-window.ico"));
         System.Windows.Shell.WindowChrome.SetWindowChrome(panel, new System.Windows.Shell.WindowChrome { CaptionHeight = 36, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
         MainWindow = panel; ApplyWindowScale();
         panel.SizeChanged += (_, _) => { if (panel.WindowState == WindowState.Normal) { windowW = panel.ActualWidth; windowH = panel.ActualHeight; } };
-        if (a.Contains("--quiet")) { panel.ShowActivated = false; panel.WindowState = WindowState.Minimized; } // does not take the focus away from the game
         if (a.Contains("--no-panels")) overlaysHidden = true; // test: nothing over the game
+        if (a.Contains("--quiet")) { panel.ShowActivated = false; panel.WindowState = WindowState.Minimized; } // does not take the focus away from the game
         panel.SourceInitialized += (_, _) =>
         {
             var s = (HwndSource)PresentationSource.FromVisual(panel);
@@ -620,7 +623,7 @@ public partial class App : Application
         };
         if (a.Length > 1 && a[0] == "--photo") // test: picture of the window, taken off screen
         {
-            panel.WindowStartupLocation = WindowStartupLocation.Manual; panel.Left = panel.Top = -9000; panel.ShowActivated = false; panel.ShowInTaskbar = false;
+            panel.WindowStartupLocation = WindowStartupLocation.Manual; panel.Left = panel.Top = -9000; panel.ShowActivated = false; panel.ShowInTaskbar = false; if (Array.IndexOf(a, "--down") is >= 0 and var dn) { var go = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; go.Tick += (_, _) => { go.Stop(); void Down(DependencyObject o) { if (o is ScrollViewer sv && sv.ScrollableHeight > 0) sv.ScrollToVerticalOffset(double.Parse(a[dn + 1])); for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) Down(VisualTreeHelper.GetChild(o, i)); } Down(panel); }; go.Start(); }
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             t.Tick += (_, _) =>
             {
@@ -648,6 +651,7 @@ public partial class App : Application
         updateButton.IsEnabled = !installing && !inside; updateButton.Opacity = updateButton.IsEnabled ? 1 : .45;
     }
 
+    Border titleUpdate; TextBlock titleUpdateText;
     TextBlock updateLink; bool searching; string searched; long searchedAt;
     /// <summary>Under the version, on every page: looks for a new one right now, and installs it when there is one.</summary>
     async void LookNow()
@@ -661,6 +665,17 @@ public partial class App : Application
     }
     void ShowSearch()
     {
+        if (titleUpdate != null)
+        {
+            // At the top of the window, on every page: a new version is not something to look for.
+            titleUpdate.Visibility = fresh != null || installing ? Visibility.Visible : Visibility.Collapsed;
+            if (fresh != null)
+            {
+                bool wait = World.IsDungeon(world.Scene) || World.IsRaid(world.Scene);
+                titleUpdateText.Text = installing ? T("Actualizando...", "Updating...") : failure != null ? T("Falló. Probar otra vez", "Failed. Try again") : wait ? T($"Versión {fresh.Version}: al salir de aquí", $"Version {fresh.Version}: after you leave") : T($"Actualizar a {fresh.Version}", $"Update to {fresh.Version}");
+                titleUpdate.Opacity = wait || installing ? .6 : 1; titleUpdate.ToolTip = failure;
+            }
+        }
         if (updateLink == null) return;
         if (searched != null && Environment.TickCount64 - searchedAt > 8000) searched = null;
         bool inside = World.IsDungeon(world.Scene) || World.IsRaid(world.Scene);
@@ -731,6 +746,8 @@ public partial class App : Application
             (T("Stats del personaje", "Character stats"), "\uE9D2", BuildStats()),
             (T("Buffs y enfriamientos", "Buffs and cooldowns"), "\uE916", BuildTracking()),
             (T("Medidor de daño", "Damage meter"), "\uE9D9", BuildMeter()),
+            (T("Comida y serums", "Food and serums"), "\uEC32", BuildFood()),
+            (T("Módulos", "Modules"), "\uE950", BuildModules()),
             (T("Tamaño de avisos", "Alert size"), "\uE8D3", sizes),
             (T("Apariencia", "Appearance"), "\uE790", BuildLook()),
             (T("Muñeco de entrenamiento", "Training dummy"), "\uE7C1", BuildDummy()),
@@ -738,18 +755,19 @@ public partial class App : Application
         };
         var nav = new StackPanel { Margin = new Thickness(12, 16, 12, 16) };
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 18) };
-        brand.Children.Add(new Image { Source = panel?.Icon ?? BitmapFrame.Create(new Uri("pack://application:,,,/nappo.ico")), Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) });
+        brand.Children.Add(new Image { Source = panel?.Icon ?? BitmapFrame.Create(new Uri("pack://application:,,,/nappo-window.ico")), Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) });
         brand.Children.Add(new TextBlock { Text = "Lala Overlay", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Hex("#E8ECF3"), VerticalAlignment = VerticalAlignment.Center });
         nav.Children.Add(brand);
         nav.Children.Add(new TextBlock { Text = T("CONFIGURACIÓN", "SETTINGS"), FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Hex("#6A6E77"), Margin = new Thickness(10, 0, 0, 8) });
         var holder = new ContentControl { Margin = new Thickness(24, 14, 24, 20) };
-        var scroller = new ScrollViewer { Content = holder, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        // Away from the edge: there Windows takes the mouse to change the size of the window, and the bar could not be grabbed.
+        var scroller = new ScrollViewer { Margin = new Thickness(0, 0, 7, 0), Content = holder, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }; scroller.Resources[SystemColors.ControlBrushKey] = Brushes.Transparent; // the corner between both bars
         var tabs = new List<Border>();
         void Open(int i)
         {
             page = i; holder.Content = pages[i].Page; scroller.ScrollToTop();
             for (int k = 0; k < tabs.Count; k++) { tabs[k].Background = k == i ? Hex(Styles.AccentDark) : Brushes.Transparent; tabs[k].BorderBrush = k == i ? Hex(Styles.Accent) : Brushes.Transparent; }
-            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage); dummyShown?.Invoke(i == DummyPage); historyShown?.Invoke(i == HistoryPage);
+            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage); foodShown?.Invoke(i == FoodPage); modulesShown?.Invoke(i == ModulesPage); dummyShown?.Invoke(i == DummyPage); historyShown?.Invoke(i == HistoryPage);
         }
         for (int i = 0; i < pages.Length; i++)
         {
@@ -777,6 +795,11 @@ public partial class App : Application
             b.MouseLeftButtonUp += (_, _) => click(); return b;
         }
         var chrome = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        titleUpdateText = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Hex("#0E2A1B"), VerticalAlignment = VerticalAlignment.Center };
+        var newer = new StackPanel { Orientation = Orientation.Horizontal }; newer.Children.Add(new TextBlock { Text = "\uE896", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Hex("#0E2A1B"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) }); newer.Children.Add(titleUpdateText);
+        titleUpdate = new Border { Child = newer, Background = Hex("#5BE08A"), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 3, 11, 4), Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, Visibility = Visibility.Collapsed };
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(titleUpdate, true); titleUpdate.MouseLeftButtonUp += (_, _) => LookNow();
+        chrome.Children.Add(titleUpdate);
         chrome.Children.Add(pill);
         chrome.Children.Add(Chrome("\uE921", false, () => panel.WindowState = WindowState.Minimized));
         chrome.Children.Add(Chrome("\uE8BB", true, AskClose));
@@ -879,6 +902,51 @@ public partial class App : Application
     /// The stats page: the rows of the stats panel, which can be dragged by the handle or moved with the arrows,
     /// recolored and hidden, and the other stats of the game to add. A live picture of the panel sits on the right.
     /// </summary>
+    /// <summary>For which spec is the list open: the general one, those of a spec, a new one, and when it shows.</summary>
+    bool statsFight;
+    UIElement StatsFor(Action open)
+    {
+        var all = new StackPanel(); var chips = new WrapPanel(); var used = Stats.For(PlayingSpec);
+        UIElement Name(Talents.Spec s, bool strong)
+        {
+            var r = new StackPanel { Orientation = Orientation.Horizontal };
+            if (s != null) { var em = Emblem(s.Class, new SolidColorBrush(ClassColor(s.Class)), 15); em.Margin = new Thickness(0, 0, 6, 0); r.Children.Add(em); }
+            r.Children.Add(new TextBlock { Text = s == null ? "General" : Talents.GameName(s), FontSize = 12, FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center });
+            return r;
+        }
+        foreach (var x in Stats.Sets)
+        {
+            bool here = x == Stats.Edited; var spec = Talents.Of(x.Spec); if (x.Spec != 0 && spec == null) continue;
+            var r = (StackPanel)Name(spec, here);
+            if (x == used) r.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Background = Hex("#6EE7A0"), Margin = new Thickness(7, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = T("La que se usa ahora en el juego", "The one used now in the game") });
+            if (here && x.Spec != 0) { var del = SmallIcon("\uE74D", T("Quitar esta lista: esa spec usará la general", "Remove this list: that spec will use the general one"), () => { Stats.Remove(x); open(); }, true); del.Width = del.Height = 20; del.Margin = new Thickness(5, 0, -4, 0); r.Children.Add(del); }
+            var chip = new Border { Child = r, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 6), MinHeight = 30, CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand, BorderThickness = new Thickness(1), Background = Hex(here ? Styles.AccentDark : "#1C1D21"), BorderBrush = Hex(here ? Styles.Accent : Styles.Line) };
+            if (!here) chip.MouseLeftButtonUp += (_, _) => { Stats.Edited = x; open(); };
+            chips.Children.Add(chip);
+        }
+        var add = new Border { Padding = new Thickness(8, 6, 10, 4), Margin = new Thickness(0, 0, 0, 6), Cursor = Cursors.Hand, Background = Brushes.Transparent, Child = new TextBlock { Text = T("+ Para otra spec", "+ For another spec"), FontSize = 12, Foreground = Hex(Styles.Soft) }, ToolTip = T("Empieza como copia de la que está abierta", "Starts as a copy of the one open") };
+        var pop = new System.Windows.Controls.Primitives.Popup { PlacementTarget = add, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 };
+        var pick = new WrapPanel { Width = 380 };
+        foreach (var s in Talents.Specs.Where(s => Stats.Sets.All(x => x.Spec != s.Id)).OrderBy(s => s.Class == PlayingClass ? 0 : 1).ThenBy(s => s.Class))
+        {
+            var o = new Border { Child = Name(s, false), Padding = new Thickness(8, 4, 10, 4), Margin = new Thickness(3), CornerRadius = new CornerRadius(8), Cursor = Cursors.Hand, BorderThickness = new Thickness(1), Background = Hex("#24262B"), BorderBrush = Hex(Styles.Line) };
+            o.MouseEnter += (_, _) => o.BorderBrush = Hex(Styles.Accent); o.MouseLeave += (_, _) => o.BorderBrush = Hex(Styles.Line);
+            o.MouseLeftButtonUp += (_, _) => { pop.IsOpen = false; Stats.Add(s.Id); open(); };
+            pick.Children.Add(o);
+        }
+        pop.Child = new Border { Child = pick, Background = Hex("#1C1D21"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(6) };
+        add.MouseLeftButtonUp += (_, _) => pop.IsOpen = true;
+        if (pick.Children.Count > 0) chips.Children.Add(add);
+        all.Children.Add(chips); all.Children.Add(pop);
+        all.Children.Add(new TextBlock { Text = Stats.Edited.Spec == 0 ? T("Se usa con las specs que no tengan su propia lista.", "Used with the specs that have no list of their own.") : T($"Se carga sola cuando juegas {Talents.GameName(Talents.Of(Stats.Edited.Spec))}.", $"Loads by itself when you play {Talents.GameName(Talents.Of(Stats.Edited.Spec))}."), FontSize = 11.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(2, 0, 0, 10) });
+        var when = new StackPanel { Orientation = Orientation.Horizontal };
+        when.Children.Add(new TextBlock { Text = T("Mostrar", "Show"), FontSize = 12.5, Foreground = Hex(Styles.Ink), Width = 66, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) });
+        when.Children.Add(Segmented(new[] { T("En peleas", "In fights"), T("Peleas y enfriamientos", "Fights and cooldowns"), T("Siempre", "Always") }, Stats.Edited.When switch { 1 => 0, 2 => 1, _ => 2 }, i => { Stats.Edited.When = i switch { 0 => 1, 1 => 2, _ => 0 }; Stats.Save(); open(); }));
+        when.ToolTip = T("Los enfriamientos son los de las skills de tus barras", "Cooldowns are those of the skills on your bars");
+        all.Children.Add(when);
+        return all;
+    }
+
     UIElement BuildStats()
     {
         var all = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
@@ -888,6 +956,7 @@ public partial class App : Application
         left.Children.Add(Heading(T("Stats del personaje", "Character stats")));
         left.Children.Add(new TextBlock { Text = T("Arrastra desde ⠿ o usa las flechas para ordenar. Toca el color para cambiarlo. Se ven al estar en el juego; actívalos en el Editor de paneles.", "Drag from ⠿ or use the arrows to sort. Click the color to change it. They show while in the game; turn them on in the Panel editor."), FontSize = 12, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, -4, 0, 12) });
 
+        var whose = new StackPanel { Margin = new Thickness(0, 0, 0, 14) }; left.Children.Add(whose);
         var list = new StackPanel();
         var shownCard = new Border { Child = list, Background = Hex(Styles.Card), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(6) };
         var shownTitle = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), Margin = new Thickness(2, 0, 0, 8) };
@@ -900,7 +969,7 @@ public partial class App : Application
         // Right: the live panel, the text size and a reset.
         var right = new StackPanel { Margin = new Thickness(24, 0, 0, 0), Width = 300 };
         right.Children.Add(new TextBlock { Text = T("Así se ve", "How it looks"), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), Margin = new Thickness(2, 34, 0, 8) });
-        var look = new StatsPanel();
+        var look = new StatsPanel { OfEdited = true };
         var lookBox = new Border { Child = new Viewbox { Child = look, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxWidth = 276 }, Background = new LinearGradientBrush(Styles.Parse("#2A3340"), Styles.Parse("#1B1F26"), 90), CornerRadius = new CornerRadius(10), Padding = new Thickness(12), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1) };
         right.Children.Add(lookBox);
         var sizeRow = new Grid { Margin = new Thickness(2, 16, 0, 0) };
@@ -910,6 +979,10 @@ public partial class App : Application
         var sizeName = new TextBlock { Text = T("Tamaño de letra", "Text size"), FontSize = 12.5, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(size, 1); Grid.SetColumn(sizeText, 2); sizeRow.Children.Add(sizeName); sizeRow.Children.Add(size); sizeRow.Children.Add(sizeText);
         right.Children.Add(sizeRow);
+        var fitRow = new Grid { Margin = new Thickness(2, 14, 0, 0) }; fitRow.ColumnDefinitions.Add(new ColumnDefinition()); fitRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var fitText = new StackPanel(); fitText.Children.Add(new TextBlock { Text = T("Ancho ajustado", "Fitted width"), FontSize = 12.5, Foreground = Hex(Styles.Ink) });
+        fitText.Children.Add(new TextBlock { Text = T("Los números quedan cerca de los nombres.", "The numbers stay close to the names."), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) });
+        var fit = new Border { VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(fit, 1); fitRow.Children.Add(fitText); fitRow.Children.Add(fit); right.Children.Add(fitRow);
         var reset = new Border { Background = Hex("#1C1D21"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(2, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand, Child = new TextBlock { Text = T("Volver a los de siempre", "Back to the defaults"), FontSize = 12.5, Foreground = Hex(Styles.Ink) } };
         reset.MouseEnter += (_, _) => reset.Background = Hex("#24262B"); reset.MouseLeave += (_, _) => reset.Background = Hex("#1C1D21");
         right.Children.Add(reset);
@@ -926,11 +999,16 @@ public partial class App : Application
         }
 
         const double RowHeight = 42;
+        Stats.Edited = Stats.For(PlayingSpec); size.Value = Stats.TextSize;
+        void ShowFit() => fit.Child = Switch(Stats.Edited.Fit, x => { Stats.Edited.Fit = x; Changed(); ShowFit(); });
+        ShowFit();
+        void Open() { size.Value = Stats.TextSize; ShowFit(); Fill(); Changed(false); ShowValues(); }
         var labels = new Dictionary<int, TextBlock>();
         Border dragged = null; double grabY = 0; int from = -1;
         void Fill()
         {
             list.Children.Clear(); labels.Clear(); hiddenWrap.Children.Clear();
+            whose.Children.Clear(); whose.Children.Add(StatsFor(Open));
             if (Stats.Shown.Count == 0) list.Children.Add(new TextBlock { Text = T("No hay ninguno. Agrega stats desde abajo.", "None yet. Add stats from below."), FontSize = 12.5, Foreground = Hex(Styles.Soft), Margin = new Thickness(10) });
             for (int i = 0; i < Stats.Shown.Count; i++) list.Children.Add(MakeRow(Stats.Shown[i]));
             foreach (var s in Stats.All.Where(s => Stats.Shown.All(r => r.Id != s.Id)))
@@ -992,10 +1070,31 @@ public partial class App : Application
             // The color: a swatch that opens the palette, and the code next to it.
             var swatch = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(5), Background = Hex(r.Color), BorderBrush = Hex("#3A3D44"), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, ToolTip = T("Cambiar color", "Change color") };
             Grid.SetColumn(swatch, 1); g.Children.Add(swatch);
-            var name = new TextBlock { Text = s.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(r.Color), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0, 8, 0) };
+            var name = new TextBlock { Text = r.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex(r.Color), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(6, 0, 2, 0) };
             var value = new TextBlock { FontSize = 12, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             labels[r.Id] = value;
-            var nameLine = new DockPanel(); DockPanel.SetDock(value, Dock.Right); nameLine.Children.Add(value); nameLine.Children.Add(name);
+            var nameLine = new DockPanel(); DockPanel.SetDock(value, Dock.Right); nameLine.Children.Add(value);
+            // The name: its pencil (or the name itself) opens a box to give it another one, only in this list.
+            var usual = new TextBlock { Text = r.Own != null ? s.Name : "", FontSize = 11, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 1, 6, 0) };
+            var named = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = T("Cambiar el nombre solo en esta lista", "Change the name only in this list") };
+            named.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); named.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); named.ColumnDefinitions.Add(new ColumnDefinition());
+            var pencil = new TextBlock { Text = "\uE70F", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 5, 0) };
+            Grid.SetColumn(pencil, 1); Grid.SetColumn(usual, 2); named.Children.Add(name); named.Children.Add(pencil); named.Children.Add(usual); nameLine.Children.Add(named);
+            named.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true; if (nameLine.Children.Count > 2) return;
+                var box = new TextBox { Text = r.Name, MaxLength = 30, FontSize = 13, Foreground = Hex(Styles.Ink), Background = Hex("#111214"), BorderBrush = Hex(Styles.Accent), CaretBrush = Hex(Styles.Ink), SelectionBrush = Hex(Styles.Accent), Padding = new Thickness(5, 3, 5, 3), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), ToolTip = T("Vacío: vuelve al nombre de siempre", "Empty: back to the usual name") };
+                bool open = true; named.Visibility = Visibility.Collapsed; nameLine.Children.Add(box); box.Focus(); box.SelectAll();
+                void Close(bool keep)
+                {
+                    if (!open) return; open = false; nameLine.Children.Remove(box); named.Visibility = Visibility.Visible;
+                    int i = Stats.Shown.FindIndex(x => x.Id == r.Id); if (!keep || i < 0 || !ReferenceEquals(Stats.Shown[i], r)) return;
+                    var own = Stats.OwnName(r.Id, box.Text); if (own == r.Own) return;
+                    r = Stats.Shown[i] = r with { Own = own }; name.Text = r.Name; usual.Text = own != null ? s.Name : ""; Changed();
+                }
+                box.KeyDown += (_, k) => { if (k.Key == Key.Enter) { k.Handled = true; Close(true); } else if (k.Key == Key.Escape) { k.Handled = true; Close(false); } };
+                box.LostKeyboardFocus += (_, _) => Close(true);
+            };
             Grid.SetColumn(nameLine, 2); g.Children.Add(nameLine);
             var hex = new TextBox { Text = r.Color, FontSize = 12, FontFamily = new FontFamily("Consolas"), Foreground = Hex(Styles.Ink), Background = Hex("#111214"), BorderBrush = Hex(Styles.Line), CaretBrush = Hex(Styles.Ink), SelectionBrush = Hex(Styles.Accent), Padding = new Thickness(6, 3, 6, 3), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), MaxLength = 7 };
             void SetColor(string c)
@@ -1041,7 +1140,7 @@ public partial class App : Application
         int seen = -1;
         var clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         clock.Tick += (_, _) => { int ver = world.StatsVersion; if (ver == seen) return; seen = ver; ShowValues(); Changed(false); };
-        statsShown = on => { if (on) { seen = -1; clock.Start(); } else clock.Stop(); };
+        statsShown = on => { if (on) { seen = -1; Fill(); clock.Start(); } else clock.Stop(); };
         Fill(); Changed(false); ShowValues();
         return all;
     }
@@ -1228,7 +1327,7 @@ public partial class App : Application
             (T("Medidor de daño", "Damage meter"), MeterEditorWindow(), () => MeterLook.On && MeterLook.Shown, x => { if (x && !MeterLook.On) SetMeter(true); else { MeterLook.Shown = x; MeterLook.Save(); } pick(monitor); }, SaveMeterPlace),
             (T("Vida del grupo y la raid", "Party and raid life"), lifeWin, () => MeterLook.On && MeterLook.Life > 0, x => { if (x && !MeterLook.On) { AnyNotice = false; SetMeter(true, false); } MeterLook.Life = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
             (T("Avisos de la pelea", "Fight alerts"), noticeWin, () => MeterLook.On && AnyNotice, x => { if (x && !MeterLook.On) { MeterLook.Life = 0; SetMeter(true, false); } AnyNotice = x; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
-            (T("Comida y serums", "Food and serums"), foodWin, () => MeterLook.On && MeterLook.Food > 0, x => { if (x && !MeterLook.On) { MeterLook.Life = 0; AnyNotice = false; SetMeter(true, false); } MeterLook.Food = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
+            (T("Comida y serums", "Food and serums"), foodWin, () => MeterLook.Food > 0, x => { MeterLook.Food = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
         }.ToList();
         // The bars of the class you play, each its own panel.
         SyncBars(); var playing = PlayingBars;
@@ -1462,7 +1561,7 @@ public partial class App : Application
         if (mapOn && !overlay.IsVisible) overlay.Show(); else if (!mapOn && overlay.IsVisible) overlay.Hide();
         var g = moving ? -35 : v?.Turn();
         // All alerts go in their panels: only the arrow stays in the center.
-        bool preview = moving || page == 6 && panel.IsActive;
+        bool preview = moving || page == 8 && panel.IsActive;
         var all = !(visible || preview) || !showTimers ? null : preview ? TimerPanel.Sample : Mechanics.Filter(v?.Room, v?.Bars);
         double seg = Environment.TickCount64 / 1000.0;
         foreach (var (q, w) in new[] { (coming, smallWindow), (current, big) })
@@ -1475,7 +1574,13 @@ public partial class App : Application
             if (any && n % 60 == 0) w.BringToFront();
         }
         if (n % 300 == 0) SaveMyStats();
-        bool statsOn = moving || showStats && world.Reading && GameInFront();
+        if (showStats && n % 3 == 0)
+        {
+            var use = Stats.For(PlayingSpec); if (use != Stats.Playing) { Stats.Playing = use; Stats.Version++; previews.Remove((5, false)); previews.Remove((5, true)); }
+            statsFight = use.When != 0;
+        }
+        world.FollowFight = showStats && statsFight || MeterLook.Food is 1 or 3;
+        bool statsOn = moving || showStats && world.Reading && GameInFront() && (Stats.Playing.When == 0 || world.SinceFight < 10 || Stats.Playing.When == 2 && Tracking.On && coolingNow);
         if (statsOn)
         {
             if (moving) { statsPanel.Sample = true; statsPanel.Set(StatsPanel.SampleValues, -1); }
@@ -1805,8 +1910,9 @@ static class Replay
             {
                 trackSecond = (int)(t - t0); m.MyBuffs(buffs); var on = buffs.Select(b => b.Id).ToHashSet(); var st = m.MyStats.Values;
                 double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
+                if (args.Contains("--food")) track.WriteLine($"{trackSecond} food " + string.Join(" / ", m.FoodNow(false).Select(p => $"{p.Seen} {(p.Food.Id == 0 ? "-" : Food.Of(p.Food.Id).Short + " " + FoodPanel.Left(p.Food, t))} ; {(p.Serum.Id == 0 ? "-" : Food.Of(p.Serum.Id).Short + " " + FoodPanel.Left(p.Serum, t))}")));
                 track.WriteLine($"{trackSecond} sigils {m.SigilsNow()}"); { var near = new List<(string Who, int Class, Sigils.Now Now)>(); m.PartySigils(near); if (near.Count > 0) track.WriteLine($"{trackSecond} party " + string.Join(" ", near.Select(x => $"{x.Who}:{x.Now.Text}/{x.Now.Window}s")) + " | near " + string.Join(",", m.PlayersNear().Select(x => x.Name))); }
-                track.WriteLine($"{trackSecond} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
+                track.WriteLine($"{trackSecond} | spec {m.MySpec} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
                 string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, Tracking.ChargesNow(id, 2, on.Contains, cd), t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
             }
             if (m.Look() is { } f && f.Turn() is { } gi) turns.WriteLine($"{t - t0:0.00};{f.Room};{gi:0.0};{f.DistanceLeft:0.0};{f.Facing:0};{f.Search};{f.Climb:0.0};{f.Cooldown:0.0};{f.Step}");

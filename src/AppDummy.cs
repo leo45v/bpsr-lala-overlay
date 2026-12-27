@@ -11,7 +11,7 @@ namespace LalaOverlay;
 /// <summary>The training dummy page: set up a test, hit a dummy, and compare tests.</summary>
 public partial class App
 {
-    const int DummyPage = 8;
+    const int DummyPage = 10;
     Action<bool> dummyShown;
     DispatcherTimer dummyClock;
     // What the next test will be (kept while the app is open).

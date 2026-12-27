@@ -27,13 +27,15 @@
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
-  <ItemGroup><Resource Include="nappo.ico" /></ItemGroup>
+  <ItemGroup><Resource Include="nappo-window.ico" /></ItemGroup>
   <ItemGroup><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="icons\*.png" LogicalName="icons.%(Filename).png" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Rastreo.dat" LogicalName="Rastreo.dat" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Talentos.dat" LogicalName="Talentos.dat" /><EmbeddedResource Include="Emblemas.dat" LogicalName="Emblemas.dat" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Comida.dat" LogicalName="Comida.dat" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Medidor.dat" LogicalName="Medidor.dat" /></ItemGroup>
+  <!-- The tables go packed: pack.mjs makes them again when one changes. -->
+  <ItemGroup><Table Include="*.dat" /><EmbeddedResource Include="@(Table->'packed\%(Filename).dat.br')" LogicalName="%(Filename)%(Extension)" /></ItemGroup>
+  <Target Name="PackTables" BeforeTargets="AssignTargetPaths" Inputs="@(Table);pack.mjs" Outputs="@(Table->'packed\%(Filename).dat.br')">
+    <Exec Command="node pack.mjs" ContinueOnError="true" />
+  </Target>
+  <ItemGroup><EmbeddedResource Include="modulos\*.png" LogicalName="modulos.%(Filename).png" /><EmbeddedResource Include="tipos\*.png" LogicalName="modulos.%(Filename).png" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="equipo\*.png" LogicalName="equipo.%(Filename).png" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="clases\*.png" LogicalName="clases.%(Filename).png" /></ItemGroup>
   <ItemGroup>
@@ -41,4 +43,19 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0Size" Value="4194304" />
   </ItemGroup>
   <ItemGroup><PackageReference Include="ZstdSharp.Port" Version="0.8.5" /></ItemGroup>
+  <!-- What is not used, of the program and of ZstdSharp, does not go in. -->
+  <ItemGroup><PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="9.0.21" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" /></ItemGroup>
+  <Target Name="TrimUnused" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <Whole Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'ZstdSharp.dll' Or '%(Filename)%(Extension)' == 'LalaOverlay.dll'" />
+      <NetRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' Or '%(Filename)' == 'PresentationFramework'" />
+    </ItemGroup>
+    <PropertyGroup><TrimOut>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)trim</TrimOut></PropertyGroup>
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(PkgMicrosoft_NET_ILLink_Tasks)\tools\net9.0\illink.dll&quot; -a &quot;@(IntermediateAssembly->'%(FullPath)')&quot; entrypoint @(Whole->'-reference &quot;%(FullPath)&quot;', ' ') @(NetRef->'-d &quot;%(RootDir)%(Directory).&quot;', ' ') --trim-mode skip --action skip --disable-opt unusedtypechecks --disable-opt unreachablebodies --disable-opt overrideremoval --disable-opt unusedinterfaces --disable-opt ipconstprop --action link LalaOverlay --action link ZstdSharp --nowarn IL2026 -out &quot;$(TrimOut)&quot;" StandardOutputImportance="low" />
+    <ItemGroup>
+      <Trimmed Include="@(Whole->'$(TrimOut)\%(Filename)%(Extension)')" />
+      <ResolvedFileToPublish Remove="@(Whole)" />
+      <ResolvedFileToPublish Include="@(Trimmed)" />
+    </ItemGroup>
+  </Target>
 </Project>

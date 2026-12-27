@@ -24,7 +24,7 @@ public static class Talents
     public static List<Spec> Specs { get { if (specs == null) lock (common) specs ??= Read(); return specs; } }
     static List<Spec> Read()
     {
-        var all = new List<Spec>(); using var s = typeof(Talents).Assembly.GetManifestResourceStream("Talentos.dat"); if (s == null) return all;
+        var all = new List<Spec>(); using var s = Pack.Open("Talentos.dat"); if (s == null) return all;
         using var r = new StreamReader(s);
         for (string l; (l = r.ReadLine()) != null;)
         {
@@ -37,6 +37,11 @@ public static class Talents
         }
         return all;
     }
+    static Dictionary<int, Spec> roots;
+    /// <summary>The spec whose tree starts with a buff, or null.</summary>
+    public static Spec ByRoot(int buff) => (roots ??= Specs.ToDictionary(s => s.Nodes.First(n => n.Type == 5).Buff)).GetValueOrDefault(buff);
+    /// <summary>A spec as the game calls it.</summary>
+    public static string GameName(Spec s) => s.Nodes.First(n => n.Type == 5).Name.Replace(" Expertise", "").Replace(" Slash", "").Replace(" Spec", "");
     public static Spec Of(int spec) => Specs.FirstOrDefault(s => s.Id == spec);
     /// <summary>Talents of the class, outside the tree of the spec.</summary>
     public static string Common(int buff) { _ = Specs; return common.GetValueOrDefault(buff); }
@@ -171,6 +176,26 @@ public static class Talents
 
 public partial class World
 {
+    int mySpec; double mySpecAt = double.MinValue;
+    /// <summary>The spec you play (0: not known yet). The game sends it when you enter a map and each time you change it.</summary>
+    public int MySpec
+    {
+        get
+        {
+            lock (gate)
+            {
+                int cls = MyClass; double now = Clock();
+                if (now - mySpecAt >= 0 && now - mySpecAt < .5) return mySpec;
+                mySpecAt = now; mySpec = 0; long newest = -1;
+                if (me != 0 && entities.TryGetValue(me, out var p))
+                    foreach (var (i, id) in p.Buffs)
+                        if (i > newest && id is >= 2200000 and < 2209000 && LalaOverlay.Talents.ByRoot(id) is { } s && s.Class == cls) { newest = i; mySpec = s.Id; }
+                if (mySpec == 0 && meter != null && meter.Talents.TryGetValue(me, out var seen) && LalaOverlay.Talents.Of(seen.Spec)?.Class == cls) mySpec = seen.Spec;
+                return mySpec;
+            }
+        }
+    }
+
     readonly HashSet<long> nodesChanged = new();
     /// <summary>A node of a player's talents arrived.</summary>
     void NoteNode(Entity e, int id) { (e.Nodes ??= new())[id] = e.NodesAt = Clock(); nodesChanged.Add(e.Uuid); }

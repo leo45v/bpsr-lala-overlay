@@ -49,6 +49,7 @@ public static class Mechanics
         {
             new("boycetrash", "Antes del jefe", "Before the boss", r => r == "Boyce · Trash", new Mech[]
             {
+                new("boycetrash.onme", "Enemigos contra ti", "Enemies on you", "Cuántos de los enemigos chicos te atacan a ti y no al tank.", "How many of the small enemies are on you and not on the tank.", new[] { "Van por ti", "On you" }),
                 new("boycetrash.guilt", "Guilt: golpe al tank", "Guilt: tank hit", "El golpe de la primera sala que mata a quien está en la línea del tank.", "The hit of the first room that kills whoever is in line with the tank.", new[] { "Guilt" }),
                 new("boycetrash.bow", "Arquero (Marksman)", "Marksman", "Cuándo te apunta y su lluvia de flechas.", "When it aims at you, and its arrow rain.", new[] { "El arquero", "The Marksman", "Lluvia de flechas", "Arrow rain" }),
                 new("boycetrash.spear", "Lancero (Wind Knight)", "Wind Knight", "Su combo de frente, avisado antes de que salga.", "Its frontal combo, told before it starts.", new[] { "Combo del lancero", "Wind Knight combo" }),
@@ -68,7 +69,7 @@ public static class Mechanics
         }),
         new("Mazmorra · Illusory Moonveil Wilds", "Dungeon · Illusory Moonveil Wilds", new Boss[]
         {
-            new("nappo", "Nappo y su mazmorra", "Nappo and its dungeon", r => !r.StartsWith("Lampsis") && !r.StartsWith("Boyce"), new Mech[]
+            new("nappo", "Nappo y su mazmorra", "Nappo and its dungeon", r => !r.StartsWith("Lampsis") && !r.StartsWith("Boyce") && !r.StartsWith("Barren") && !r.StartsWith("Dragon Claw") && r is not ("Wirda" or "Denvel"), new Mech[]
             {
                 new("nappo.guitar", "Guitarra", "Guitar", "Cuándo sale la guitarra y a quién apunta.", "When the guitar comes and who it targets.", new[] { "Guitarra", "Guitar", "Posible guitarra", "Possible guitar" }),
                 new("nappo.katana", "Katana", "Katana", "El golpe de katana.", "The katana hit.", new[] { "Golpe de katana", "Katana hit" }),
@@ -79,10 +80,55 @@ public static class Mechanics
                 new("nappo.all", "Daño a todos", "Hits everyone", "Daño constante a todos y golpes a toda la party.", "Constant damage and hits on the whole party.", new[] { "Daño constante", "Constant damage", "Daño a todos", "Hits everyone" }),
             }),
         }),
+        new("Mazmorra · Barren Courtyard", "Dungeon · Barren Courtyard", new Boss[]
+        {
+            new("barren", "Antes del jefe", "Before the boss", r => r == "Barren · Trash", new Mech[]
+            {
+                new("barren.onme", "Enemigos contra ti", "Enemies on you", "Cuántos enemigos te atacan a ti y no al tank.", "How many enemies are on you and not on the tank.", new[] { "Van por ti", "On you" }),
+                new("barren.front", "Golpe de frente", "Frontal hit", "Los golpes de frente que avisan con tiempo.", "The frontal hits that give time to move.", new[] { "Golpe de frente", "Frontal hit" }),
+                new("barren.shades", "Sombras", "Shades", "Las cuatro sombras que pegan juntas a uno.", "The four shades that hit one player together.", new[] { "Sombras", "Shades" }),
+            }),
+            new("wirda", "Wirda", "Wirda", r => r == "Wirda", new Mech[]
+            {
+                new("wirda.pair", "Marcas en pareja", "Pair marks", "Cuánto falta para juntarse con quien tiene tu marca.", "How long is left to meet whoever has your mark.", new[] { "Busca a tu", "Find your" }),
+                new("wirda.field", "Zona que explota", "Bursting field", "La zona del suelo que aparece al final.", "The ground area that shows up at the end.", new[] { "Zona", "Bursting", "Field" }),
+                new("wirda.heavy", "Golpe fuerte y al tank", "Heavy and tank hits", "A quién va el golpe fuerte; los del tank solo los ve el tank.", "Who the heavy hit is on; the tank ones only show to the tank.", new[] { "Golpe fuerte", "Heavy hit", "Golpe al tank", "Tank hit" }),
+                new("wirda.all", "Daño a todos", "Hits everyone", "Los golpes a todo el grupo y el daño constante.", "The hits on the whole group and the constant damage.", new[] { "Daño a todos", "Hits everyone", "Daño constante", "Constant damage" }),
+            }),
+        }),
+        new("Mazmorra · Dragon Claw", "Dungeon · Dragon Claw", new Boss[]
+        {
+            new("dragon", "Antes del jefe", "Before the boss", r => r == "Dragon Claw · Trash", new Mech[]
+            {
+                new("dragon.onme", "Enemigos contra ti", "Enemies on you", "Jabalíes y goblins que te atacan a ti y no al tank.", "Boars and goblins that are on you and not on the tank.", new[] { "Jabalí", "Boar on", "Van por ti", "On you" }),
+                new("dragon.stab", "Estocada del goblin de escudo", "Shield goblin stab", "El golpe de frente que mata al tank.", "The frontal hit that kills the tank.", new[] { "Estocada", "Shield goblin" }),
+                new("dragon.arrows", "Flechas", "Arrows", "La flecha contra ti y la lluvia de flechas.", "The arrow on you and the arrow rain.", new[] { "Flecha", "Arrow", "Lluvia de flechas" }),
+                new("dragon.axe", "Goblin del hacha", "Axe goblin", "Gale Cleave y su golpe rápido.", "Gale Cleave and its quick blow.", new[] { "Gale Cleave", "¡GIRO DEL HACHA!", "AXE SPIN!", "Golpe del hacha", "Axe blow" }),
+                new("dragon.king", "Boarrier King", "Boarrier King", "Sus tres golpes alrededor.", "Its three hits around it.", new[] { "Boarrier King" }),
+            }),
+            new("igoreus", "Igoreus", "Igoreus", r => r == "Dragon Claw · Igoreus", new Mech[]
+            {
+                new("igoreus.orbs", "Orbes", "Orbs", "Los que explotan al inicio y los que hay que romper antes de que se los coma y se cure.", "The ones that blow at the start and the ones to break before it eats them and heals.", new[] { "Orbe que", "Exploding orb", "Salen orbes", "Orbs coming", "Se come", "Eats the", "Orbe de", "Wind orb" }),
+                new("igoreus.heal", "Se cura", "It heals", "Cuando se aparta para curarse.", "When it steps away to heal.", new[] { "Se empieza", "Starts healing", "Se está curando", "It is healing" }),
+                new("igoreus.lightning", "Rayos", "Lightning", "Los tres rayos seguidos.", "The three strikes in a row.", new[] { "Rayos", "Lightning 1", "Lightning 2", "Lightning 3" }),
+                new("igoreus.marks", "Marcas", "Marks", "Thunder Burst y la bola de rayo.", "Thunder Burst and the lightning ball.", new[] { "Thunder Burst", "Bola de rayo", "Lightning ball" }),
+                new("igoreus.onme", "Golpes contra ti", "Hits on you", "Salto y golpe fuerte cuando te mira a ti.", "Leap and heavy hit when it is looking at you.", new[] { "Salto contra", "Leap at", "Golpe fuerte", "Heavy hit" }),
+                new("igoreus.all", "Daño a todos", "Hits everyone", "Los golpes que nadie evita.", "The hits nobody avoids.", new[] { "Daño a todos", "Hits everyone" }),
+                new("igoreus.roar", "Rugido", "Roar", "Cuánto falta para chocar viento y rayo.", "How long is left to crash wind into thunder.", new[] { "Rugido", "Roar" }),
+                new("igoreus.breath", "Wind Breath", "Wind Breath", "El aliento de frente.", "The breath in front of it.", new[] { "Wind Breath" }),
+            }),
+        }),
         new("Mazmorra · Dark Mist Fortress", "Dungeon · Dark Mist Fortress", new Boss[]
         {
-            new("denvel", "Denvel", "Denvel", _ => false, new Mech[]
+            new("denvel", "Denvel", "Denvel", r => r == "Denvel", new Mech[]
             {
+                new("denvel.decay", "Void Decay", "Void Decay", "A quién marca y cuánto falta para que explote.", "Who it marks and how long until it blows.", new[] { "Void Decay" }),
+                new("denvel.lines", "Líneas", "Lines", "Las ocho líneas de la fase de orbes.", "The eight lines of the orb phase.", new[] { "Líneas", "Lines", "Próximas líneas", "Next lines" }),
+                new("denvel.middle", "Centro y corrupción", "Middle and corruption", "Quién sostiene el centro y cuánta corrupción lleva.", "Who holds the middle and how much corruption they have.", new[] { "Nadie en el centro", "Nobody in the middle", "Corrupción", "Corruption" }),
+                new("denvel.marks", "Flechas, marcas y charcos", "Arrows, marks and puddles", "A quién le toca y cuánto falta.", "Whose turn it is and how long is left.", new[] { "Flecha", "Arrow mark", "Marca", "Mark", "Charco", "Puddle" }),
+                new("denvel.cross", "Línea del centro", "Middle line", "Cuántos faltan por cruzar.", "How many still have to cross.", new[] { "Explota la línea", "The line blows", "Crucen", "Cross the" }),
+                new("denvel.tank", "Golpes al tank y escudo", "Tank hits and shield", "Los golpes seguidos si te mira a ti, y su escudo.", "The hits in a row if it looks at you, and its shield.", new[] { "Golpe al tank", "Tank hit", "Escudo del jefe", "Boss shield" }),
+                new("denvel.all", "Daño a todos", "Hits everyone", "Los golpes a todo el grupo.", "The hits on the whole group.", new[] { "Daño a todos", "Hits everyone" }),
                 new("denvel.void", "Void Corruption", "Void Corruption", "Las cargas que dejan las bolas negras: cada una hace que recibas 1% más de daño.", "The stacks the black orbs leave: each one makes you take 1% more damage.", Array.Empty<string>()),
             }),
         }),

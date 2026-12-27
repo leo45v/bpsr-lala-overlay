@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public long Uuid, TopHp; public int SigilRoom; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal, EnragedAt = double.NaN; public long Seal, Release; public bool SealBroken; /* the enrage: its countdown and what the boss gets when it comes */ public int Form; /* the transformation they are in: 14 Lucy, 15 Natsu, 16 Rimuru */ public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public int WeaponLook; /* how their weapon looks: it changes when it is raised */ public long Uuid, OwnPower, TopHp; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel, SigilRoom; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal, EnragedAt = double.NaN; public long Seal, Release; public bool SealBroken; /* the enrage: its countdown and what the boss gets when it comes */ public int Form; /* the transformation they are in: 14 Lucy, 15 Natsu, 16 Rimuru */ public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -180,6 +180,7 @@ public partial class World
                     case 0x2d when r.Field == 1: ChangedAt(r.Payload, 0); break;
                     case 0x2e when r.Field == 1: OnOwnUpdate(r.Payload); break;
                     case 0x15 when r.Field == 1: OnMyCharacter(r.Payload); break;
+                    case 0x16 when r.Field == 1: OnMyChanges(r.Payload); break;
                     case Protocol.ProfileMethod when r.Field == 1: OnProfile(r.Payload); break;
                     case >= Protocol.TeamMethods and < Protocol.ProfileMethod when r.Field == 1: OnTeam(method - Protocol.TeamMethods, r.Payload); break;
                     case Protocol.Movement when r.Field == 1: OnOwnMovement(r.Payload); break;
@@ -307,6 +308,8 @@ public partial class World
     double fightAt = double.MinValue;
     /// <summary>Seconds since you last hit something or got hit.</summary>
     public double SinceFight { get { lock (gate) return Clock() - fightAt; } }
+    /// <summary>Something besides the bars needs to know whether you fight.</summary>
+    public bool FollowFight;
     void NoteFight(long target, ReadOnlySpan<byte> d)
     {
         if (target == me) { fightAt = Clock(); return; }
@@ -321,7 +324,7 @@ public partial class World
     /// <summary>A skill's cooldown as the game sent it last: how long without reductions, the kind (1 = charges), how much had passed and when it came.</summary>
     public readonly record struct Cooldown(int Duration, int Kind, int Passed, double At);
     readonly Dictionary<int, Cooldown> cooldowns = new();
-    int cooldownsVersion;
+    int cooldownsVersion; Formless.Ready cleaveReady;
     public int CooldownsVersion { get { lock (gate) return cooldownsVersion; } }
     public bool TryCooldown(int skill, out Cooldown c) { lock (gate) return cooldowns.TryGetValue(skill, out c); }
     void OnCooldown(ReadOnlySpan<byte> d)
@@ -330,6 +333,7 @@ public partial class World
         var r = new Pb(d);
         while (r.Next()) if (r.Field == 1) level = (int)r.Num; else if (r.Field == 3) duration = (int)r.Num; else if (r.Field == 4) kind = (int)r.Num; else if (r.Field == 5) passed = (int)r.Num;
         if (level <= 0) return;
+        if (level / 100 == Formless.Cleave) cleaveReady.Said(duration, passed, Clock());
         cooldowns[level / 100] = new(duration, kind, passed, Clock()); cooldownsVersion++;
     }
     // The last stats seen of each character, kept by the app: the game only sends them all when entering a map,
@@ -345,12 +349,12 @@ public partial class World
     }
     void KeepStats(long u) { if (u == 0 || u != me || readStats.Count == 0) return; foreach (var (i, v) in readStats) if (!myStats.TryGetValue(i, out var o) || o != v) { myStats[i] = v; statsVersion++; } }
 
-    void ReadAttributes(Entity e, ReadOnlySpan<byte> d)
-    {
-        readStats.Clear();
     /// <summary>A monster whose sheet never came (the game sends it once, on entering: the app was opened later, or it was lost). If its fight is seen from the start, the most life it had is its whole life.</summary>
     static bool Unseen(Entity e) => !e.Known && !IsPlayer(e.Uuid);
 
+    void ReadAttributes(Entity e, ReadOnlySpan<byte> d)
+    {
+        readStats.Clear();
         var r = new Pb(d);
         while (r.Next())
         {
@@ -364,6 +368,7 @@ public partial class World
             else if (id == 443) Breaking(e, (long)Pb.Varint(v));
             else if (id == 104) { e.Combat = Pb.Varint(v) != 0; if (Unseen(e) && e.Combat == true) { e.FromStart = true; e.MaxHp = Math.Max(e.MaxHp, e.TopHp); } } // in combat: the game sets it on the first hit and clears it when combat is over
             else if (id == 200 && meter != null) { e.Gear = ReadGear(v); if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
+            else if (id == 222) e.WeaponLook = (int)Pb.Varint(v);
             else if (id == 116 && meter != null) { e.SkillList = ReadSkillList(v); if (RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
             else if (id == 714 && Pb.Varint(v) == 2) e.WarnedAt = Clock();
             else if (id == 71 && Pb.Varint(v) == 8) e.ChargedAt = Clock();
@@ -388,7 +393,10 @@ public partial class World
                 e.X = x; e.Y = y; e.Z = z; e.HasPosition = true; e.MovedAt = Clock();
             }
         }
+        // For a while the game can give a player other stats (exactly 10,000 max HP), and an ability score that is not theirs with them (141,006 instead of 79,485): the usual one is kept, none if it was not seen.
+        if (IsPlayer(e.Uuid)) { if (e.MaxHp == BorrowedHp) e.Power = e.OwnPower; else e.OwnPower = e.Power; }
     }
+    const long BorrowedHp = 10000;
 
     long OnAppear(ReadOnlySpan<byte> d)
     {
@@ -455,7 +463,7 @@ public partial class World
         if (own == 1) { if (u != 0) me = u; else u = me; }
         if (u == 0) return;
         if (dm.Length > 0 && IsPlayer(u)) OnDamage(u, dm);
-        if (dm.Length > 0 && tracking) NoteFight(u, dm);
+        if (dm.Length > 0 && (tracking || FollowFight)) NoteFight(u, dm);
         if (dm.Length > 0 && tracking) NoteUltHits(dm);
         if (dm.Length > 0 && meter != null) Measure(u, dm);
         if (at.Length > 0)
@@ -577,6 +585,11 @@ public partial class World
             entities.TryGetValue(me, out var p);
             if (LookBoyce(p, p is { HasPosition: true }) is { } boyce) return boyce; // known by the boss itself, whatever the place
             if (LookBoyceTrash(p, p is { HasPosition: true }) is { } trash) return trash;
+            if (LookWirda(p, p is { HasPosition: true }) is { } wirda) return wirda;
+            if (LookDenvel(p, p is { HasPosition: true }) is { } denvel) return denvel;
+            if (LookBarrenTrash(p, p is { HasPosition: true }) is { } barren) return barren;
+            if (LookIgoreus(p, p is { HasPosition: true }) is { } igoreus) return igoreus;
+            if (LookDragonTrash(p, p is { HasPosition: true }) is { } dragon) return dragon;
             if (scene is int s && !IsDungeon(s) && !IsRaid(s)) return null;
             if (p is { ClassId: > 0 }) classId = p.ClassId;
             bool hasMe = p is { HasPosition: true };

@@ -93,19 +93,21 @@ public static class Styles
   </Style>
 
   <Style TargetType='ScrollBar'>
-    <Setter Property='Width' Value='6'/>
-    <Setter Property='MinWidth' Value='6'/>
-    <Setter Property='Margin' Value='4,2,0,2'/>
+    <Setter Property='Width' Value='12'/>
+    <Setter Property='MinWidth' Value='12'/>
+    <Setter Property='Margin' Value='1,2,0,2'/>
     <Setter Property='Template'>
       <Setter.Value>
         <ControlTemplate TargetType='ScrollBar'>
           <Track x:Name='PART_Track' IsDirectionReversed='True'>
+            <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+            <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
             <Track.Thumb>
-              <Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'>
-                <Border x:Name='T' CornerRadius='3' Background='#FFFFFF' Opacity='.14'/>
+              <Thumb MinHeight='36'><Thumb.Template><ControlTemplate TargetType='Thumb'>
+                <Grid Background='Transparent'><Border x:Name='T' Width='7' HorizontalAlignment='Right' CornerRadius='3.5' Background='#FFFFFF' Opacity='.22'/></Grid>
                 <ControlTemplate.Triggers>
-                  <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Opacity' Value='.3'/></Trigger>
-                  <Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Opacity' Value='.4'/></Trigger>
+                  <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='T' Property='Opacity' Value='.42'/><Setter TargetName='T' Property='Width' Value='10'/></Trigger>
+                  <Trigger Property='IsDragging' Value='True'><Setter TargetName='T' Property='Opacity' Value='.55'/><Setter TargetName='T' Property='Width' Value='10'/></Trigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate></Thumb.Template></Thumb>
             </Track.Thumb>
@@ -113,6 +115,20 @@ public static class Styles
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <Trigger Property='Orientation' Value='Horizontal'>
+        <Setter Property='Width' Value='Auto'/><Setter Property='MinWidth' Value='0'/><Setter Property='Height' Value='12'/><Setter Property='Margin' Value='2,1,2,0'/>
+        <Setter Property='Template'>
+          <Setter.Value>
+            <ControlTemplate TargetType='ScrollBar'>
+              <Track x:Name='PART_Track'>
+                <Track.Thumb><Thumb MinWidth='36'><Thumb.Template><ControlTemplate TargetType='Thumb'><Grid Background='Transparent'><Border Height='7' VerticalAlignment='Bottom' CornerRadius='3.5' Background='#FFFFFF' Opacity='.25'/></Grid></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              </Track>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
   <Style TargetType='ComboBoxItem'>

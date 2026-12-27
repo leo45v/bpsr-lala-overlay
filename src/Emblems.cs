@@ -28,7 +28,7 @@ public static class Emblems
     public static bool Has(int buff) => buff / 10000 == 300 && Data.Buffs.Contains(buff);
     static (List<Emblem>, Dictionary<int, Factor>, HashSet<int>) Read()
     {
-        var all = new List<Emblem>(); var factors = new Dictionary<int, Factor>(); using var s = typeof(Emblems).Assembly.GetManifestResourceStream("Emblemas.dat"); if (s == null) return (all, factors, new());
+        var all = new List<Emblem>(); var factors = new Dictionary<int, Factor>(); using var s = Pack.Open("Emblemas.dat"); if (s == null) return (all, factors, new());
         using var r = new StreamReader(s); double D(string x) => double.Parse(x, CultureInfo.InvariantCulture);
         for (string l; (l = r.ReadLine()) != null;)
         {

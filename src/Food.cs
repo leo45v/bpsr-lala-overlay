@@ -9,13 +9,21 @@ namespace LalaOverlay;
 public static class Food
 {
     /// <summary>Kind: F food, S serum, X feasts and other extras.</summary>
-    public sealed record Item(int Id, char Kind, int Seconds, string En, string Es) { public string Gives => T(Es, En); }
+    public sealed record Item(int Id, char Kind, int Seconds, string En, string Es)
+    {
+        public string Gives => T(Es, En);
+        /// <summary>The same in few letters, for the panel: "ATK +355 · Élites +10%".</summary>
+        static string Elites(string s, string word) => System.Text.RegularExpressions.Regex.Replace(s, ", ([+-][\\d.]+%) (de daño|damage).*", $" · {word} $1");
+        public string Short => T(
+            Elites(Es, "Élites").Replace("Ataque físico", "ATK").Replace("Ataque mágico", "MATK").Replace("Resistencia de ", "Res. ").Replace("Fuerza de ", "").Replace("Potencia ", "Pot. ").Replace(" de vida por segundo", " vida/s") is var s ? char.ToUpperInvariant(s[0]) + s[1..] : "",
+            Elites(En, "Elites").Replace(" Strength", Kind == 'S' ? "" : " Strength").Replace(" Resistance", " Res.").Replace(" HP per second", " HP/s"));
+    }
     public const string FoodIcon = "buff/buff_food_up_-2204692683451143968.png", SerumIcon = "buff/buff_agentia_up_5235727564720852572.png";
     static Dictionary<int, Item> all;
     static Dictionary<int, Item> All => all ??= Read();
     static Dictionary<int, Item> Read()
     {
-        var d = new Dictionary<int, Item>(); using var s = typeof(Food).Assembly.GetManifestResourceStream("Comida.dat"); if (s == null) return d;
+        var d = new Dictionary<int, Item>(); using var s = Pack.Open("Comida.dat"); if (s == null) return d;
         using var r = new StreamReader(s);
         for (string l; (l = r.ReadLine()) != null;) { var p = l.Split('\t'); if (p.Length > 4) d[int.Parse(p[0])] = new(int.Parse(p[0]), p[1][0], int.Parse(p[2]), p[3], p[4]); }
         return d;
@@ -111,13 +119,17 @@ public partial class World
 /// <summary>Over the game: who of the team has food and serum on, with the minutes left, and who lacks them.</summary>
 public sealed class FoodPanel : FrameworkElement
 {
-    const double NameW = 116, Cell = 62, ColW = NameW + 2 * Cell + 10, RowH = 24, Top = 44, PerColumn = 10;
+    const double NameW = 116, Top = 44, PerColumn = 10;
+    // With what each one gives there is a second line under the time, and more room.
+    static bool Tells => MeterLook.FoodTells;
+    static double FoodW => Tells ? 156 : 62; static double SerumW => Tells ? 122 : 62;
+    static double ColW => NameW + FoodW + SerumW + 10; static double RowH => Tells ? 36 : 24;
     List<World.Eater> people = new(); double now; int drawn;
     public FoodPanel() { Width = ColW + 16; Height = 120; RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality); }
     public void Set(List<World.Eater> l, double at)
     {
         var sum = new HashCode(); foreach (var p in l) { sum.Add(p with { Food = default, Serum = default, Extra = default }); sum.Add(p.Food.Id); sum.Add(p.Serum.Id); sum.Add(Left(p.Food, at)); sum.Add(Left(p.Serum, at)); }
-        sum.Add(MeterLook.FoodStyle); sum.Add(MeterLook.FoodBack); sum.Add(IconStore.Version); int code = sum.ToHashCode(); if (code == drawn) return; // the same minutes: nothing to draw
+        sum.Add(MeterLook.FoodStyle); sum.Add(Tells); sum.Add(English); sum.Add(MeterLook.FoodBack); sum.Add(IconStore.Version); int code = sum.ToHashCode(); if (code == drawn) return; // the same minutes: nothing to draw
         drawn = code; people = l; now = at;
         int cols = Math.Max(1, (int)Math.Ceiling(l.Count / PerColumn)), rows = (int)Math.Min(PerColumn, Math.Max(1, l.Count));
         double w = 16 + cols * ColW + (cols - 1) * 10, h = Top + rows * RowH + 8; if (w != Width) Width = w; if (h != Height) Height = h;
@@ -145,21 +157,24 @@ public sealed class FoodPanel : FrameworkElement
             var p = people[i]; double x = 8 + (int)(i / PerColumn) * (ColW + 10), y = Top + i % PerColumn * RowH; var r = new Rect(x, y, ColW, RowH - 2);
             if (style == 2) d.DrawRoundedRectangle(MeterPanel.B(dark, back), null, r, 4, 4);
             d.DrawRoundedRectangle(MeterPanel.B("#FFFFFF", p.Me ? .12 : .05), null, r, 4, 4);
-            if (p.Class != 0) { d.PushOpacityMask(MeterPanel.Mask(p.Class)); d.DrawRectangle(p.Seen ? MeterPanel.B(MeterPanel.ColorOf(p.Class)) : soft, null, new Rect(x + 5, y + 4, 14, 14)); d.Pop(); }
-            LifePanel.Say(d, p.Name == "" ? "?" : p.Name, 12, p.Seen ? ink : soft, x + 24, y + 2, NameW - 28, strong: true);
-            One(d, p.Food, Food.FoodIcon, x + NameW, y, p.Seen); One(d, p.Serum, Food.SerumIcon, x + NameW + Cell + 4, y, p.Seen);
+            if (p.Class != 0) { d.PushOpacityMask(MeterPanel.Mask(p.Class)); d.DrawRectangle(p.Seen ? MeterPanel.B(MeterPanel.ColorOf(p.Class)) : soft, null, new Rect(x + 5, y + (RowH - 2 - 14) / 2, 14, 14)); d.Pop(); }
+            LifePanel.Say(d, p.Name == "" ? "?" : p.Name, 12, p.Seen ? ink : soft, x + 24, y + (RowH - 20) / 2, NameW - 28, strong: true);
+            One(d, p.Food, Food.FoodIcon, x + NameW, y, FoodW, p.Seen); One(d, p.Serum, Food.SerumIcon, x + NameW + FoodW + 4, y, SerumW, p.Seen);
         }
     }
-    void One(DrawingContext d, World.Eaten e, string icon, double x, double y, bool known)
+    void One(DrawingContext d, World.Eaten e, string icon, double x, double y, double wide, bool known)
     {
-        var q = new Rect(x, y + 3, 16, 16); bool no = e.Id == 0; d.PushOpacity(no ? .35 : 1);
+        var q = new Rect(x, y + (RowH - 18) / 2, 16, 16); bool no = e.Id == 0; d.PushOpacity(no ? .35 : 1);
         d.DrawRoundedRectangle(MeterPanel.B("#2A2C31"), null, q, 3, 3); if (IconStore.Get(icon) is { } pic) d.DrawImage(pic, q); d.Pop();
-        LifePanel.Say(d, no ? known ? "✗" : "?" : Left(e, now), no ? 13 : 11, no && !known ? MeterPanel.B(Styles.Soft) : MeterPanel.B(ColorOf(e, now)), x + 20, y + (no ? 1 : 3), Cell - 20, strong: true);
+        string gives = Tells && !no ? Food.Of(e.Id)?.Short : null; double top = gives != null ? y + 2 : y + (RowH - 24) / 2 + (no ? 1 : 3);
+        if (gives != null) LifePanel.Say(d, gives, 10, MeterPanel.B("#D5D9E0"), x + 21, y + 17, wide - 23);
+        LifePanel.Say(d, no ? known ? "✗" : "?" : Left(e, now), no ? 13 : 11, no && !known ? MeterPanel.B(Styles.Soft) : MeterPanel.B(ColorOf(e, now)), x + 21, top, wide - 21, strong: true);
     }
 
     public static List<World.Eater> Sample(bool raid)
     {
+        int[] foods = { 2032363, 2032363, 2032363, 2032383, 2032313, 2032373 }, serums = { 2033213, 2033373, 2033283, 2033383, 2033213 };
         int[] food = { 24, 11, 0, 27, 1, 18, 29, 6, 0, 22 }, serum = { 8, 0, 0, 9, 4, 7, 1, 5, 0, 6 };
-        return LifePanel.Sample(raid).Select((m, i) => new World.Eater(m.Uuid, m.Name, m.Class, m.Group, m.Me, m.Life >= 0, m.Life >= 0, food[i % 10] == 0 ? default : new(2032316, food[i % 10] * 60 + 20), serum[i % 10] == 0 ? default : new(2033381, serum[i % 10] * 60 + 20), default)).ToList();
+        return LifePanel.Sample(raid).Select((m, i) => new World.Eater(m.Uuid, m.Name, m.Class, m.Group, m.Me, m.Life >= 0, m.Life >= 0, food[i % 10] == 0 ? default : new(foods[i % 6], food[i % 10] * 60 + 20), serum[i % 10] == 0 ? default : new(serums[i % 5], serum[i % 10] * 60 + 20), default)).ToList();
     }
 }

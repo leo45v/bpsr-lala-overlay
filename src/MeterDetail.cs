@@ -50,7 +50,7 @@ public sealed class DetailData
     public bool CanCompare;
     public long Level, SeasonLevel;
     /// <summary>Your own build: exact values, and per slot the refine, perfection, reforged and special stats and the sigil; the emblem's factors.</summary>
-    public bool ExactGear;
+    public bool ExactGear, WeaponMore;
     public readonly Dictionary<int, (int Refine, int Perfection, int MaxPerfection, string Reforged, string Special, string Sigil)> Extra = new();
     public readonly List<string> Emblem = new();
     public readonly List<(string Name, string Value, string Color)> MyStats = new();
@@ -442,7 +442,7 @@ public sealed partial class MeterDetail : Border
                 }
                 if (rx.Sigil != "") chips.Children.Add(new Border { Padding = new Thickness(4, 0, 4, 1), Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(3), Background = Hex("#7AA2FF", .18), ToolTip = T("Sigilo: ", "Sigil: ") + rx.Sigil, Child = Txt("◆ " + T("Sigilo", "Sigil"), 9.5, "#C9D7FF", FontWeights.Bold) });
             }
-            var row = ListRow(name, chips, Txt(oath.Name == null ? "" : Value(oath.Lo, oath.Hi, false), 11.5, Styles.Soft, al: TextAlignment.Right), LevelBadge(g.Gs), arrow);
+            var row = ListRow(name, chips, Txt(oath.Name == null ? "" : Value(oath.Lo, oath.Hi, false), 11.5, Styles.Soft, al: TextAlignment.Right), LevelBadge(g.Gs, !d.ExactGear && d.WeaponMore && g.Slot == 200), arrow);
             var cell = new Border { Child = row, Padding = new Thickness(6, 6, 6, 6), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand, Background = open ? Hex("#FFFFFF", .05) : Brushes.Transparent, BorderBrush = Hex("#FFFFFF", .05), BorderThickness = new Thickness(0, 0, 0, 1) };
             int slot = g.Slot;
             cell.MouseEnter += (_, _) => { if (!openSlots.Contains(slot)) cell.Background = Hex("#FFFFFF", .03); }; cell.MouseLeave += (_, _) => { if (!openSlots.Contains(slot)) cell.Background = Brushes.Transparent; };
@@ -466,7 +466,7 @@ public sealed partial class MeterDetail : Border
         return g;
     }
 
-    static Border LevelBadge(int gs) => new() { Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(6, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, CornerRadius = new CornerRadius(4), Background = Hex(Styles.Accent, .22), Child = Txt($"Lv.{gs}", 11, Styles.Ink, FontWeights.SemiBold) };
+    static Border LevelBadge(int gs, bool more = false) => new() { Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(6, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, CornerRadius = new CornerRadius(4), Background = Hex(Styles.Accent, .22), Child = Txt($"Lv.{gs}{(more ? "+" : "")}", 11, Styles.Ink, FontWeights.SemiBold) };
 
     static readonly Dictionary<string, (string Color, string Short)> StatLook = new()
     {
@@ -816,7 +816,9 @@ public sealed partial class MeterDetail : Border
     /// <summary>Damage lost: hits done and those there should be, the damage of the missing ones, and what else they would have brought.</summary>
     internal sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null, Cuts.Summary Cuts = null, Conditions.Summary Conditions = null, Given.Summary Given = null)
     {
-        public long Total => Hits + More + (Given?.Damage ?? 0);
+        /// <summary>An Iaido's conditions are already in More.</summary>
+        public long Unmet => Cuts == null ? Conditions?.Damage ?? 0 : 0;
+        public long Total => Hits + More + Unmet + (Given?.Damage ?? 0);
         /// <summary>Of this class only the buffs that did not come are known.</summary>
         public bool Only => Given != null && Rows.Count == 0;
     }
@@ -830,11 +832,11 @@ public sealed partial class MeterDetail : Border
     static Loss HitsLost(DetailData d)
     {
         if (d.Damage <= 0) return null;
-        if (d.Charged?.Invoke().FirstOrDefault(x => x.Rule.Lands && x.Times > 0) is { } c) { var (did, should, _, hits, luck) = Lost(c, d); return did == 0 ? null : new(c.Rule.Gives[0], c.Rule.Name, did, should, hits, luck, c, new() { new(c.Rule.Gives[0], should, should - did, hits + luck, d.Eaten?.Invoke(c.At) ?? Array.Empty<float>()) }); }
+        if (d.Charged?.Invoke().FirstOrDefault(x => x.Rule.Lands && x.Times > 0) is { } c) { var (did, should, _, hits, luck) = Lost(c, d); return did == 0 ? null : new(c.Rule.Gives[0], c.Rule.Name, did, should, hits, luck, c, new() { new(c.Rule.Gives[0], should, should - did, hits + luck, d.Eaten?.Invoke(c.At) ?? Array.Empty<float>()) }, Conditions: d.Cuts == null && d.Conditions?.Invoke() is { Sickles: not null } met ? met : null); }
         if (d.Log?.Invoke() is { Length: > 0 } log && Procs.Sum(log) is { Halves.Count: > 0 } p)
         {
             var (own, added) = p.Lost(); long all = p.Halves.Sum(h => 2L * h.Uses);
-            return new(p.Rule.Twice[0], StageName(d, p.Rule.Twice[0]), all - p.Missing, all, own, added, null, p.Halves.Select(h => { var s = p.BySkill.GetValueOrDefault(h.Skill); return new Gone(h.Skill, 2L * h.Uses, h.Missing, s.Hits > 0 ? (long)((double)h.Missing * (s.Own + s.Added) / s.Hits) : 0, h.When); }).ToList());
+            return new(p.Rule.Twice[0], StageName(d, p.Rule.Twice[0]), all - p.Missing, all, own, added, null, p.Halves.Select(h => { var s = p.BySkill.GetValueOrDefault(h.Skill); return new Gone(h.Skill, 2L * h.Uses, h.Missing, s.Hits > 0 ? (long)((double)h.Missing * (s.Own + s.Added) / s.Hits) : 0, h.When); }).ToList(), Conditions: d.Conditions?.Invoke() is { Uses: not null } met ? met : null);
         }
         if (d.Echo?.Invoke() is { } e) { long all = e.Parts.Sum(x => (long)x.Should); return new(e.Rule.Echo, Named(d, e.Rule.Echo), all - e.Missing, all, e.Lost, 0, null, e.Parts.Select(x => new Gone(x.Skill, x.Should, x.Missing, x.Lost, x.When)).ToList(), e); }
         return CutLoss(d);
@@ -848,13 +850,13 @@ public sealed partial class MeterDetail : Border
     {
         if (LossOf(d) is not { } loss) return null; if (loss.Only) return GivenCard(d, loss); if (loss.Cuts != null) return CutCard(d, loss);
         var c = loss.Charge; long did = loss.Did, should = loss.Should, hits = loss.Hits, luck = loss.More, missing = should - did, lost = loss.Total;
-        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; bool clean = missing == 0, none = clean && loss.Given == null; double gain = (double)lost / d.Damage;
+        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; bool clean = missing == 0, none = lost == 0; double gain = (double)lost / d.Damage;
         var s = new StackPanel();
         // Title, and the damage lost at the right.
         var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition()); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(Icon(d.Names?.SkillIcon(loss.Skill) ?? "", loss.Name, 26));
         var names = new StackPanel(); names.Children.Add(Txt(none ? d.Me ? T("No perdiste daño", "No damage lost") : T("No perdió daño", "No damage lost") : d.Me ? T("Daño que perdiste", "Damage you lost") : T("Daño que perdió", "Damage lost"), 14, Styles.Ink, FontWeights.SemiBold));
-        names.Children.Add(Txt(loss.Echo != null ? clean ? T("Salieron todos sus golpes extra", "Every extra blow came out") : T("Golpes extra que no salieron", "Extra blows that did not come out") : clean ? T($"Pegaron todos: {loss.Name}", $"Every {loss.Name} landed") : c != null ? T($"{loss.Name} que salieron y no pegaron", $"{loss.Name} thrown that hit nobody") : T($"Segundos golpes de {loss.Name} que no salieron", $"Second hits of {loss.Name} that did not come"), 11, Styles.Soft)); title.Children.Add(names); head.Children.Add(title);
+        names.Children.Add(Txt(loss.Unmet > 0 ? clean ? T("Condiciones que no se cumplieron", "Conditions that were not met") : T("Golpes que faltaron y condiciones que fallaron", "Missing hits and conditions not met") : loss.Echo != null ? clean ? T("Salieron todos sus golpes extra", "Every extra blow came out") : T("Golpes extra que no salieron", "Extra blows that did not come out") : clean ? T($"Pegaron todos: {loss.Name}", $"Every {loss.Name} landed") : c != null ? T($"{loss.Name} que salieron y no pegaron", $"{loss.Name} thrown that hit nobody") : T($"Segundos golpes de {loss.Name} que no salieron", $"Second hits of {loss.Name} that did not come"), 11, Styles.Soft)); title.Children.Add(names); head.Children.Add(title);
         var big = Txt(none ? "0" : "− " + MeterLook.Short(lost), 22, none ? good : bad, FontWeights.Bold, TextAlignment.Right); big.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(big, 1); head.Children.Add(big); s.Children.Add(head);
         // The DPS there was, an arrow, and the DPS without losing them.
         if (!none)
@@ -869,6 +871,12 @@ public sealed partial class MeterDetail : Border
             g.Children.Add(Side(d.Me ? T("Tu DPS", "Your DPS") : T("Su DPS", "Their DPS"), MeterLook.Short(d.Dps), Styles.Ink, ""));
             var arrow = new TextBlock { Text = "\uE72A", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(arrow, 1); g.Children.Add(arrow);
             var then = Side(T("Sin perder nada", "Losing nothing"), "≈ " + MeterLook.Short((long)(d.Dps * (1 + gain))), good, $"+{Pct(gain)}"); Grid.SetColumn(then, 2); g.Children.Add(then); s.Children.Add(g);
+        }
+        // What the game ate and what the conditions took, each with its own: the first is not up to the player.
+        if (loss.Conditions != null)
+        {
+            void Part(string what, long much, double top) { var l = Row((Txt(what, 12, Styles.Ink), 0), (Txt(much == 0 ? "0" : "− " + MeterLook.Short(much), 12, much == 0 ? good : soft, FontWeights.SemiBold, TextAlignment.Right), 90)); l.Margin = new Thickness(0, top, 0, 0); s.Children.Add(l); }
+            Part(T($"{loss.Name} que se comió el juego", $"{loss.Name} eaten by the game"), hits + luck, 10); Part(T("Condiciones que no se cumplieron", "Conditions that were not met"), loss.Unmet, 3); if (loss.Given is { } ate) Part(T("Buffs que se comió el juego", "Buffs the game ate"), ate.Damage, 3);
         }
         // Of the hits thrown, those that landed.
         var bar = new Grid { Height = 9, Margin = new Thickness(0, 11, 0, 5) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(did, GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(missing, GridUnitType.Star) });
@@ -910,6 +918,7 @@ public sealed partial class MeterDetail : Border
             var why = Txt(wasted == 0 ? T("Los que no pegan también dan su carga.", "Those that miss give their charge too.") : T($"Se cargó otro sin haber tirado el anterior: solo se guarda uno.", "Another got ready before the last one was used: only one is kept."), 11, Styles.Soft); why.TextWrapping = TextWrapping.Wrap; why.Margin = new Thickness(0, 6, 0, 0); s.Children.Add(why);
         }
         GivenRows(s, loss.Given);
+        if (loss.Conditions != null) ConditionRows(s, d, loss.Conditions);
         string edge = none ? good : bad;
         return new Border { Child = s, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(13, 11, 13, 12), CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), BorderBrush = Hex(edge, .35),
             Background = new LinearGradientBrush(((SolidColorBrush)Hex(edge, .13)).Color, ((SolidColorBrush)Hex(edge, .03)).Color, 0) };
