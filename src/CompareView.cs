@@ -168,7 +168,7 @@ public sealed class CompareView : Border
             var track = new Grid { Height = 5, Margin = new Thickness(0, 7, 0, 7) }; track.Children.Add(new Border { Background = Hex("#FFFFFF", .07), CornerRadius = new CornerRadius(2.5) }); var fill = new Border { Background = Hex(Colors[i]), CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left }; track.Children.Add(fill); track.SizeChanged += (_, e) => fill.Width = Math.Max(3, e.NewSize.Width * d.Dps / Math.Max(1, best)); s.Children.Add(track);
             void Fact(string name, string value, string color = null) => s.Children.Add(With(Row((Txt(name, 11, Styles.Soft), 0), (Num(value, 11.5, color ?? Styles.Ink, true), who.Count > 3 ? 56 : 74)), 0, 1, 0, 0));
             Fact(T("Daño", "Damage"), MeterLook.Short(d.Damage)); Fact(T("Activo", "Active"), Pct(d.Active));
-            if (Losses[i] is { } l) { long gone = l.Hits + l.More; Fact(T("Perdido", "Lost"), gone == 0 ? "0" : "−" + MeterLook.Short(gone), gone == 0 ? Good : Bad); Fact(T("Sin perder", "None lost"), MeterLook.Short(d.Dps + Rate(gone, d)) ); }
+            if (Losses[i] is { } l) { long gone = l.Total; Fact(T("Perdido", "Lost"), gone == 0 ? "0" : "−" + MeterLook.Short(gone), gone == 0 ? Good : Bad); Fact(T("Sin perder", "None lost"), MeterLook.Short(d.Dps + Rate(gone, d)) ); }
             else if (Losses.Any(q => q != null)) { Fact(T("Perdido", "Lost"), "–"); Fact(T("Sin perder", "None lost"), "–"); }
             var card = new Border { Child = s, Background = Hex("#FFFFFF", .045), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 0, i == who.Count - 1 ? 0 : 6, 0), BorderThickness = new Thickness(0, 2, 0, 0), BorderBrush = Hex(Colors[i]), Cursor = Cursors.Hand, ToolTip = T("Abrir su detalle", "Open their details") };
             long key = keys[i]; card.MouseLeftButtonUp += (_, e) => { e.Handled = true; Opened?.Invoke(key); }; return card;
@@ -223,7 +223,7 @@ public sealed class CompareView : Border
         if (Began(b) - Began(a) >= 5) Say(T($"{b.Name} empezó a pegar {Began(b) - Began(a):0} segundos después. ", $"{b.Name} began to hit {Began(b) - Began(a):0} seconds later. "));
         if (Losses[w] is { } la && Losses[1 - w] is { } lb)
         {
-            double fa = a.Dps + Rate(la.Hits + la.More, a), fb = b.Dps + Rate(lb.Hits + lb.More, b);
+            double fa = a.Dps + Rate(la.Total, a), fb = b.Dps + Rate(lb.Total, b);
             Say(fb > fa ? T($"Sin golpes comidos por el juego, {b.Name} habría quedado arriba ({MeterLook.Short(fb)} contra {MeterLook.Short(fa)}).", $"With no hits lost to the game, {b.Name} would have come out on top ({MeterLook.Short(fb)} to {MeterLook.Short(fa)}).") : T($"Sin golpes comidos por el juego seguiría arriba: {MeterLook.Short(fa)} contra {MeterLook.Short(fb)}.", $"With no hits lost to the game they would still be on top: {MeterLook.Short(fa)} to {MeterLook.Short(fb)}."), Styles.Soft);
         }
         return With(Card(t), 0, 0, 0, 8) as Border;
@@ -317,7 +317,7 @@ public sealed class CompareView : Border
         {
             var d = who[i]; var s = new StackPanel(); var top = new StackPanel { Orientation = Orientation.Horizontal }; top.Children.Add(With(Dot(Colors[i]), 0, 1, 7, 0)); top.Children.Add(Txt(d.Name, 13, Styles.Ink, FontWeights.SemiBold)); s.Children.Add(top); p.Children.Add(Card(s));
             if (Losses[i] is not { } l) { s.Children.Add(With(Wrapped(T("No se puede saber: de esta clase no se conoce la regla, o de esa persona no se guardaron los golpes.", "It cannot be known: the rule of this class is not known, or their hits were not kept."), 12, Styles.Soft), 0, 4, 0, 0)); continue; }
-            long gone = l.Hits + l.More; var g = new UniformGrid4 { Margin = new Thickness(0, 7, 0, 2) }; void Box(string name, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(name, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 15, color, FontWeights.Bold)); g.Add(b); }
+            long gone = l.Total; var g = new UniformGrid4 { Margin = new Thickness(0, 7, 0, 2) }; void Box(string name, string value, string color) { var b = new StackPanel(); b.Children.Add(Txt(name, 10.5, Styles.Soft)); b.Children.Add(Txt(value, 15, color, FontWeights.Bold)); g.Add(b); }
             Box(l.Name, $"{l.Did:N0} / {l.Should:N0}", Styles.Ink); Box(T("No salieron", "Did not come out"), $"{l.Should - l.Did:N0}  ·  {Pct((double)(l.Should - l.Did) / Math.Max(1, l.Should))}", l.Should > l.Did ? Bad : Good); Box(T("Daño perdido", "Damage lost"), gone == 0 ? "0" : "−" + MeterLook.Short(gone), gone == 0 ? Good : Bad); Box(T("DPS sin perder nada", "DPS with none lost"), $"{MeterLook.Short(d.Dps + Rate(gone, d))}", Styles.Ink); s.Children.Add(g);
             var when = l.Rows.Where(r => r.When != null).SelectMany(r => r.When).OrderBy(t => t).ToArray(); if (when.Length > 0) s.Children.Add(new Moments(when, d.Seconds, long_, Styles.Parse(Bad)));
         }

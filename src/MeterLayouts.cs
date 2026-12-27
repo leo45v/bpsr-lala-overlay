@@ -65,6 +65,15 @@ public sealed partial class MeterPanel
     }
 
     /// <summary>Which attempt this is and how the earlier ones went: "PULL 5 · 4 ✕", with a ✓ once the boss is dead.</summary>
+    /// <summary>The version, always in sight: a shared screen or a capture says which one it is.</summary>
+    static readonly string Version = "v" + Updater.Current.ToString(3);
+    /// <summary>The name and the version; narrow, only the version, which takes the same room. Gives how much further right the rest goes.</summary>
+    double Named(DrawingContext d, Brush dim)
+    {
+        bool wide = W >= 400; if (wide) Put(d, "LALA", 9.5, dim, 10, 4, 14, Bold);
+        double x = wide ? 13 + Text("LALA", 9.5, dim, Bold).Width : 10; Put(d, Version, 9.5, B("#8A9099"), x, 4, 14, Bold);
+        return Math.Max(0, x + Text(Version, 9.5, dim, Bold).Width + 6 - 40);
+    }
     void PullTag(DrawingContext d, double x)
     {
         if (View.Pull <= 0 || x < 0) return;
@@ -116,7 +125,7 @@ public sealed partial class MeterPanel
         var c = ColorOf(row);
         if (!row.Skill && row.Class != 0 && Mask(row.Class) is { } m) { d.PushOpacityMask(m); d.DrawRectangle(B(Lighter(c, 40)), null, new Rect(x, y, s, s)); d.Pop(); }
         else if (row.Skill && IconStore.Get(row.Icon) is { } img) d.DrawImage(img, new Rect(x, y, s, s));
-        else d.DrawEllipse(B(c, .8), null, new Point(x + s / 2, y + s / 2), s / 3, s / 3);
+        else Star(d, B(c), new Point(x + s / 2, y + s / 2), s * .52);
     }
     void RowSpot(Rect box, in MeterView.Row row) { long u = row.Uuid; if (row.Skill) spots.Add((box, () => SkillClicked?.Invoke((int)u))); else spots.Add((box, () => RowClicked?.Invoke(u))); }
     /// <summary>Text readable over the game with nothing behind it: a dark copy just under it.</summary>
@@ -155,7 +164,7 @@ public sealed partial class MeterPanel
         if (Folded && (View.Nearby || View.Card))
         {
             // Minimized out of a fight: no zeros, only what there is.
-            Say("LALA", 9.5, B(over ? "#E2E5EA" : "#6E737C"), x, Bold); x += Text("LALA", 9.5, Brushes.White, Bold).Width + 8;
+            Say(Version, 9.5, B(over ? "#E2E5EA" : "#8A9099"), x, Bold); x += Text(Version, 9.5, Brushes.White, Bold).Width + 8;
             if (View.Nearby) Say(View.Rows.Count + " " + T("cerca", "nearby"), 11, B(over ? "#E2E5EA" : Styles.Soft), x, Bold);
         }
         else

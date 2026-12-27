@@ -49,7 +49,7 @@ public partial class App
     void TestOther(DetailData d)
     {
         dummyOther = true; dummySeveral = false; dummyWho = d.Uuid; dummyWhoName = d.Name; dummyWhoClass = d.Class;
-        panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; openPage?.Invoke(DummyPage); panel.Activate();
+        FromTray(); openPage?.Invoke(DummyPage);
     }
     /// <summary>The name of a test, with whose it is when it is not yours.</summary>
     static string TestName(Dummy.Test x) => x.Mine ? x.Name : $"{x.Name} ({x.WhoName})";

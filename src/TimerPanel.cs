@@ -25,7 +25,7 @@ public class TimerPanel : FrameworkElement
 
     readonly bool big; readonly int capacity;
     double barWidth, height, size, clock;
-    List<TimerBar> l = new(); readonly Dictionary<string, (double Y, double Since)> slots = new();
+    List<TimerBar> l = new(); readonly List<string> keys = new(); readonly Dictionary<string, (int Row, double Since)> slots = new();
     public double HalfWidth { get => barWidth; set { barWidth = Math.Clamp(value, 140, 800); UpdateSize(); } }
     public double BarHeight { get => height; set { height = Math.Clamp(value, 16, 110); UpdateSize(); } }
     public double TextHeight { get => size; set { size = Math.Clamp(value, 9, 48); UpdateSize(); } }
@@ -37,7 +37,6 @@ public class TimerPanel : FrameworkElement
     void UpdateSize()
     {
         Width = barWidth + 8; Height = (RowHeight + 5) * capacity + 6;
-        for (int i = 0; i < l.Count; i++) slots[l[i].Label] = (3 + i * (RowHeight + 5), clock - 1);
         InvalidateVisual();
     }
 
@@ -45,12 +44,15 @@ public class TimerPanel : FrameworkElement
     public List<TimerBar> PickMine(List<TimerBar> all) => all.Where(b => b.Now == big).Take(capacity).ToList();
     public void Set(List<TimerBar> mineList, double now)
     {
-        l = mineList;
-        foreach (var k in slots.Keys.Where(k => l.All(b => b.Label != k)).ToList()) slots.Remove(k);
+        l = mineList; keys.Clear();
+        foreach (var b in l) { int same = 0; string k = b.Label; while (keys.Contains(k)) k = b.Label + "#" + ++same; keys.Add(k); } // two enemies can have the same alert
+        foreach (var k in slots.Keys.Where(k => !keys.Contains(k)).ToList()) slots.Remove(k);
+        // Nothing slides: in the large panel a bar stays in its row until it ends, and a new one takes the first free row.
         for (int i = 0; i < l.Count; i++)
         {
-            double y = 3 + i * (RowHeight + 5);
-            slots[l[i].Label] = slots.TryGetValue(l[i].Label, out var a) ? (a.Y + (y - a.Y) * .3, a.Since) : (y, now);
+            bool known = slots.TryGetValue(keys[i], out var a); int row = big && known ? a.Row : i;
+            if (big && !known) { row = 0; while (slots.Values.Any(q => q.Row == row)) row++; }
+            slots[keys[i]] = (row, known ? a.Since : now);
         }
         clock = now; InvalidateVisual();
     }
@@ -69,14 +71,13 @@ public class TimerPanel : FrameworkElement
     protected override void OnRender(DrawingContext d)
     {
         double row = RowHeight;
-        foreach (var b in l)
+        for (int i = 0; i < l.Count; i++)
         {
-            var (y, since) = slots[b.Label];
-            double fresh = Math.Clamp((clock - since) / .25, 0, 1); // grows in, so it gets noticed
+            var b = l[i]; var (line, since) = slots[keys[i]]; double y = 3 + line * (row + 5);
+            double fresh = Math.Clamp((clock - since) / .12, 0, 1);
             double x = WithIcons ? 4 + row + 3 : 4, w = 4 + barWidth - x;
             var r = new Rect(x, y, w, row);
-            if (big) d.PushTransform(new ScaleTransform(.85 + .15 * fresh, .85 + .15 * fresh, 4 + barWidth / 2, y + row / 2));
-            d.PushOpacity(.3 + .7 * fresh);
+            d.PushOpacity(.5 + .5 * fresh);
             d.DrawRoundedRectangle(Backdrop, null, r, 5, 5);
             // The large one drains over the last seconds; the small one, over its whole time.
             double part = Math.Clamp(b.Fill ?? b.Remaining / (big && !b.Pinned ? Math.Min(b.Total, SoonSeconds) : b.Total), 0, 1);
@@ -93,7 +94,6 @@ public class TimerPanel : FrameworkElement
             if (big && b.Advice != null) { Caption(d, b.Label, x + 9, y + row / 2 - size * .62, size * .8, WhiteInk, room); Caption(d, b.Advice, x + 9, y + row / 2 + size * .5, size, Gold, room); }
             else Caption(d, b.Label, x + 9, y + row / 2, big ? size * 1.08 : size, WhiteInk, room);
             d.Pop();
-            if (big) d.Pop();
         }
     }
 

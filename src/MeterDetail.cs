@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using static LalaOverlay.Language;
 
 namespace LalaOverlay;
@@ -26,6 +27,8 @@ public sealed class DetailData
     public Func<Cuts.Summary> Cuts;
     /// <summary>What an Iaido has that needs something to work (null inside: the fight did not keep it).</summary>
     public Func<Conditions.Summary> Conditions; public Func<Sigils.Cast[]> Ults;
+    /// <summary>The skills whose buff never came (null: every one came).</summary>
+    public Func<Given.Summary> Given;
     /// <summary>Times each of those skills landed, on one enemy or on many (null: a saved fight that did not keep it).</summary>
     public Dictionary<int, long> Landed; public Func<Echoes.Summary> Echo; public Func<float[], float[]> Eaten;
     /// <summary>The name of the finished dummy test it shows, frozen as it ended ("": a fight).</summary>
@@ -205,7 +208,7 @@ public sealed partial class MeterDetail : Border
     void LostButton(StackPanel p, DetailData d)
     {
         if (LossOf(d) is not { } x) return;
-        long lost = x.Hits + x.More; string color = lost == 0 ? "#5BE08A" : "#EE6B6B";
+        long lost = x.Total; string color = lost == 0 ? "#5BE08A" : "#EE6B6B";
         var l = new StackPanel { Orientation = Orientation.Horizontal };
         l.Children.Add(Txt(T("Daño perdido", "Damage lost"), 11.5, Styles.Ink, FontWeights.SemiBold));
         var much = Txt(lost == 0 ? "0" : "− " + MeterLook.Short(lost), 11.5, color, FontWeights.Bold); much.Margin = new Thickness(8, 0, 8, 0); l.Children.Add(much);
@@ -423,7 +426,7 @@ public sealed partial class MeterDetail : Border
             string col = QualityColor[Math.Clamp(g.Quality, 0, QualityColor.Length - 1)];
             bool open = openSlots.Contains(g.Slot);
             var name = new StackPanel { Orientation = Orientation.Horizontal };
-            name.Children.Add(SlotIcon(g.Slot, col, 26)); var nm = Txt(g.Name, 12, col, FontWeights.SemiBold); nm.ToolTip = SlotName(g.Slot) + " · " + g.Name; nm.Margin = new Thickness(8, 0, 0, 0); name.Children.Add(nm);
+            name.Children.Add(SlotIcon(g.Slot, col, 28)); var nm = Txt(g.Name, 12, col, FontWeights.SemiBold); nm.ToolTip = SlotName(g.Slot) + " · " + g.Name; nm.Margin = new Thickness(8, 0, 0, 0); name.Children.Add(nm);
             var oath = Parse(g.Basic).FirstOrDefault(x => x.Name == "Oath Strength");
             var arrow = Txt(open ? "\uE70E" : "\uE70D", 10, Styles.Soft, al: TextAlignment.Center); arrow.FontFamily = new FontFamily("Segoe MDL2 Assets");
             var chips = Chips(Parse(g.Advanced));
@@ -433,7 +436,7 @@ public sealed partial class MeterDetail : Border
                 foreach (var (n, lo, hi, pct) in Parse(rx.Reforged))
                 {
                     var one = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 10, 1), ToolTip = T("Reforjado: ", "Reforged: ") + StatName(n) };
-                    one.Children.Add(new Border { Padding = new Thickness(3, 0, 3, 1), Margin = new Thickness(0, 0, 4, 0), CornerRadius = new CornerRadius(3), BorderBrush = Hex("#F2C230", .7), BorderThickness = new Thickness(1), Child = Txt("+" + (StatLook.TryGetValue(n, out var lk) ? lk.Short : n[..Math.Min(3, n.Length)].ToUpperInvariant()), 9, "#F2C230", FontWeights.Bold) });
+                    one.Children.Add(new Border { Padding = new Thickness(3, 0, 3, 1), Margin = new Thickness(0, 0, 4, 0), CornerRadius = new CornerRadius(3), BorderBrush = Hex("#F2C230", .7), BorderThickness = new Thickness(1), Child = Txt("+" + (!English && StatLook.TryGetValue(n, out var lk) ? lk.Short : n[..Math.Min(3, n.Length)].ToUpperInvariant()), 9, "#F2C230", FontWeights.Bold) });
                     one.Children.Add(Txt(Value(lo, hi, pct), 11.5, "#F2C230", FontWeights.SemiBold));
                     chips.Children.Add(one);
                 }
@@ -515,7 +518,7 @@ public sealed partial class MeterDetail : Border
         string col = QualityColor[Math.Clamp(g.Quality, 0, QualityColor.Length - 1)];
         var sp = new StackPanel();
         var top = new Grid(); top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); top.ColumnDefinitions.Add(new ColumnDefinition()); top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.Children.Add(SlotIcon(g.Slot, col, 34));
+        top.Children.Add(SlotIcon(g.Slot, col, 36));
         var who = new StackPanel { Margin = new Thickness(8, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(who, 1);
         who.Children.Add(Txt(SlotName(g.Slot).ToUpperInvariant(), 9.5, Styles.Soft, FontWeights.SemiBold));
         var nm = Txt(g.Name, 12, col, FontWeights.SemiBold); nm.ToolTip = g.Name; who.Children.Add(nm);
@@ -533,75 +536,130 @@ public sealed partial class MeterDetail : Border
         var by = d.Gear.GroupBy(g => g.Slot).ToDictionary(x => x.Key, x => x.First());
         var root = new Grid { Margin = new Thickness(0, 0, 0, 6) };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) }); root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
-        root.Children.Add(Tile(by, 200, 46, true));
+        root.Children.Add(Tile(by, 200, 176, true));
         var right = new StackPanel(); Grid.SetColumn(right, 2);
         var armor = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 8) };
-        foreach (int s in new[] { 201, 202, 203, 204 }) armor.Children.Add(Tile(by, s, 34, true));
+        foreach (int s in new[] { 201, 202, 203, 204 }) armor.Children.Add(Tile(by, s, 106, true));
         var acc = new UniformGrid { Columns = 3 };
-        foreach (int s in new[] { 205, 206, 207, 208, 209, 210 }) acc.Children.Add(Tile(by, s, 28, false));
+        foreach (int s in new[] { 205, 206, 207, 208, 209, 210 }) acc.Children.Add(Tile(by, s, 72, false));
         right.Children.Add(armor); right.Children.Add(acc); root.Children.Add(right);
         return root;
     }
 
-    /// <summary>One piece on the board: its slot name, level and icon over a gradient in its quality color; a click opens its stats.</summary>
+    /// <summary>One piece on the board: its icon lit in its quality color over a dark card, with its level, name and stats.</summary>
     Border Tile(Dictionary<int, (int Slot, string Name, int Gs, int Quality, string Basic, string Advanced)> by, int slot, double icon, bool tall)
     {
-        bool has = by.TryGetValue(slot, out var g);
+        bool has = by.TryGetValue(slot, out var g), open = openSlots.Contains(slot);
         string col = has ? QualityColor[Math.Clamp(g.Quality, 0, QualityColor.Length - 1)] : Styles.Soft;
-        var bg = new LinearGradientBrush(Styles.Parse("#1B1D22"), Color.FromArgb(110, Styles.Parse(col).R, Styles.Parse(col).G, Styles.Parse(col).B), 90); bg.Freeze();
-        var sp = new Grid();
+        var c = Styles.Parse(col); string pale = $"#{(c.R * 2 + 255) / 3:X2}{(c.G * 2 + 255) / 3:X2}{(c.B * 2 + 255) / 3:X2}";
+        Color Tint(byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+        Color Dark(double k) => Color.FromRgb((byte)(16 + c.R * k), (byte)(17 + c.G * k), (byte)(22 + c.B * k));
+        // The card: dark, with the light of the piece behind its icon.
+        var card = new Grid();
+        card.Children.Add(new Border { CornerRadius = new CornerRadius(7), Background = new LinearGradientBrush(Dark(.05), Dark(.20), 90) });
+        if (has)
+        {
+            var center = tall ? new Point(.5, slot == 200 ? .40 : .42) : new Point(.84, .42);
+            var light = new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = tall ? .85 : .5, RadiusY = slot == 200 ? .42 : tall ? .6 : .95 };
+            light.GradientStops.Add(new GradientStop(Tint(120), 0)); light.GradientStops.Add(new GradientStop(Tint(45), .5)); light.GradientStops.Add(new GradientStop(Tint(0), 1));
+            card.Children.Add(new Border { CornerRadius = new CornerRadius(7), Background = light });
+        }
+        var art = new Image { Source = GearArt(slot, col, has, tall), Width = icon, Height = icon, Stretch = Stretch.Uniform, IsHitTestVisible = false };
+        RenderOptions.SetBitmapScalingMode(art, BitmapScalingMode.HighQuality);
+        art.HorizontalAlignment = tall ? HorizontalAlignment.Center : HorizontalAlignment.Right; art.VerticalAlignment = slot == 200 ? VerticalAlignment.Center : VerticalAlignment.Top;
+        art.Margin = slot == 200 ? new Thickness(-20, 0, -20, 70) : tall ? new Thickness(-10, 20, -10, 0) : new Thickness(0, 2, -2, 0);
+        card.Children.Add(art);
+        var sp = new Grid { Margin = new Thickness(9, 7, 9, 8) };
         var top = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
-        top.Children.Add(Txt(SlotName(slot), tall ? 13 : 11.5, "#C8CCD4", FontWeights.SemiBold));
-        top.Children.Add(Txt(has ? $"Lv.{g.Gs}" + (last.Extra.TryGetValue(slot, out var tx) && tx.Refine > 0 ? $"  ·  +{tx.Refine}" : "") : "—", 10.5, Styles.Ink, FontWeights.SemiBold));
+        top.Children.Add(Txt(SlotName(slot), tall ? 13 : 12, "#F1F3F7", FontWeights.Bold));
+        top.Children.Add(Txt(has ? $"Lv.{g.Gs}" + (last.Extra.TryGetValue(slot, out var tx) && tx.Refine > 0 ? $"  ·  +{tx.Refine}" : "") : "—", 10.5, pale, FontWeights.Bold));
         sp.Children.Add(top);
-        var ic = SlotIcon(slot, col, icon); ic.BorderThickness = new Thickness(0); ic.Background = Brushes.Transparent;
-        ic.HorizontalAlignment = tall ? HorizontalAlignment.Center : HorizontalAlignment.Right; ic.VerticalAlignment = tall ? VerticalAlignment.Center : VerticalAlignment.Bottom;
-        if (tall) ic.Margin = new Thickness(0, 26, 0, 22);
-        sp.Children.Add(ic);
         if (has)
         {
             // The stats right there, no click needed: advanced as colored tags, and the oath strength.
             var st = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
-            if (tall) { var nm = Txt(g.Name, 10, col, FontWeights.SemiBold); nm.ToolTip = g.Name; st.Children.Add(nm); }
+            if (tall) { var nm = Txt(g.Name, 10.5, pale, FontWeights.Bold); nm.ToolTip = g.Name; st.Children.Add(nm); }
             foreach (var (n, lo, hi, pct) in Parse(g.Advanced))
             {
-                var (c, sh) = StatLook.TryGetValue(n, out var x) ? x : ("#9A9EA6", n.Length > 3 ? n[..3].ToUpperInvariant() : n);
+                var (sc, sh) = StatLook.TryGetValue(n, out var x) ? x : ("#9A9EA6", n.Length > 3 ? n[..3].ToUpperInvariant() : n);
                 var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0), ToolTip = StatName(n) };
-                line.Children.Add(new Border { Padding = new Thickness(3, 0, 3, 0), Margin = new Thickness(0, 0, 4, 0), CornerRadius = new CornerRadius(3), Background = Hex(c, .25), Child = Txt(sh, 8.5, c, FontWeights.Bold) });
+                line.Children.Add(new Border { Padding = new Thickness(3, 0, 3, 0), Margin = new Thickness(0, 0, 4, 0), CornerRadius = new CornerRadius(3), Background = Hex(sc, .25), Child = Txt(sh, 8.5, sc, FontWeights.Bold) });
                 line.Children.Add(Txt(Value(lo, hi, pct).Replace(" – ", "–"), 10, Styles.Ink, FontWeights.SemiBold));
                 st.Children.Add(line);
             }
             var oath = Parse(g.Basic).FirstOrDefault(x => x.Name == "Oath Strength");
-            if (oath.Name != null) st.Children.Add(Txt(T("Juramento ", "Oath ") + Value(oath.Lo, oath.Hi, false).Replace(" – ", "–"), 9.5, Styles.Soft));
+            if (oath.Name != null) st.Children.Add(Txt(T("Juramento ", "Oath ") + Value(oath.Lo, oath.Hi, false).Replace(" – ", "–"), 9.5, "#B9BDC7"));
             sp.Children.Add(st);
-            if (!tall) { ic.VerticalAlignment = VerticalAlignment.Top; ic.Margin = new Thickness(0, 0, 0, 0); }
-            else ic.Margin = new Thickness(0, 30, 0, 0);
-            ic.VerticalAlignment = VerticalAlignment.Top;
         }
-        bool open = openSlots.Contains(slot);
-        var b = new Border { Child = sp, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 6, 6), MinHeight = tall ? (slot == 200 ? 0 : 175) : 96, CornerRadius = new CornerRadius(6), Background = bg,
-            BorderBrush = open ? Hex(Styles.Accent) : Hex(col, .55), BorderThickness = new Thickness(open ? 2 : 0, open ? 2 : 0, open ? 2 : 0, open ? 2 : 3), ToolTip = has ? g.Name : null };
+        card.Children.Add(sp);
+        // A thin edge that fades upwards, and a bright line below.
+        var edge = new LinearGradientBrush(Tint(has ? (byte)70 : (byte)40), Tint(has ? (byte)200 : (byte)60), 90);
+        card.Children.Add(new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(open ? 2 : 1), BorderBrush = open ? Hex(Styles.Accent) : edge, IsHitTestVisible = false });
+        if (has)
+        {
+            var shine = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            shine.GradientStops.Add(new GradientStop(Tint(0), 0)); shine.GradientStops.Add(new GradientStop(Color.FromRgb((byte)(c.R + (255 - c.R) / 2), (byte)(c.G + (255 - c.G) / 2), (byte)(c.B + (255 - c.B) / 2)), .5)); shine.GradientStops.Add(new GradientStop(Tint(0), 1));
+            card.Children.Add(new Border { Height = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 8, 0), Background = shine, IsHitTestVisible = false });
+        }
+        var b = new Border { Child = card, Margin = new Thickness(0, 0, 6, 6), MinHeight = tall ? (slot == 200 ? 0 : 204) : 98, Background = Brushes.Transparent, ToolTip = null };
         if (has) b.ToolTip = g.Name + "\n" + string.Join("\n", Parse(g.Basic).Select(x => StatName(x.Name) + "  " + Value(x.Lo, x.Hi, x.Pct)));
         return b;
     }
 
-    /// <summary>A drawn icon for each kind of piece, in the quality color (the game's own pictures are not available).</summary>
+    static readonly Dictionary<(int, string, bool), ImageSource> arts = new();
+    /// <summary>The icon of a piece as a small emblem: metal from white to its color, with its glow, over a diamond with rays. Painted once and kept, so the panel stays light.</summary>
+    static ImageSource GearArt(int slot, string color, bool lit, bool framed)
+    {
+        if (arts.TryGetValue((slot, color, lit), out var made)) return made;
+        const double S = 128; var c = Styles.Parse(color); Color A(byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+        var box = new Grid { Width = S, Height = S };
+        if (lit)
+        {
+            var fade = new RadialGradientBrush(Colors.White, Colors.Transparent); fade.GradientStops.Insert(1, new GradientStop(Color.FromArgb(150, 255, 255, 255), .45));
+            var rays = new Grid { OpacityMask = fade }; var fan = new StreamGeometry();
+            using (var o = fan.Open())
+                for (int i = 0; i < 12; i++)
+                {
+                    double a = i * Math.PI / 6 + .13, w = i % 2 == 0 ? .10 : .045;
+                    o.BeginFigure(new Point(S / 2, S / 2), true, true); o.LineTo(new Point(S / 2 + Math.Cos(a - w) * S / 2, S / 2 + Math.Sin(a - w) * S / 2), true, false); o.LineTo(new Point(S / 2 + Math.Cos(a + w) * S / 2, S / 2 + Math.Sin(a + w) * S / 2), true, false);
+                }
+            rays.Children.Add(new System.Windows.Shapes.Path { Data = fan, Fill = new SolidColorBrush(A(105)) }); box.Children.Add(rays);
+        }
+        if (lit && framed)
+        {
+            Border Diamond(double size, Brush fill, Brush line, double thick) => new() { Width = size, Height = size, Background = fill, BorderBrush = line, BorderThickness = new Thickness(thick), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform(45) };
+            var sides = new LinearGradientBrush(A(40), A(255), 45);
+            box.Children.Add(Diamond(76, new LinearGradientBrush(Color.FromArgb(200, 14, 15, 20), A(110), 45), sides, 1.6));
+            box.Children.Add(Diamond(68, null, new LinearGradientBrush(A(20), A(120), 45), .8));
+        }
+        double side = framed ? 74 : 92;
+        var metal = new LinearGradientBrush(lit ? Colors.White : A(120), lit ? c : A(120), 90); if (lit) metal.GradientStops.Insert(1, new GradientStop(Color.FromRgb((byte)(c.R + (255 - c.R) * .55), (byte)(c.G + (255 - c.G) * .55), (byte)(c.B + (255 - c.B) * .55)), .5));
+        var shape = new Border { Width = side, Height = side, Background = metal };
+        if (KindOf(slot) is { } pic) { var mask = new ImageBrush(pic) { Stretch = Stretch.Uniform }; RenderOptions.SetBitmapScalingMode(mask, BitmapScalingMode.HighQuality); shape.OpacityMask = mask; } else shape.Visibility = Visibility.Hidden;
+        var near = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; near.Children.Add(shape);
+        if (lit) near.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = c, BlurRadius = 9, ShadowDepth = 0, Opacity = 1 };
+        var far = new Grid(); far.Children.Add(near);
+        if (lit) far.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = c, BlurRadius = 26, ShadowDepth = 0, Opacity = .9 };
+        box.Children.Add(far);
+        box.Measure(new Size(S, S)); box.Arrange(new Rect(0, 0, S, S)); box.UpdateLayout();
+        var r = new RenderTargetBitmap(320, 320, 96 * 320 / S, 96 * 320 / S, PixelFormats.Pbgra32); r.Render(box); r.Freeze();
+        return arts[(slot, color, lit)] = r;
+    }
+
+    static readonly Dictionary<int, ImageSource> kinds = new();
+    /// <summary>The game's own icon of each kind of piece (white, to be tinted).</summary>
+    static ImageSource KindOf(int slot)
+    {
+        if (!kinds.TryGetValue(slot, out var pic))
+            try { var b = new BitmapImage(); b.BeginInit(); b.StreamSource = typeof(App).Assembly.GetManifestResourceStream($"equipo.{slot}.png"); b.CacheOption = BitmapCacheOption.OnLoad; b.EndInit(); b.Freeze(); kinds[slot] = pic = b; } catch { kinds[slot] = null; }
+        return pic;
+    }
+    /// <summary>The icon of each kind of piece in a small box, in the quality color.</summary>
     static Border SlotIcon(int slot, string color, double size)
     {
-        string path = slot switch
-        {
-            200 => "M13,1 L15,1 L15,3 L7,11 L5,9 Z M4,9 L7,12 L6,13 L5,12 L2,15 L1,14 L4,11 L3,10 Z",
-            201 => "M2,11 C2,5 5,2 8,2 C11,2 14,5 14,11 L14,13 L10,13 L10,9 L6,9 L6,13 L2,13 Z",
-            202 => "M5,2 L7,4 L9,4 L11,2 L15,5 L13,8 L12,7 L12,15 L4,15 L4,7 L3,8 L1,5 Z",
-            203 => "M4,15 L4,7 L5,3 L6,3 L6,7 L7,2 L8,2 L8,7 L9,3 L10,3 L10,8 L11,6 L12,7 L11,11 L10,15 Z",
-            204 => "M4,1 L9,1 L9,9 L14,11 L15,15 L4,15 Z",
-            205 => "F1 M8,1 A2,2 0 1 1 8,5 A2,2 0 1 1 8,1 Z M8,2 A1,1 0 1 0 8,4 A1,1 0 1 0 8,2 Z M8,6 L11,10 A3,3 0 1 1 5,10 Z",
-            206 => "M1,2 L2,2 Q8,11 14,2 L15,2 Q8,13 1,2 Z M8,9 L11,12 L8,15 L5,12 Z",
-            207 => "F1 M8,5 A5,5 0 1 1 8,15 A5,5 0 1 1 8,5 Z M8,7 A3,3 0 1 0 8,13 A3,3 0 1 0 8,7 Z M5,1 L11,1 L10,4 L6,4 Z",
-            208 or 209 => "F1 M8,3 A7,6 0 1 1 8,15 A7,6 0 1 1 8,3 Z M8,5 A5,4 0 1 0 8,13 A5,4 0 1 0 8,5 Z M7,1 L9,1 L10,4 L6,4 Z",
-            _ => "M5,5 L11,5 L13,15 L3,15 Z M6,1 L10,1 L10,4 L6,4 Z",
-        };
-        var shape = new System.Windows.Shapes.Path { Data = Geometry.Parse(path), Fill = Hex(color), Stretch = Stretch.Uniform, Width = size * .58, Height = size * .58, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var pic = KindOf(slot);
+        var shape = new Border { Background = Hex(color), Width = size * .82, Height = size * .82, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (pic != null) { var mask = new ImageBrush(pic) { Stretch = Stretch.Uniform }; RenderOptions.SetBitmapScalingMode(mask, BitmapScalingMode.HighQuality); shape.OpacityMask = mask; } else shape.Visibility = Visibility.Hidden;
         return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size * .22), Background = Hex(color, .13), BorderBrush = Hex(color, .35), BorderThickness = new Thickness(1), Child = shape, ToolTip = SlotName(slot), VerticalAlignment = VerticalAlignment.Center };
     }
 
@@ -756,10 +814,20 @@ public sealed partial class MeterDetail : Border
     }
 
     /// <summary>Damage lost: hits done and those there should be, the damage of the missing ones, and what else they would have brought.</summary>
-    internal sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null, Cuts.Summary Cuts = null, Conditions.Summary Conditions = null);
+    internal sealed record Loss(int Skill, string Name, long Did, long Should, long Hits, long More, Charges.Summary Charge, List<Gone> Rows, Echoes.Summary Echo = null, Cuts.Summary Cuts = null, Conditions.Summary Conditions = null, Given.Summary Given = null)
+    {
+        public long Total => Hits + More + (Given?.Damage ?? 0);
+        /// <summary>Of this class only the buffs that did not come are known.</summary>
+        public bool Only => Given != null && Rows.Count == 0;
+    }
     /// <summary>Hits the game ate, of one skill: how many of those there should be, their damage and when.</summary>
     internal sealed record Gone(int Skill, long Should, long Missing, long Damage, float[] When);
     internal static Loss LossOf(DetailData d)
+    {
+        var known = HitsLost(d); if (d.Damage <= 0 || d.Given?.Invoke() is not { } x) return known; if (known != null) return known with { Given = x };
+        return new(x.Rows[0].Rule.Skill, string.Join(" + ", x.Rows.Select(r => r.Rule.Name)), x.Uses - x.Gone, x.Uses, 0, 0, null, new(), Given: x);
+    }
+    static Loss HitsLost(DetailData d)
     {
         if (d.Damage <= 0) return null;
         if (d.Charged?.Invoke().FirstOrDefault(x => x.Rule.Lands && x.Times > 0) is { } c) { var (did, should, _, hits, luck) = Lost(c, d); return did == 0 ? null : new(c.Rule.Gives[0], c.Rule.Name, did, should, hits, luck, c, new() { new(c.Rule.Gives[0], should, should - did, hits + luck, d.Eaten?.Invoke(c.At) ?? Array.Empty<float>()) }); }
@@ -778,18 +846,18 @@ public sealed partial class MeterDetail : Border
     /// <summary>The damage lost with the hits that reached nobody, and the DPS there would be with them.</summary>
     static UIElement LostCard(DetailData d)
     {
-        if (LossOf(d) is not { } loss) return null; if (loss.Cuts != null) return CutCard(d, loss);
-        var c = loss.Charge; long did = loss.Did, should = loss.Should, hits = loss.Hits, luck = loss.More, missing = should - did, lost = hits + luck;
-        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; bool clean = missing == 0; double gain = (double)lost / d.Damage;
+        if (LossOf(d) is not { } loss) return null; if (loss.Only) return GivenCard(d, loss); if (loss.Cuts != null) return CutCard(d, loss);
+        var c = loss.Charge; long did = loss.Did, should = loss.Should, hits = loss.Hits, luck = loss.More, missing = should - did, lost = loss.Total;
+        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; bool clean = missing == 0, none = clean && loss.Given == null; double gain = (double)lost / d.Damage;
         var s = new StackPanel();
         // Title, and the damage lost at the right.
         var head = new Grid(); head.ColumnDefinitions.Add(new ColumnDefinition()); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; title.Children.Add(Icon(d.Names?.SkillIcon(loss.Skill) ?? "", loss.Name, 26));
-        var names = new StackPanel(); names.Children.Add(Txt(clean ? d.Me ? T("No perdiste daño", "No damage lost") : T("No perdió daño", "No damage lost") : d.Me ? T("Daño que perdiste", "Damage you lost") : T("Daño que perdió", "Damage lost"), 14, Styles.Ink, FontWeights.SemiBold));
+        var names = new StackPanel(); names.Children.Add(Txt(none ? d.Me ? T("No perdiste daño", "No damage lost") : T("No perdió daño", "No damage lost") : d.Me ? T("Daño que perdiste", "Damage you lost") : T("Daño que perdió", "Damage lost"), 14, Styles.Ink, FontWeights.SemiBold));
         names.Children.Add(Txt(loss.Echo != null ? clean ? T("Salieron todos sus golpes extra", "Every extra blow came out") : T("Golpes extra que no salieron", "Extra blows that did not come out") : clean ? T($"Pegaron todos: {loss.Name}", $"Every {loss.Name} landed") : c != null ? T($"{loss.Name} que salieron y no pegaron", $"{loss.Name} thrown that hit nobody") : T($"Segundos golpes de {loss.Name} que no salieron", $"Second hits of {loss.Name} that did not come"), 11, Styles.Soft)); title.Children.Add(names); head.Children.Add(title);
-        var big = Txt(clean ? "0" : "− " + MeterLook.Short(lost), 22, clean ? good : bad, FontWeights.Bold, TextAlignment.Right); big.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(big, 1); head.Children.Add(big); s.Children.Add(head);
+        var big = Txt(none ? "0" : "− " + MeterLook.Short(lost), 22, none ? good : bad, FontWeights.Bold, TextAlignment.Right); big.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(big, 1); head.Children.Add(big); s.Children.Add(head);
         // The DPS there was, an arrow, and the DPS without losing them.
-        if (!clean)
+        if (!none)
         {
             var g = new Grid { Margin = new Thickness(0, 10, 0, 0) }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) }); g.ColumnDefinitions.Add(new ColumnDefinition());
             Border Side(string name, string value, string color, string more)
@@ -841,7 +909,8 @@ public sealed partial class MeterDetail : Border
             Cell(2, T($"{name} perdidos", $"{name} lost"), T($"{wasted} de {next.Times}", $"{wasted} of {next.Times}"), wasted == 0 ? good : bad); s.Children.Add(g);
             var why = Txt(wasted == 0 ? T("Los que no pegan también dan su carga.", "Those that miss give their charge too.") : T($"Se cargó otro sin haber tirado el anterior: solo se guarda uno.", "Another got ready before the last one was used: only one is kept."), 11, Styles.Soft); why.TextWrapping = TextWrapping.Wrap; why.Margin = new Thickness(0, 6, 0, 0); s.Children.Add(why);
         }
-        string edge = clean ? good : bad;
+        GivenRows(s, loss.Given);
+        string edge = none ? good : bad;
         return new Border { Child = s, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(13, 11, 13, 12), CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), BorderBrush = Hex(edge, .35),
             Background = new LinearGradientBrush(((SolidColorBrush)Hex(edge, .13)).Color, ((SolidColorBrush)Hex(edge, .03)).Color, 0) };
     }

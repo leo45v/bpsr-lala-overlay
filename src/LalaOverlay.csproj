@@ -34,6 +34,7 @@
   <ItemGroup><EmbeddedResource Include="Talentos.dat" LogicalName="Talentos.dat" /><EmbeddedResource Include="Emblemas.dat" LogicalName="Emblemas.dat" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Comida.dat" LogicalName="Comida.dat" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Medidor.dat" LogicalName="Medidor.dat" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="equipo\*.png" LogicalName="equipo.%(Filename).png" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="clases\*.png" LogicalName="clases.%(Filename).png" /></ItemGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />

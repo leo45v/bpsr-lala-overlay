@@ -120,7 +120,7 @@ public static class MeterLook
 /// <summary>What the meter shows at one moment, copied out of the fight so it can be drawn without holding anything.</summary>
 public sealed class MeterView
 {
-    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false);
+    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false, bool Turned = false);
     /// <summary>A raid team (more than one group): it has its own arrangement and shows everybody.</summary>
     public bool Raid;
     /// <summary>Seconds to kill the boss at the recent pace and to its enrage (-1: not known), and its life when the enrage comes (-1: not known).</summary>
@@ -145,7 +145,9 @@ public sealed class MeterView
     public readonly List<(string Boss, DateTime When, double Seconds, double Dps, int Index, string Test, string Kind)> History = new();
     /// <summary>The line of the list that is being looked at, when it is a saved fight (-1: none).</summary>
     public int Lit = -1;
-    public bool ShowHistory;
+    public bool ShowHistory, PastOpen;
+    /// <summary>How each fight of the list ended: 1 the boss died, 0 it did not (and its life), -1 no boss.</summary>
+    public readonly Dictionary<int, (int Killed, double Life)> Ends = new();
     /// <summary>The training dummy test (null: none). Step: 0 waiting for the first hit, 1 going on, 2 just ended. Only your own damage.</summary>
     public DummyTest Test;
     /// <summary>With several players tested at once, one for each (empty with one).</summary>
@@ -155,7 +157,7 @@ public sealed class MeterView
     {
         var h = new HashCode(); void Of<TX>(TX x) => h.Add(x);
         Of(Raid); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
-        Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(ShowHistory); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
+        Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(ShowHistory); Of(PastOpen); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
         foreach (var x in Marks) Of(x); foreach (var x in Dodge) Of(x); foreach (var x in Recap) Of(x); foreach (var x in History) Of(x);
         foreach (var r in Rows) { Of(r with { Imagines = null }); if (r.Imagines != null) foreach (var i in r.Imagines) Of(i); }
         return h.ToHashCode();
@@ -193,7 +195,13 @@ public sealed partial class MeterPanel : FrameworkElement
         try { var b = new BitmapImage(); b.BeginInit(); b.StreamSource = typeof(App).Assembly.GetManifestResourceStream($"clases.c{cls}.png"); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 48; b.EndInit(); b.Freeze(); m = new ImageBrush(b) { Stretch = Stretch.Uniform }; m.Freeze(); } catch { m = null; }
         return masks[cls] = m;
     }
-    public static Color ColorOf(int cls) => cls == 0 ? Styles.Parse("#9AA3AE") : App.ClassColor(cls);
+    /// <summary>Stands for a class not known yet.</summary>
+    static void Star(DrawingContext d, Brush b, Point c, double r)
+    {
+        var g = new StreamGeometry(); using (var o = g.Open()) { o.BeginFigure(new Point(c.X, c.Y - r), true, true); for (int i = 1; i < 8; i++) { double a = i * Math.PI / 4, k = i % 2 == 0 ? r : r * .36; o.LineTo(new Point(c.X + Math.Sin(a) * k, c.Y - Math.Cos(a) * k), true, false); } }
+        g.Freeze(); d.DrawGeometry(b, null, g);
+    }
+    public static Color ColorOf(int cls) => cls == 0 ? Styles.Parse("#FF5FD2") : App.ClassColor(cls);
 
     FormattedText Text(string s, double size, Brush b, Typeface f = null) => new(s ?? "", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, f ?? Semi, size, b, dpi);
     void Put(DrawingContext d, string s, double size, Brush b, double x, double y, double h, Typeface f = null, bool right = false, double max = 0, bool center = false)
@@ -294,18 +302,18 @@ public sealed partial class MeterPanel : FrameworkElement
         if (Folded && style == 2 && Layout != BarsOnly) d.DrawRoundedRectangle(B("#121418", .82), null, new Rect(0, 0, W, h), 8, 8);
         if (Slim) { SlimHead(d, accent); if (Folded) return; goto Body; }
         if (style == 2) d.DrawRoundedRectangle(B("#121418", .82), null, new Rect(0, 0, W, Head - 2), 8, 8);
-        Put(d, "LALA", 9.5, dim, 10, 4, 14, Bold);
-        if (MeterLook.ShowTimer && !View.Card) Put(d, (View.Live ? "" : "") + MeterLook.Clock(View.Seconds), 10.5, View.Live ? ink : soft, 40, 4, 14, Bold);
-        if (View.Old) Put(d, T("ÚLTIMO", "LAST"), 9, B("#F2C230"), 80, 4, 14, Bold);
-        if (!View.ShowHistory && !View.Card && !View.Nearby) PullTag(d, View.Old ? 128 : View.Fight != -1 ? -1 : 80);
+        double tagEnd = 0; double nx = Named(d, dim); // what the longer name pushes to the right
+        if (MeterLook.ShowTimer && !View.Card) Put(d, (View.Live ? "" : "") + MeterLook.Clock(View.Seconds), 10.5, View.Live ? ink : soft, 40 + nx, 4, 14, Bold);
+        if (View.Old) Put(d, T("ÚLTIMO", "LAST"), 9, B("#F2C230"), 80 + nx, 4, 14, Bold);
+        if (!View.ShowHistory && !View.Card && !View.Nearby) PullTag(d, View.Fight != -1 ? -1 : (View.Old ? 128 : 80) + nx);
         // Looking at an earlier fight: say so, and a click goes back to the live one.
         if (View.Fight != -1 && !View.ShowHistory)
         {
             // If a fight is going on meanwhile, in red with its DPS.
             bool live = View.LiveDps > 0;
             var bt = Text(live ? T($"● EN VIVO {MeterLook.Short(View.LiveDps)} DPS · volver", $"● LIVE {MeterLook.Short(View.LiveDps)} DPS · back") : T("ANTERIOR · volver al vivo", "EARLIER · back to live"), 9.5, live ? Brushes.White : B("#1A1300"), Bold);
-            if (78 + bt.Width + 14 > W - 118) bt = Text(live ? T("● volver", "● back") : T("volver", "back"), 9.5, live ? Brushes.White : B("#1A1300"), Bold); // narrow: up to the buttons
-            var br = new Rect(78, 3, bt.Width + 10, 16);
+            if (78 + nx + bt.Width + 14 > W - 118) bt = Text(live ? T("● volver", "● back") : T("volver", "back"), 9.5, live ? Brushes.White : B("#1A1300"), Bold); // narrow: up to the buttons
+            var br = new Rect(78 + nx, 3, bt.Width + 10, 16); tagEnd = br.Right;
             d.DrawRoundedRectangle(live ? B("#E04848") : B("#F2C230"), null, br, 4, 4); d.DrawText(bt, new Point(br.X + 5, br.Y + (16 - bt.Height) / 2));
             spots.Add((br, () => BackClicked?.Invoke()));
         }
@@ -323,7 +331,7 @@ public sealed partial class MeterPanel : FrameworkElement
             Put(d, T("DAÑO", "DMG"), 9.5, soft, x + dmg.Width + 3, 24, 14, Bold);
         }
         double bx = W - 8;
-        foreach (var (glyph, tip, act, lit) in new (string, string, Action, bool)[] { ("\uE921", "", FoldClicked, false), ("\uE713", "", SettingsClicked, false), ("\uE72C", "", ResetClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", "", LockClicked, MeterLook.Locked), ("\uE81C", "", HistoryClicked, View.ShowHistory) })
+        foreach (var (glyph, tip, act, lit) in new (string, string, Action, bool)[] { ("\uE921", "", FoldClicked, false), ("\uE713", "", SettingsClicked, false), ("\uE72C", "", ResetClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", "", LockClicked, MeterLook.Locked), ("\uE81C", "", HistoryClicked, View.ShowHistory || View.PastOpen) })
         {
             var r = new Rect(bx - 20, 3, 20, 18); if (glyph == "\uE921") FoldSpot = r;
             bool isLock = act == LockClicked && act != null;
@@ -338,10 +346,10 @@ public sealed partial class MeterPanel : FrameworkElement
         if (View.Ping >= 0 && MeterLook.ShowPing)
         {
             var pc = B(View.Ping < 100 ? "#43D17A" : View.Ping < 200 ? "#F2C230" : "#FF7A6B");
-            var pt = Text($"{View.Ping} ms", 10, pc, Bold); double px = bx - 4 - pt.Width;
-            d.DrawText(pt, new Point(px, 3 + (18 - pt.Height) / 2));
+            var pt = Text($"{View.Ping} ms", 10, pc, Bold); double px = bx - 4 - pt.Width; bool fits = px - 24 > tagEnd; // narrow, going back to the live fight matters more
+            if (fits) d.DrawText(pt, new Point(px, 3 + (18 - pt.Height) / 2));
             int lit = View.Ping < 100 ? 4 : View.Ping < 200 ? 3 : View.Ping < 300 ? 2 : 1;
-            for (int i = 0; i < 4; i++) { double bh = 3 + i * 2.2; d.DrawRectangle(i < lit ? pc : B("#FFFFFF", .15), null, new Rect(px - 22 + i * 4.5, 17 - bh, 3, bh)); }
+            if (fits) for (int i = 0; i < 4; i++) { double bh = 3 + i * 2.2; d.DrawRectangle(i < lit ? pc : B("#FFFFFF", .15), null, new Rect(px - 22 + i * 4.5, 17 - bh, 3, bh)); }
         }
         // For a moment after locking or unlocking, say what it does.
         if (Environment.TickCount64 < NoticeUntil)
@@ -445,7 +453,7 @@ public sealed partial class MeterPanel : FrameworkElement
                 double s = rh - 8;
                 if (!row.Skill && Mask(row.Class) is { } m && row.Class != 0) { d.PushOpacityMask(m); d.DrawRectangle(B(Color.FromRgb((byte)Math.Min(255, c.R + 40), (byte)Math.Min(255, c.G + 40), (byte)Math.Min(255, c.B + 40))), null, new Rect(cx, box.Y + (box.Height - s) / 2, s, s)); d.Pop(); }
                 else if (row.Skill && IconStore.Get(row.Icon) is { } img) d.DrawImage(img, new Rect(cx, box.Y + (box.Height - s) / 2, s, s));
-                else d.DrawEllipse(B(c, .8), null, new Point(cx + s / 2, box.Y + box.Height / 2), s / 3, s / 3);
+                else Star(d, B(c), new Point(cx + s / 2, box.Y + box.Height / 2), s * .52);
                 cx += s + 5;
             }
             // The imagines, always in two fixed places right after the class, so they line up from row to row (DPS Dayo style):

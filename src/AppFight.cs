@@ -196,7 +196,7 @@ public partial class App
             foreach (var p in people)
             {
                 if (p.Damage[0] <= 0 || Details(m, p.Uuid, f, which: Meter.All) is not { } d) continue;
-                if (MeterDetail.LossOf(d) is { } l) all[p.Uuid] = l.Hits + l.More; else if (MeterDetail.CycleLoss(d) is { } c) all[p.Uuid] = c;
+                if (MeterDetail.LossOf(d) is { } l) all[p.Uuid] = l.Total + (l.Only ? MeterDetail.CycleLoss(d) ?? 0 : 0); else if (MeterDetail.CycleLoss(d) is { } c) all[p.Uuid] = c;
             }
             return all;
         }) ?? new();

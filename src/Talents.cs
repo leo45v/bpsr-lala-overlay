@@ -190,7 +190,12 @@ public partial class World
             if (!entities.TryGetValue(u, out var e)) { nodesChanged.Remove(u); continue; }
             if (!now && Clock() - e.NodesAt < 1) continue;
             nodesChanged.Remove(u);
-            if (Talents.From(e.Label != "" ? e.Label : names.GetValueOrDefault(u, ""), e.Nodes, DateTime.Now) is { } s) meter.KnowTalents(u, s);
+            if (Talents.From(e.Label != "" ? e.Label : names.GetValueOrDefault(u, ""), e.Nodes, DateTime.Now) is { } s)
+            {
+                meter.KnowTalents(u, s);
+                // Their talents say the class too: transformed, the game does not.
+                if (!e.ClassSaid && Talents.Of(s.Spec) is { Class: > 0 } spec && spec.Class != e.ClassId) { e.ClassId = spec.Class; KeepClass(u, e); }
+            }
         }
     }
     /// <summary>The talents known, to keep them for the next time the app is opened.</summary>

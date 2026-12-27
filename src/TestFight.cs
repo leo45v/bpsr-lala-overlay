@@ -61,6 +61,7 @@ public static class TestFight
         me.Extras.AddRange(p.Extras.Where(c => c.At >= start - .3 && c.At <= start + end).Select(c => ((float)(c.At - start), c.Over)));
         me.Signs.AddRange(p.Signs.Where(c => c.At >= start - .3 && c.At <= start + end).Select(c => c with { At = (float)(c.At - start) }));
         me.Landed.AddRange(p.Landed.Where(c => c.At >= start - .05 && c.At <= start + seconds + .05).Select(c => ((float)(c.At - start), c.Skill)));
+        me.Given.AddRange(p.Given.Where(c => c.At >= start - .3 && c.At <= start + end).Select(c => c with { At = (float)(c.At - start) }));
         me.Pressed.AddRange(p.Pressed.Where(c => c.At >= start - 1.5 && c.At <= start + end).Select(c => ((float)(c.At - start), c.Skill)));
         foreach (var d in p.Falls.Where(d => d.At >= start && d.At <= start + seconds + .05)) { me.Deaths++; me.Falls.Add(new Meter.Fall { At = d.At - start, Blows = d.Blows.Select(b => b with { At = b.At - start }).ToArray() }); }
         r.People[-1] = me; return r;

@@ -44,6 +44,8 @@ public static partial class MeterHistory
             foreach (var c in g) { int at = (int)Math.Round(c.At * 10); if (!first) s.Append(','); s.Append(at - last).Append(':').Append(c.Value); last = at; first = false; }
             s.Append('\n');
         }
+        foreach (var g in p.Given.GroupBy(c => c.Rule)) // by the skill's id, so the order of the rules can change
+            s.Append("G|").Append(Given.All[g.Key].Skill).Append('|').Append(string.Join(',', g.Select(c => (int)Math.Round(c.At * 10) + ":" + (c.Came ? 1 : 0)))).Append('\n');
         if (p.Extras.Count > 0)
         {
             s.Append("e|"); int last = 0; bool first = true;
@@ -164,6 +166,12 @@ public static partial class MeterHistory
                     break;
                 }
                 case "j" when p != null && x.Length > 2: { long at = 0; int id = (int)L(x[1]); foreach (var t in x[2].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Signs.Add(new(at / 10f, id, (short)Math.Clamp(L(z[1]), 0, 999))); } break; }
+                case "G" when p != null && x.Length > 2:
+                {
+                    int rule = Given.RuleOf((int)L(x[1])); if (rule < 0) break;
+                    foreach (var t in x[2].Split(',')) { var z = t.Split(':'); if (z.Length > 1) p.Given.Add(new(L(z[0]) / 10f, (byte)rule, z[1] == "1")); }
+                    break;
+                }
                 case "z" when p != null && x.Length > 1: { long at = 0; foreach (var t in x[1].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Pressed.Add((at / 10f, (int)L(z[1]))); } break; }
                 case "y" when p != null && x.Length > 2: { long at = 0; int id = (int)L(x[1]); foreach (var t in x[2].Split(',')) { at += L(t); p.Landed.Add((at / 10f, id)); } break; }
                 case "r" when p != null: for (int i = 1; i < x.Length; i++) p.Revived.Add(D(x[i])); break;

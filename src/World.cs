@@ -2,14 +2,14 @@ using static LalaOverlay.Language;
 
 namespace LalaOverlay;
 
-public enum MarkerKind { Door, Guide, Maybe, Footprint, FoundFootprint, Bomb, Nappo, Cloud, EmptySpot, Flower, Crystal, Good, Bad, Neutral }
+public enum MarkerKind { Door, Guide, Maybe, Footprint, FoundFootprint, Bomb, Nappo, Cloud, EmptySpot, Flower, Crystal, Good, Bad, Neutral, Safe }
 public record Marker(MarkerKind MarkerKind, double X, double Z, string Caption, bool Highlighted, bool Flagged = false, bool Decoy = false);
 /// <summary>Area of the bomb a player carries. Live = about to explode; otherwise their turn has not come yet.</summary>
 public record Zone(double X, double Z, double R, bool Mine, bool Live, bool Good = false, double? Gap = null, double HalfGap = 0);
 /// <summary>Strip that something deadly will cross: from a point, along an angle.</summary>
-public record Lane(double X, double Z, double Angle, double Reach, double HalfWidth, Tone Tone);
+public record Lane(double X, double Z, double Angle, double Reach, double HalfWidth, Tone Tone, string Tag = null);
 public enum BlockCue { No, Hold, Now, GetReady, UseCd, Safe }
-public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, List<Marker> Markers, (double X, double Z)? Goal, List<(double X, double Z)> Route = null, double HalfSize = 32, double? Facing = null, double Climb = 0, string Alert = null, double Cooldown = 0, List<(double X, double Z)> Jumps = null, string Step = null, (double X, double Z, double R)? Danger = null, List<TimerBar> Bars = null, List<Zone> Zones = null, bool AtRisk = false, BlockCue BlockCue = BlockCue.No, string Progress = null, List<Lane> Lanes = null, List<(double X, double Z, double Angle)> Arrows = null, double Closing = 0, List<PartyRow> Party = null)
+public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, List<Marker> Markers, (double X, double Z)? Goal, List<(double X, double Z)> Route = null, double HalfSize = 32, double? Facing = null, double Climb = 0, string Alert = null, double Cooldown = 0, List<(double X, double Z)> Jumps = null, string Step = null, (double X, double Z, double R)? Danger = null, List<TimerBar> Bars = null, List<Zone> Zones = null, bool AtRisk = false, BlockCue BlockCue = BlockCue.No, string Progress = null, List<Lane> Lanes = null, List<(double X, double Z, double Angle)> Arrows = null, double Closing = 0, List<PartyRow> Party = null, string MeName = null, bool? Safe = null)
 {
     /// <summary>Range of Search, measured in game: up to 2.48 m it always revealed and from 2.50 m on it never did.</summary>
     const double SearchRange = 2.45;
@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public long Uuid, TopHp; public int SigilRoom; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal, EnragedAt = double.NaN; public long Seal, Release; public bool SealBroken; /* the enrage: its countdown and what the boss gets when it comes */ public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public long Uuid, TopHp; public int SigilRoom; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal, EnragedAt = double.NaN; public long Seal, Release; public bool SealBroken; /* the enrage: its countdown and what the boss gets when it comes */ public int Form; /* the transformation they are in: 14 Lucy, 15 Natsu, 16 Rimuru */ public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -127,7 +127,11 @@ public partial class World
 
     // The game only sends names and classes when a player appears, so they are kept for when the app is opened in the middle of a fight.
     readonly Dictionary<long, int> classes = new();
-    void Recall(long u, Entity e) { if (e.Label == "") e.Label = names.GetValueOrDefault(u, ""); if (e.ClassId == 0) e.ClassId = classes.GetValueOrDefault(u); }
+    void Recall(long u, Entity e) { if (e.Label == "") e.Label = names.GetValueOrDefault(u, ""); if (e.ClassId == 0) e.ClassId = KnownClass(u); }
+    /// <summary>Whether a player is transformed right now (Lucy, Natsu, Rimuru).</summary>
+    public bool IsTurned(long u) { lock (gate) return entities.TryGetValue(u == -1 ? me : u, out var e) && e.Form != 0; }
+    /// <summary>The class a player was last seen with, or else the one of the talents they were seen with; 0 if not known.</summary>
+    int KnownClass(long u) => classes.TryGetValue(u, out int c) && c > 0 ? c : meter != null && meter.Talents.TryGetValue(u, out var t) ? LalaOverlay.Talents.Of(t.Spec)?.Class ?? 0 : 0;
     // Changing class without changing map only says the new class once; opened later, the class remembered could be the old one, so while the game has not said it, three different skills of another class do (one alone is not enough: a few are shared).
     void KeepClass(long u, Entity e)
     {
@@ -360,11 +364,10 @@ public partial class World
             else if (id == 443) Breaking(e, (long)Pb.Varint(v));
             else if (id == 104) { e.Combat = Pb.Varint(v) != 0; if (Unseen(e) && e.Combat == true) { e.FromStart = true; e.MaxHp = Math.Max(e.MaxHp, e.TopHp); } } // in combat: the game sets it on the first hit and clears it when combat is over
             else if (id == 200 && meter != null) { e.Gear = ReadGear(v); if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
-            else if (id == 116 && meter != null && RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]);
-            else if (id == 116 && meter != null) e.SkillList = ReadSkillList(v);
+            else if (id == 116 && meter != null) { e.SkillList = ReadSkillList(v); if (RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
             else if (id == 714 && Pb.Varint(v) == 2) e.WarnedAt = Clock();
             else if (id == 71 && Pb.Varint(v) == 8) e.ChargedAt = Clock();
-            else if (id == 220) { e.ClassId = (int)Pb.Varint(v); e.ClassSaid = e.ClassId > 0; }
+            else if (id == 220) { int c = (int)Pb.Varint(v); if (IsPlayer(e.Uuid)) e.Form = c is >= 14 and <= 16 ? c : 0; if (Meter.IsClass(c) || !IsPlayer(e.Uuid)) { e.ClassId = c; e.ClassSaid = c > 0; } } // transformed, it says the one of the transformation: they keep their own
             else if (id == 50) { double q = Pb.Varint(v) / 100.0; if (Math.Abs(q) < 1000) { e.Facing = q; e.FacedAt = Clock(); } }
             else if (id == 11) e.State = (int)Pb.Varint(v);
             else if (id == 50002) e.SigilRoom = (int)Pb.Varint(v); // how many Thunder Sigils fit
@@ -400,7 +403,7 @@ public partial class World
         if (IsPlayer(u)) { if (e.ClassId > 0) classes[u] = e.ClassId; if (e.Label != "") names[u] = e.Label; else e.Label = names.GetValueOrDefault(u, ClassNames.GetValueOrDefault(e.ClassId, "")); }
         if (IsNappo(e.Id)) lost = null;
         if (e.Id == Boss.Id) boss = new();
-        if (e.Id == PolarNight || IsLampsis(e.Id)) ResetRaid();
+        if (e.Id == PolarNight || IsLampsis(e.Id) || e.Id == BoyceId) ResetRaid();
         if (e.Id == Boss3) foreach (var x in entities.Values) x.SinCount = 0; // a new attempt
         if (e.Using != 0) OnRaidSkill(u, e);
         if (e.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, e);
@@ -428,6 +431,7 @@ public partial class World
         if (id != 0 && meter != null && Charges.Counts(id) && IsPlayer(e.Uuid)) meter.Charge(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, Clock());
         if (id != 0 && meter != null && Cycles.Counts(id) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, id, e.Buffs.GetValueOrDefault(instance) == id ? e.Stacks.GetValueOrDefault(instance) : 0, stacks, false, Clock()); // a new one starts from none
         if (id != 0 && meter != null && Conditions.Counts(id)) { if (id != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, id, stacks, Clock()); } else if (IsPlayer(by)) { (e.CursedBy ??= new())[instance] = by; meter.Sign(by, id, stacks, Clock()); } }
+        if (id != 0 && meter != null && Given.Counts(id) && IsPlayer(e.Uuid)) meter.Came(e.Uuid, id, Clock());
         if (id != 0 && IsPlayer(e.Uuid)) NoteFood(e, instance, id, created, duration);
         if (Talents.Counts(id) && IsPlayer(e.Uuid)) { NoteNode(e, id); if (id == Sigils.LongFactor) longUlt[e.Uuid] = true; }
         if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { if (IsPlayer(e.Uuid)) NoteSigils(e, id, stacks); (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
@@ -525,6 +529,7 @@ public partial class World
                         var c = new Pb(v); Mark mk = null; if (marking) e.Marks?.TryGetValue(instance, out mk);
                         while (c.Next())
                         {
+                            if (c.Field == 3 && meter != null && e.Buffs.TryGetValue(instance, out int again) && Given.Counts(again) && IsPlayer(e.Uuid)) meter.Came(e.Uuid, again, Clock()); // put on again while it was still on
                             if (c.Field is 2 or 3 && e.Eaten != null && e.Eaten.TryGetValue(instance, out var ate)) e.Eaten[instance] = c.Field == 2 ? ate with { Duration = (int)c.Num } : ate with { Created = c.Num };
                             if (mk != null) { if (c.Field == 2) mk.Total = c.Num > 0 ? c.Num / 1000.0 : 0; else if (c.Field == 3) mk.Created = c.Num; }
                             if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int cycle) && Cycles.Counts(cycle) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, cycle, e.Stacks.GetValueOrDefault(instance), (int)c.Num, false, Clock());
@@ -569,8 +574,10 @@ public partial class World
     {
         lock (gate)
         {
-            if (scene is int s && !IsDungeon(s) && !IsRaid(s)) return null;
             entities.TryGetValue(me, out var p);
+            if (LookBoyce(p, p is { HasPosition: true }) is { } boyce) return boyce; // known by the boss itself, whatever the place
+            if (LookBoyceTrash(p, p is { HasPosition: true }) is { } trash) return trash;
+            if (scene is int s && !IsDungeon(s) && !IsRaid(s)) return null;
             if (p is { ClassId: > 0 }) classId = p.ClassId;
             bool hasMe = p is { HasPosition: true };
             if (LookPolarNight(p, hasMe) is { } polarNight) return polarNight;

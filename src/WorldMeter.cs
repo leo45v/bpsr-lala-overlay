@@ -66,6 +66,7 @@ public partial class World
     /// <summary>Gear or skills of a player arrived: their imagines (with tier) go to the meter, and the player to the list of people seen.</summary>
     void SeePlayer(long u, Entity e)
     {
+        if (e.ClassId == 0 && classId * (u == me ? 1 : 0) == 0) { e.ClassId = Meter.ClassOfSkills(e.SkillList); if (e.ClassId == 0) e.ClassId = KnownClass(u); KeepClass(u, e); } // came into view transformed: the game does not say their class
         if (e.SkillList != null)
             foreach (var (sk, _, tier) in e.SkillList)
                 if (meter.ImagineOf.TryGetValue(sk, out int img) && img > 0) meter.Know(u, img, tier);
@@ -168,7 +169,7 @@ public partial class World
             if (e.Season != 0) f.Season = e.Season;
         }
         if (f.Name == "") f.Name = names.GetValueOrDefault(u, "");
-        if (f.Class == 0) f.Class = classes.GetValueOrDefault(u);
+        if (f.Class == 0) f.Class = KnownClass(u);
         if (team.GroupOf(u) is > 0 and var g) f.Group = g;
         if (team.Has(u)) f.Mate = true;
         if (u == me) { f.Mate = true; if (f.Class == 0) f.Class = classId; }

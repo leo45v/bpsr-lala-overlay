@@ -124,7 +124,7 @@ public sealed partial class MeterDetail
 
     static UIElement CutCard(DetailData d, Loss loss)
     {
-        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; var x = loss.Cuts; long lost = loss.Hits + loss.More; bool clean = lost == 0; double gain = (double)lost / d.Damage; string name = x.Cut.Rule.Name; var unseen = x.Used.Where(k => x.Others.All(o => o.Skill != k) && d.Skills.Any(q => q.Id == k && q.Hits > 0)).ToArray();
+        const string bad = "#EE6B6B", soft = "#EE9B9B", good = "#5BE08A"; var x = loss.Cuts; long lost = loss.Total; bool clean = lost == 0; double gain = (double)lost / d.Damage; string name = x.Cut.Rule.Name; var unseen = x.Used.Where(k => x.Others.All(o => o.Skill != k) && d.Skills.Any(q => q.Id == k && q.Hits > 0)).ToArray();
         TextBlock Wrap(string t, double top = 3) { var b = Txt(t, 11, Styles.Soft); b.TextWrapping = TextWrapping.Wrap; b.Margin = new Thickness(0, top, 0, 0); return b; }
         TextBlock Right(string t, string color, double size = 12) => Txt(t, size, color, size > 11 ? FontWeights.SemiBold : null, TextAlignment.Right);
         var s = new StackPanel();
@@ -147,7 +147,7 @@ public sealed partial class MeterDetail
             Moments(s, x.Misses.Select(m => (m.At, T($"{CutName(m.Skill)}: {(m.Came == 0 ? "no salió ningún golpe" : m.Came == 1 ? $"salió 1 de {m.Of}" : $"salieron {m.Came} de {m.Of}")}", $"{CutName(m.Skill)}: {(m.Came == 0 ? "no blow came out" : $"{m.Came} of {m.Of} came out")}"), Why(m.Why))), 10);
             if (x.Misses.Any(m => m.Why == LalaOverlay.Cuts.Reason.Unknown)) s.Children.Add(Wrap(T("Donde no pone motivo: el enemigo se movió o ya había caído, o el juego se comió el golpe. No se puede saber cuál.", "Where no reason is given: the enemy moved or was already down, or the game ate the hit. There is no way to tell which."), 4));
         }
-        ConditionRows(s, d, loss.Conditions); CutRotation(s, d, x);
+        GivenRows(s, loss.Given); ConditionRows(s, d, loss.Conditions); CutRotation(s, d, x);
         string edge = clean ? good : bad;
         return new Border { Child = s, Margin = new Thickness(0, 14, 0, 4), Padding = new Thickness(13, 11, 13, 12), CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), BorderBrush = Hex(edge, .35), Background = new LinearGradientBrush(((SolidColorBrush)Hex(edge, .13)).Color, ((SolidColorBrush)Hex(edge, .03)).Color, 0) };
     }

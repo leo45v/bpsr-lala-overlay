@@ -351,7 +351,7 @@ public partial class World
 
     const int StrikeMissed = -3395174;
     static string Unknown => T("Daño sin identificar", "Unidentified damage");
-    static string CauseOf(int skill) => skill switch
+    static string CauseOf(int skill) => BoyceCause(skill) ?? skill switch
     {
         829623 => T("Pulso a todos (adds vivos)", "Raid pulse (adds alive)"),
         10350029 => T("Charco grande", "Large puddle"), 10350034 => T("Lluvia de zonas", "Rain of areas"), 10350005 or 10350019 => T("Zona chica del suelo", "Small ground area"),

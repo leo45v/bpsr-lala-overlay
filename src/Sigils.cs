@@ -22,7 +22,7 @@ public static class Sigils
     public static bool Ours(int id) => id is Id or LastId;
     public static TrackPanel.Cell LastCell(Tracking.Item it, Now s, bool bars, string who = null, System.Windows.Media.Color? color = null)
     {
-        string name = bars && who != null ? $"{who} · {it.Name}" : it.Name, text = s.Used < 0 ? "–" : s.Used + (s.UsedMore ? "+" : "");
+        string name = bars && who != null ? $"{who} · {it.Shown}" : it.Shown, text = s.Used < 0 ? "–" : s.Used + (s.UsedMore ? "+" : "");
         return bars ? new(it.Icon, name, "", text, Math.Clamp(s.Used / (double)Most, .001, 1), false, false, false, false, who, color) : new(it.Icon, name, "", "", 0, false, s.Used < 0, false, false, who, color, Main: text);
     }
 
@@ -112,12 +112,12 @@ public static class Sigils
         string wait = back > 0 && it.ShowsUlt ? (about ? "~" : "") + Tracking.Seconds(back) : "";
         if (it.Guides)
         {
-            string tone = Tone(s, it.Charges, back), guide = Guide(s), shortly = T("Cargas", "Charges"), named = !bars ? it.Name : who != null ? $"{who} · {shortly}" : shortly; bool now = tone == Yellow;
+            string tone = Tone(s, it.Charges, back), guide = Guide(s), shortly = it.Alias != "" ? it.Alias : T("Cargas", "Charges"), named = !bars ? it.Shown : who != null ? $"{who} · {shortly}" : shortly; bool now = tone == Yellow;
             double full = s.Peak == 0 ? 0 : Math.Min(s.Count / (double)s.Peak, double.IsNaN(s.Left) ? 0 : 1 - s.Left / s.Window);
             return bars ? new(it.Icon, named, "", (wait == "" ? "" : wait + "   ") + s.Text + (guide == "" ? "" : "   " + guide), Math.Clamp(full, .001, 1), false, false, now, false, who, color, Tone: tone)
                 : new(it.Icon, named, wait, guide, 0, false, s.Count == 0, now, false, who, color, Main: s.Text, Tone: tone, Wide: true);
         }
-        bool enough = it.Charges > 1 && s.Count >= it.Charges && back <= 0; string name = bars && who != null ? $"{who} · {it.Name}" : it.Name;
+        bool enough = it.Charges > 1 && s.Count >= it.Charges && back <= 0; string name = bars && who != null ? $"{who} · {it.Shown}" : it.Shown;
         return bars ? new(it.Icon, name, "", (wait == "" ? "" : wait + "   ") + s.Text, Math.Clamp(s.Count / (double)Most, .001, 1), false, false, enough, false, who, color)
             : new(it.Icon, name, "", wait, 0, false, s.Count == 0, enough, false, who, color, Main: s.Text);
     }

@@ -77,6 +77,8 @@ public sealed class Meter
         public readonly List<(float At, int Skill)> Pressed = new();
         /// <summary>The buffs that tell whether a condition was met (see <see cref="Conditions"/>), each time they changed.</summary>
         public readonly List<Conditions.Sign> Signs = new();
+        /// <summary>The uses of the skills that give a buff, and whether it came (see <see cref="LalaOverlay.Given"/>): of every player.</summary>
+        public readonly List<Given.Use> Given = new();
         readonly Dictionary<int, List<(double At, HashSet<long> On)>> landing = new();
         /// <summary>Another enemy reached at the same moment is the same landing; the same enemy again is a new one.</summary>
         internal void Land(int skill, long target, double at)
@@ -344,6 +346,7 @@ public sealed class Meter
                 case "G": if (p.Length > 5 && int.TryParse(p[2], out int gp) && int.TryParse(p[3], out int gs) && int.TryParse(p[4], out int gq)) Gear[id] = (gp, gs, gq, p[5], Same(p.Length > 6 ? p[6] : ""), Same(p.Length > 7 ? p[7] : "")); break;
             }
         }
+        foreach (var (id, name, icon, cd) in Newer) { SkillNames[id] = (name, icon); if (cd >= 0) Imagines[id] = (name, icon, cd); }
         // The hits of an imagine come with skills of their own ("Stunt! Blaze Purge (Active)"): they go by name to the imagine.
         // The "(Passive)" ones add damage but are not a use.
         var byName = new Dictionary<string, int>();
@@ -356,7 +359,28 @@ public sealed class Meter
             if (byName.TryGetValue(root, out int iid)) ImagineOf[sid] = sk.Name.Contains("(Passive)") ? -iid : iid;
         }
         foreach (var iid in Imagines.Keys) ImagineOf[iid] = iid;
+        ImagineOf[3895] = -3894; // the button that is left after Dragon Unleashed: not another use
         for (int sc = 9401; sc <= 9410; sc++) Scenes.TryAdd(sc, (EventScenes.GetValueOrDefault(sc, "Subjugation"), "", true));
+    }
+
+    // What came with the Slime crossover (24 December 2026) and the public tables do not have yet, read from the game's own files. The last number: an imagine, with its cooldown (0: no clear one, as with the other transformations).
+    const string Slime = "resonance_skill/skill_aoyi_skill_icon_10", Sword = "skills/ip008x01_skill_";
+    static readonly (int Id, string Name, string Icon, double Cd)[] Newer =
+    {
+        (3896, "Arcane! Rimuru's Form", Slime + "1.png", 0), (3893, "Arcane! Rimuru's Form", Slime + "1.png", -1), (3897, "Exit Rimuru Transformation", Slime + "1.png", -1),
+        (3894, "Arcane! Dragon Unleashed", Slime + "2.png", 120), (3895, "Arcane! Dragon Unleashed", Slime + "2.png", -1),
+        (2701, "Rimuru - Magisteel Swordsmanship - Stage 1", Sword + "atk.png", -1), (2702, "Rimuru - Magisteel Swordsmanship - Stage 2", Sword + "atk.png", -1), (2703, "Rimuru - Magisteel Swordsmanship - Stage 3", Sword + "atk.png", -1),
+        (2704, "Rimuru - Blackflame Rush", Sword + "skill01.png", -1), (2705, "Rimuru - Body Double", Sword + "skill02.png", -1), (2706, "Rimuru - Megiddo", Sword + "ult.png", -1), (2707, "Rimuru - Solarshine Torrent", Sword + "exskill01.png", -1),
+        (2708, "Body Double - Blackflame Rush", Sword + "skill01.png", -1), (2709, "Body Double - Solarshine Torrent", Sword + "exskill01.png", -1),
+        (2710, "Body Double - Magisteel Swordsmanship - Stage 1", Sword + "atk.png", -1), (2711, "Body Double - Magisteel Swordsmanship - Stage 2", Sword + "atk.png", -1), (2712, "Body Double - Magisteel Swordsmanship - Stage 3", Sword + "atk.png", -1)
+    };
+    /// <summary>A class people play. The others the game gives are of a transformation (14 Lucy, 15 Natsu, 16 Rimuru): whoever is in one is still of their own class.</summary>
+    public static bool IsClass(int id) => id is 1 or 2 or 3 or 4 or 5 or 9 or 11 or 12 or 13;
+    /// <summary>The class of a player by the skills they carry: the one most of them are of (a few are shared or left from another class). 0: not clear.</summary>
+    public static int ClassOfSkills((int Skill, int Level, int Tier)[] skills)
+    {
+        var top = (skills ?? Array.Empty<(int, int, int)>()).Select(k => ClassOfSkill(k.Item1)).Where(c => c > 0).GroupBy(c => c).Select(g => (Class: g.Key, Count: g.Count())).OrderByDescending(x => x.Count).Take(2).ToArray();
+        return top.Length == 0 || top[0].Count < 5 || top.Length > 1 && top[1].Count == top[0].Count ? 0 : top[0].Class;
     }
 
     /// <summary>The class a basic or expertise skill belongs to, by its number (0: not one of those).</summary>
@@ -480,8 +504,41 @@ public sealed class Meter
     /// <summary>A player used a skill, seen before it hits.</summary>
     public void Press(long who, int skill, double t)
     {
+        Fighter user = null; if (Now is { Ended: false } && Now.People.TryGetValue(who, out user)) TakeOpening(who, user);
+        if (LalaOverlay.Given.RuleOf(skill) is >= 0 and var rule)
+        {
+            int buff = LalaOverlay.Given.All[rule].Buff; bool came = cameAt.TryGetValue((who, buff), out double was) && t - was is >= 0 and < .12; // the buff can be told just before the skill
+            if (user == null) { opening.RemoveAll(x => t - x.At is > 30 or < 0); if (opening.Count < 200) opening.Add((who, t, (byte)rule, came)); }
+            else if (user.Given.Count < 3000) user.Given.Add(new((float)(t - Now.Start), (byte)rule, came));
+        }
         if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || !p.Own && !p.Tested && !Charges.Knows(p.Class) || p.Pressed.Count >= MostHitsOthers) return;
         TakeEarly(who, p, t); p.Pressed.Add(((float)(t - Now.Start), skill));
+    }
+
+    /// <summary>One of the buffs a skill gives was put on a player, or put on again: it is of the last use still waiting for it.</summary>
+    public void Came(long who, int buff, double t)
+    {
+        if (cameAt.Count > 2000) cameAt.Clear(); cameAt[(who, buff)] = t;
+        for (int i = opening.Count - 1; i >= 0; i--)
+        {
+            var x = opening[i]; var r = LalaOverlay.Given.All[x.Rule]; if (x.Who != who || r.Buff != buff || x.Came || t - x.At < 0 || t - x.At > r.After + LalaOverlay.Given.Late) continue;
+            opening[i] = x with { Came = true }; return;
+        }
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p)) return; float at = (float)(t - Now.Start);
+        for (int i = p.Given.Count - 1; i >= 0 && at - p.Given[i].At < 4; i--)
+        {
+            var u = p.Given[i]; var r = LalaOverlay.Given.All[u.Rule]; if (r.Buff != buff || u.Came || at - u.At > r.After + LalaOverlay.Given.Late) continue;
+            p.Given[i] = u with { Came = true }; return;
+        }
+    }
+
+    /// <summary>The uses of someone who had not hit yet: the skill that opens a fight goes a moment before the first blow.</summary>
+    readonly List<(long Who, double At, byte Rule, bool Came)> opening = new(); readonly Dictionary<(long, int), double> cameAt = new();
+    void TakeOpening(long who, Fighter p)
+    {
+        if (opening.Count == 0) return;
+        foreach (var x in opening) if (x.Who == who && x.At > Now.Start - 2 && p.Given.Count < 3000) p.Given.Add(new((float)(x.At - Now.Start), x.Rule, x.Came));
+        opening.RemoveAll(x => x.Who == who);
     }
 
     /// <summary>Sigils spent lately and the fight they were kept in (null: none, whoever spent them was not in one yet). The ones from before a fight still count for its first ultimate.</summary>

@@ -34,7 +34,18 @@ public sealed partial class MeterPanel
     static readonly Color Ash = Color.FromRgb(0x8A, 0x8F, 0x98);
     static readonly Dictionary<ImageSource, ImageSource> grays = new();
 
-    static Color ColorOf(in MeterView.Row row) => row.Down ? Ash : ColorOf(row.Class);
+    static Color ColorOf(in MeterView.Row row) => row.Down ? Ash : row.Turned ? Vivid(ColorOf(row.Class)) : ColorOf(row.Class);
+    static readonly Dictionary<Color, Color> vivid = new();
+    /// <summary>Transformed, a player keeps the color of the class in a brighter, more vivid tone.</summary>
+    static Color Vivid(Color c)
+    {
+        if (vivid.TryGetValue(c, out var made)) return made;
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), w = max - min, l = (max + min) / 2;
+        double h = w == 0 ? 0 : max == r ? (g - b) / w % 6 : max == g ? (b - r) / w + 2 : (r - g) / w + 4, s = w == 0 ? 0 : w / (1 - Math.Abs(2 * l - 1));
+        h = (h * 60 + 364) % 360; s = Math.Min(1, s + .4); l = Math.Clamp(l + .1, .62, .7);
+        double Part(double n) { double k = (n + h / 30) % 12; return l - s * Math.Min(l, 1 - l) * Math.Max(-1, Math.Min(k - 3, Math.Min(9 - k, 1))); }
+        return vivid[c] = Color.FromRgb((byte)(Part(0) * 255), (byte)(Part(8) * 255), (byte)(Part(4) * 255));
+    }
     /// <summary>A color of the row, or gray while its player is dead.</summary>
     static string Lit(in MeterView.Row row, string hex) => row.Down ? "#8A8F98" : hex;
     /// <summary>The picture, without color while its player is dead.</summary>

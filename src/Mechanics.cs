@@ -45,9 +45,30 @@ public static class Mechanics
                 new("midnight.sin", "Sin y castigo", "Sin and punishment", "Las cargas de Sin de cada uno y cuánto le queda al castigo.", "Everyone's Sin stacks and how long the punishment lasts.", Array.Empty<string>(), new[] { IconKind.Dark }),
             }),
         }),
+        new("Jefe · Boyce", "Boss · Boyce", new Boss[]
+        {
+            new("boycetrash", "Antes del jefe", "Before the boss", r => r == "Boyce · Trash", new Mech[]
+            {
+                new("boycetrash.guilt", "Guilt: golpe al tank", "Guilt: tank hit", "El golpe de la primera sala que mata a quien está en la línea del tank.", "The hit of the first room that kills whoever is in line with the tank.", new[] { "Guilt" }),
+                new("boycetrash.bow", "Arquero (Marksman)", "Marksman", "Cuándo te apunta y su lluvia de flechas.", "When it aims at you, and its arrow rain.", new[] { "El arquero", "The Marksman", "Lluvia de flechas", "Arrow rain" }),
+                new("boycetrash.spear", "Lancero (Wind Knight)", "Wind Knight", "Su combo de frente, avisado antes de que salga.", "Its frontal combo, told before it starts.", new[] { "Combo del lancero", "Wind Knight combo" }),
+                new("boycetrash.sword", "Mandoble (Mercenary)", "Mercenary", "Sus tres golpes seguidos y el golpe de frente.", "Its three hits in a row and the frontal hit.", new[] { "Mandoble", "Mercenary" }),
+                new("boycetrash.mage", "Mago (Frost Mage)", "Frost Mage", "Su explosión de hielo.", "Its ice burst.", new[] { "Mago", "Frost Mage" }),
+            }),
+            new("boyce", "Anti-Imagine Boyce", "Anti-Imagine Boyce", r => r == "Boyce", new Mech[]
+            {
+                new("boyce.echo", "Ice Echo", "Ice Echo", "Tus cargas y las del grupo: con ellas algunos golpes matan.", "Your stacks and the group's: with them some hits kill.", new[] { "Ice Echo" }, new[] { IconKind.Crystal }),
+                new("boyce.cross", "Rayos en cruz", "Beam grid", "Tres tandas de rayos de lado a lado y dónde pararse.", "Three waves of beams across the arena and where to stand.", new[] { "Rayos en cruz", "Beam grid" }),
+                new("boyce.burst", "Explosiones", "Bursts", "Las explosiones en las que hay que pegarse al jefe o a un clon.", "The bursts where you have to be next to the boss or a clone.", new[] { "Zero-Degree Burst", "Explosión grande", "Big burst", "Meteoros y explosión", "Meteors and big burst" }),
+                new("boyce.beams", "Rayos de los clones", "Clone beams", "Los rayos que siguen a cada uno y los del centro.", "The beams that follow each player and the ones on the center.", new[] { "Rayos que te siguen", "Beams that follow", "Rayos al centro", "Beams on the center", "Un clon sale", "A clone comes" }),
+                new("boyce.thrust", "Golpe al marcado (Frost Thrust)", "Hit on the marked player (Frost Thrust)", "A quién apunta y si estás muy cerca de él.", "Who it is aimed at and whether you are too close.", new[] { "Frost Thrust" }),
+                new("boyce.ground", "Hielo y meteoros", "Ice and meteors", "Las marcas de Ice Spike, los meteoros y el hielo del suelo.", "The Ice Spike marks, the meteors and the ice on the ground.", new[] { "Ice Spike", "Meteor Storm", "¡Estás en el hielo", "You are in the ice" }),
+                new("boyce.all", "Daño a todos y medio mapa", "Hits everyone and half the map", "El golpe a todo el grupo y Frost Assault.", "The hit on the whole group and Frost Assault.", new[] { "Daño a todos", "Hits everyone", "Frost Assault" }),
+            }),
+        }),
         new("Mazmorra · Illusory Moonveil Wilds", "Dungeon · Illusory Moonveil Wilds", new Boss[]
         {
-            new("nappo", "Nappo y su mazmorra", "Nappo and its dungeon", r => !r.StartsWith("Lampsis"), new Mech[]
+            new("nappo", "Nappo y su mazmorra", "Nappo and its dungeon", r => !r.StartsWith("Lampsis") && !r.StartsWith("Boyce"), new Mech[]
             {
                 new("nappo.guitar", "Guitarra", "Guitar", "Cuándo sale la guitarra y a quién apunta.", "When the guitar comes and who it targets.", new[] { "Guitarra", "Guitar", "Posible guitarra", "Possible guitar" }),
                 new("nappo.katana", "Katana", "Katana", "El golpe de katana.", "The katana hit.", new[] { "Golpe de katana", "Katana hit" }),

@@ -20,7 +20,7 @@ public partial class App
     Action<int> openPage;
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetCursorPos(out CursorPoint p);
     struct CursorPoint { public int X, Y; }
-    IEnumerable<Overlay> MeterWindows => new[] { meterWin }.Where(w => w != null);
+    IEnumerable<Overlay> MeterWindows => new[] { meterWin, pastWin }.Where(w => w != null);
 
     /// <summary>Turns the meter on or off. Off, its windows close and what it kept goes.</summary>
     void SetMeter(bool on, bool window = true)
@@ -31,7 +31,7 @@ public partial class App
             meterClock?.Stop(); meterClock = null;
             foreach (var w in MeterWindows) w.Close();
             detailWin?.Close(); compareWin?.Close(); foreach (var x in extras.ToArray()) x.Win.Close();
-            meterWin = null; detailWin = null; meterPanel = null; meterDetail = null; opened = null; picked = null; meterHistory = false;
+            meterWin = null; pastWin = null; pastPanel = null; detailWin = null; meterPanel = null; meterDetail = null; opened = null; picked = null; meterHistory = false;
             GC.Collect(2, GCCollectionMode.Forced, true, true);
         }
     }
@@ -55,7 +55,7 @@ public partial class App
         };
         meterPanel.Glides = true;
         meterPanel.HistoryClicked = () => { meterHistory = !meterHistory; if (meterHistory) ListSaved(); DrawMeter(true); };
-        meterPanel.FightClicked = i => { if (i >= FromDisk) { OpenSaved(i - FromDisk); return; } picked = i < 0 ? null : world.ReadMeter(m => i < m.Past.Count ? m.Past[i] : null); opened = null; meterHistory = false; detailOf = 0; ShowDetail(); DrawMeter(true); };
+        meterPanel.FightClicked = i => { if (i >= FromDisk) { OpenSaved(i - FromDisk); return; } picked = i < 0 ? null : world.ReadMeter(m => i < m.Past.Count ? m.Past[i] : null); opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); }; // the list stays open, to go from one fight to another
         meterPanel.LockClicked = () => { MeterLook.Locked = !MeterLook.Locked; MeterLook.Save(); meterWin.Clickable = !MeterLook.Locked; meterPanel.NoticeUntil = Environment.TickCount64 + 2500; DrawMeter(true); };
         // Minimized to one line, or open again. Looking at an earlier fight or at the list opens it meanwhile (see DrawMeter).
         meterPanel.FoldClicked = () =>
@@ -66,7 +66,7 @@ public partial class App
         };
         meterPanel.BackClicked = () => { picked = null; opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); };
         meterPanel.ResetClicked = () => { world.ChangeMeter(m => m.Clear()); picked = null; opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); };
-        meterPanel.SettingsClicked = () => { panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; panel.Activate(); openPage?.Invoke(MeterPage); };
+        meterPanel.SettingsClicked = () => { FromTray(); openPage?.Invoke(MeterPage); };
         meterPanel.Resized = () => { if (page == MeterPage) meterShown?.Invoke(true); };
         meterClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(MeterEvery) };
         meterClock.Tick += (_, _) =>
@@ -123,7 +123,7 @@ public partial class App
         bool show = (moving || world.Reading && (GameInFront() || onDetail)) && (MeterLook.Shown || opened != null);
         var v = meterPanel.View;
         if (show && !moving && v.Card && MeterLook.Between == 1) show = false; // between fights: hidden
-        if (show && !meterWin.IsVisible) { DrawMeter(true); meterWin.Show(); } else if (!show && meterWin.IsVisible) meterWin.Hide();
+        if (show && !meterWin.IsVisible) { DrawMeter(true); meterWin.Show(); } else if (!show && meterWin.IsVisible) { meterWin.Hide(); pastWin?.Hide(); }
         // Locked, the clicks go to the game, all but the lock and the minimize button: the window takes the mouse only while it is over one of them.
         if (MeterLook.Locked && show && !moving && GetCursorPos(out var cur))
         {
@@ -137,7 +137,7 @@ public partial class App
     void DrawMeter(bool now)
     {
         if (meterPanel == null || !meterWin.IsVisible && !now) return;
-        var v = new MeterView { ShowHistory = meterHistory, Ping = meterPing };
+        var v = new MeterView { PastOpen = meterHistory, Ping = meterPing };
         try { world.ReadMeter(m => { world.ExactImagines(m); Fill(m, v); return 0; }); }
         catch (Exception x)
         {
@@ -145,9 +145,9 @@ public partial class App
             if (Environment.TickCount64 - meterErrorAt > 60000) { meterErrorAt = Environment.TickCount64; try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} meter\n{x}\n\n"); } catch { } }
             picked = null; opened = null; return;
         }
-        meterPanel.Folded = MeterLook.Folded && !meterHistory && picked == null && opened == null;
+        meterPanel.Folded = MeterLook.Folded && picked == null && opened == null;
         meterPanel.View = v; meterPanel.GlideEvery = (light ? 66 : 40) * (v.Rows.Count > 8 ? 2 : 1); // a raid is more to draw: half as often
-        meterPanel.Opacity = MeterLook.Opacity; meterPanel.Refresh(now);
+        meterPanel.Opacity = MeterLook.Opacity; meterPanel.Refresh(now); DrawPast(v);
         if (detailOf != 0 && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0) ShowDetail();
     }
 
@@ -157,7 +157,7 @@ public partial class App
     void OpenSaved(int i)
     {
         if (i >= savedList.Count || MeterHistory.Load(savedList[i]) is not { } f) return;
-        savedOpen = savedList[i]; opened = f; picked = null; meterHistory = false; detailOf = 0; ShowDetail(); DrawMeter(true);
+        savedOpen = savedList[i]; opened = f; picked = null; detailOf = 0; ShowDetail(); DrawMeter(true);
     }
 
     /// <summary>Copies what the meter shows out of the fight being looked at.</summary>
@@ -176,12 +176,12 @@ public partial class App
             string boss = f.Saved ?? (f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "");
             // A dummy test is called by its name; with only one, its DPS and not that of everybody around.
             var tests = meterHistory ? m.Dummy.Within(f.Start, f.Last) : new(); var (called, kind) = Dummy.Label(tests);
-            v.History.Add((boss, f.When, f.Seconds(Meter.All, now), tests.Count == 1 ? tests[0].Dps : f.Total(Meter.All) / f.Seconds(Meter.All, now), i, called, kind));
+            v.History.Add((boss, f.When, f.Seconds(Meter.All, now), tests.Count == 1 ? tests[0].Dps : f.Total(Meter.All) / f.Seconds(Meter.All, now), i, called, kind)); if (meterHistory) v.Ends[i] = (f.BossUuid == 0 ? -1 : f.BossKilled ? 1 : 0, f.BossLife);
         }
         if (meterHistory) for (int i = 0; i < savedList.Count; i++)
         {
             var e = savedList[i]; if (m.Past.Any(f => Math.Abs((f.When - e.When).TotalSeconds) < 1.5)) continue; // still in memory: already in the list
-            var (called, kind) = TestIn(e); var tests = Dummy.Within(savedTests, e.When, e.Seconds); v.History.Add((e.Boss, e.When, e.Seconds, tests.Count == 1 ? tests[0].Dps : e.Dps, FromDisk + i, called, kind)); if (opened != null && e == savedOpen) v.Lit = FromDisk + i;
+            var (called, kind) = TestIn(e); var tests = Dummy.Within(savedTests, e.When, e.Seconds); v.History.Add((e.Boss, e.When, e.Seconds, tests.Count == 1 ? tests[0].Dps : e.Dps, FromDisk + i, called, kind)); v.Ends[FromDisk + i] = (e.Killed, e.Life); if (opened != null && e == savedOpen) v.Lit = FromDisk + i;
         }
         v.Fights = m.Past.Count; v.Bosses = m.Past.Count(f => f.BossUuid != 0);
         foreach (var f in m.Past) { v.InCombat += f.Seconds(Meter.All, now); if (f.People.TryGetValue(me, out var mine)) v.BestDps = Math.Max(v.BestDps, mine.Damage[0] / f.Seconds(Meter.All, now)); }
@@ -225,7 +225,7 @@ public partial class App
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
-            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p)));
+            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)));
         }
     }
 
@@ -429,6 +429,11 @@ public partial class App
         {
             d.Series = p.PerSecond.SelectMany(x => Enumerable.Repeat((double)x / step, step)).ToArray();
             if (p.Log.Count > 0 && p.Log.Count < Meter.MostHits && p.Log.Sum(h => (double)h.Value) >= p.Damage[0] * .98) { Array.Clear(d.Series); foreach (var h in p.Log) d.Series[Math.Clamp((int)h.At, 0, d.Series.Length - 1)] += h.Value; }
+        }
+        if (p.Given.Any(g => !g.Came))
+        {
+            var uses = p.Given.ToArray(); var fell = d.Falls.Select(f => (float)f.At).ToArray(); var had = d.Skills.Select(k => (k.Id, k.Damage)).ToArray();
+            d.Given = () => { var (c, l) = (charged(), landed()); return LalaOverlay.Given.Sum(uses, fell, d.Series, d.Seconds, (a, b) => LalaOverlay.Given.Scythes(c, l, had, a, b)); };
         }
         AddGear(m, u, d);
         return d;

@@ -35,7 +35,18 @@ public class MapCanvas : FrameworkElement
     View v; bool sample;
 
     public MapCanvas() { Width = Side; Height = Side; }
-    public void Set(View n, bool ej) { v = n; sample = ej; InvalidateVisual(); }
+    /// <summary>Over the game: the positions arrive some 12 times a second, and in between everything moves toward them instead of jumping.</summary>
+    public bool Smooth; long smoothAt;
+    public void Set(View n, bool ej) { v = Smooth && !ej && n?.MeName != null ? Toward(v, n) : n; sample = ej; InvalidateVisual(); }
+    View Toward(View a, View b)
+    {
+        long now = Environment.TickCount64; double k = 1 - Math.Exp(-(now - smoothAt) / 55.0); bool fresh = now - smoothAt > 600; smoothAt = now;
+        if (fresh || a == null || a.Room != b.Room || a.Me == null || b.Me == null) return b;
+        double Near(double x, double y) => Math.Abs(y - x) > 6 ? y : x + (y - x) * k;
+        var ms = b.Markers;
+        if (a.Markers.Count == ms.Count) ms = ms.Select((m, i) => a.Markers[i] is var o && o.MarkerKind == m.MarkerKind && o.Caption == m.Caption && m.MarkerKind != MarkerKind.Safe && Math.Abs(o.X - m.X) < 6 && Math.Abs(o.Z - m.Z) < 6 ? m with { X = Near(o.X, m.X), Z = Near(o.Z, m.Z) } : m).ToList();
+        return b with { Cx = Near(a.Cx, b.Cx), Cz = Near(a.Cz, b.Cz), Me = (Near(a.Me.Value.X, b.Me.Value.X), Near(a.Me.Value.Z, b.Me.Value.Z)), Markers = ms, HalfSize = a.HalfSize + (b.HalfSize - a.HalfSize) * k };
+    }
 
     static void Caption(DrawingContext d, string s, double x, double y, double size, Brush c)
     {
@@ -60,7 +71,7 @@ public class MapCanvas : FrameworkElement
         {
             var o = Place(c.X, c.Z);
             d.PushTransform(new MatrixTransform(ToggleMove(c.Angle, 1, o)));
-            d.DrawRectangle(c.Tone == Tone.Own ? SoftViolet : c.Tone == Tone.Danger ? StrongRed : SoftRed, c.Tone == Tone.Alert ? null : c.Tone == Tone.Own ? VioletEdge : DangerThin, new Rect(-c.HalfWidth * k, -c.Reach * k, 2 * c.HalfWidth * k, c.Reach * k));
+            d.DrawRectangle(c.Tone == Tone.Good ? SoftGreen : c.Tone == Tone.Own ? SoftViolet : c.Tone == Tone.Danger ? StrongRed : SoftRed, c.Tone == Tone.Good ? GreenEdge : c.Tone == Tone.Alert ? null : c.Tone == Tone.Own ? VioletEdge : DangerThin, new Rect(-c.HalfWidth * k, -c.Reach * k, 2 * c.HalfWidth * k, c.Reach * k));
             d.Pop();
         }
         foreach (var q in (v.Zones ?? new()).Where(q => q.Gap != null))
@@ -69,9 +80,15 @@ public class MapCanvas : FrameworkElement
             var o = Place(q.X, q.Z);
             Point Rim(double g) => Place(q.X + Math.Sin(g * Math.PI / 180) * q.R, q.Z + Math.Cos(g * Math.PI / 180) * q.R);
             var g = new StreamGeometry();
-            using (var c = g.Open()) { c.BeginFigure(o, true, true); c.LineTo(Rim(q.Gap.Value + q.HalfGap), true, true); c.ArcTo(Rim(q.Gap.Value - q.HalfGap), new Size(q.R * k, q.R * k), 0, true, SweepDirection.Clockwise, true, true); }
+            using (var c = g.Open()) { c.BeginFigure(o, true, true); c.LineTo(Rim(q.Gap.Value + q.HalfGap), true, true); c.ArcTo(Rim(q.Gap.Value - q.HalfGap), new Size(q.R * k, q.R * k), 0, q.HalfGap < 90, SweepDirection.Clockwise, true, true); }
             d.DrawGeometry(q.Good ? SoftGreen : StrongRed, q.Good ? GreenEdge : DangerEdge, g); // green: it does not reach this player
         }
+        foreach (var c in (v.Lanes ?? new()).Where(c => c.Tag != null)) // its turn, at both ends
+            foreach (double at in new[] { 3.5, c.Reach - 5.5 })
+            {
+                var o = Place(c.X + Math.Sin(c.Angle * Math.PI / 180) * at, c.Z + Math.Cos(c.Angle * Math.PI / 180) * at);
+                Caption(d, c.Tag, Math.Clamp(o.X, 14, Side - 14), Math.Clamp(o.Y - 11, 22, Side - 26), 17, c.Tone == Tone.Danger ? WhiteInk : Gold);
+            }
         foreach (var q in (v.Zones ?? new()).Where(q => q.Gap == null).OrderBy(q => q.Live))
             d.DrawEllipse(q.Good ? SoftGreen : q.Mine ? (q.Live ? SoftViolet : null) : q.Live ? StrongRed : null, q.Good ? GreenEdge : q.Mine ? VioletEdge : q.Live ? DangerEdge : DangerThin, Place(q.X, q.Z), q.R * k, q.R * k);
         if (v.Me is { } y0 && v.Goal is { } t)
@@ -127,6 +144,10 @@ public class MapCanvas : FrameworkElement
                     if (m.Flagged) d.DrawEllipse(tone, Outline, p, m.Caption == "" ? 5 : 8, m.Caption == "" ? 5 : 8); else d.DrawRoundedRectangle(tone, Outline, new Rect(p.X - 7, p.Y - 7, 14, 14), 2, 2);
                     if (m.Caption != "") Caption(d, m.Caption, p.X, p.Y + 9, m.Highlighted ? 14 : 11, m.MarkerKind == MarkerKind.Neutral ? WhiteInk : tone);
                     break;
+                case MarkerKind.Safe:
+                    d.DrawEllipse(Green, Outline, p, 10, 10);
+                    Caption(d, m.Caption == "" ? "✓" : m.Caption, p.X, p.Y - 10, 14, WhiteInk);
+                    break;
                 case MarkerKind.Flower:
                     for (int i = 0; i < 5; i++) d.DrawEllipse(m.Highlighted ? Gold : SkyBlue, Outline, new(p.X + 5 * Math.Sin(i * 1.2566), p.Y - 5 * Math.Cos(i * 1.2566)), 3.6, 3.6);
                     d.DrawEllipse(WhiteInk, null, p, 3, 3);
@@ -175,9 +196,10 @@ public class MapCanvas : FrameworkElement
             {
                 double e = .62;
                 d.PushTransform(new MatrixTransform(ToggleMove(angle, e, c)));
-                d.DrawGeometry(null, ArrowEdge, Tip); d.DrawGeometry(v.Search == false ? RedInk : Green, null, Tip);
+                d.DrawGeometry(null, ArrowEdge, Tip); d.DrawGeometry(v.Search == false || v.Safe == false ? RedInk : Green, null, Tip);
                 d.Pop();
             }
+            if (v.MeName != null) { if (v.Goal == null || missing < 2) d.DrawEllipse(v.Safe == true ? Green : v.Safe == false ? RedInk : Gold, Outline, c, 8, 8); Caption(d, v.MeName, c.X, c.Y - 28, 13, Gold); }
         }
         Caption(d, sample ? T("Ejemplo: arrastra para mover", "Example: drag to move") : Localize(v.Room) + (v.Progress == null ? "" : " · " + v.Progress), Side / 2, 5, 13, WhiteInk);
         if (v.Alert != null) Caption(d, v.Alert, Side / 2, Side - 30, 15, SkyBlue);
@@ -1043,7 +1065,7 @@ public partial class App : Application
         if (saved == "exit") { Quit(); return; }
         if (saved == "tray") { ToTray(); return; }
         // Closed from the taskbar while minimized or in the tray: bring the window back, or the question would be hidden with it.
-        if (!panel.IsVisible) panel.Show();
+        if (inTray || !panel.IsVisible) FromTray();
         if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal;
         panel.Activate();
         var w = new Window { Owner = panel, WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = panel.FontFamily };
@@ -1094,7 +1116,9 @@ public partial class App : Application
     }
     bool inTray;
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
-    void FromTray() => Dispatcher.Invoke(() => { if (inTray) { inTray = false; ShowWindow(new WindowInteropHelper(panel).Handle, 0); } panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; if (!startArgs.Contains("--no-panels")) panel.Activate(); if (tray != null) tray.Visible = false; Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, Redraw); });
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    /// <summary>The only way to bring the window back, from wherever it is asked (the icon, the gear of the meter, a second opening). If WPF believes it is shown and Windows has it hidden, showing it does nothing: it is hidden for both first.</summary>
+    void FromTray() => Dispatcher.Invoke(() => { var h = new WindowInteropHelper(panel).Handle; bool away = inTray || !panel.IsVisible || !IsWindowVisible(h); inTray = false; if (away) { ShowWindow(h, 0); if (panel.IsVisible) panel.Hide(); } panel.Show(); if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal; if (!startArgs.Contains("--no-panels")) panel.Activate(); if (tray != null) tray.Visible = false; if (away) Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, Redraw); });
     /// <summary>Back from the tray the window can stay undrawn until its size changes: one pixel more, and back.</summary>
     void Redraw()
     {
@@ -1428,9 +1452,10 @@ public partial class App : Application
     int noData, statsDrawn = -1;
     void Pulse(int n)
     {
-        LookAtLoading(); bool draw = !light || moving || n % 6 == 0; // light: what moves, five times a second
-        VeilInMenus();
-        var v = world.Look();
+        LookAtLoading(); VeilInMenus();
+        var v = world.Look(); map.Smooth = true;
+        // Light: fifteen times a second, and at full pace while something is about to land. It has to be dodged by looking at this.
+        bool draw = !light || moving || n % 2 == 0 || v != null && (v.AtRisk || v.Bars?.Any(b => b.Now) == true);
         bool visible = moving || v != null && GameInFront();
         if (visible && (draw || !overlay.IsVisible)) map.Set(moving ? v ?? Sample : v, moving);
         bool mapOn = visible && (showMap || moving);
@@ -1790,7 +1815,7 @@ static class Replay
             if (m.Look() is { } z && (z.Turn() != null || z.Alert != null || z.BlockCue != BlockCue.No)) { needle.SetAlert(z.Alert, z.Turn() == null); Aim(needle, z); if (z.Turn() == null) aloneCount++; } // same as the app does live
             var v = m.Look();
             if (v != null && offKeys != null) v = v with { Bars = Mechanics.Filter(v.Room, v.Bars), Party = Mechanics.Filter(v.Room, v.Party) };
-            var x = v == null ? "hidden" : v.Room + " | me " + (v.Me is { } y ? $"{y.X:0},{y.Z:0}" : "?") + (v.AtRisk ? " | RISK" : "") + (v.BlockCue != BlockCue.No ? " | BLOCK " + v.BlockCue : "") + (v.Progress != null ? " | " + v.Progress : "") + (v.Zones is { Count: > 0 } ? $" | zones {v.Zones.Count(q => q.Live)}+{v.Zones.Count(q => !q.Live)}" : "") + (v.Goal is { } origin ? $" | goal {(v.Route?[0] ?? origin).X:0},{(v.Route?[0] ?? origin).Z:0}" : "") + " | " + string.Join(", ", v.Markers.Select(q => $"{(q.Decoy ? "CLONE" : q.MarkerKind)}:{q.Caption}@{q.X:0},{q.Z:0}{(q.Highlighted ? "*" : "")}").OrderBy(q => q));
+            var x = v == null ? "hidden" : v.Room + " | me " + (v.Me is { } y ? $"{y.X:0},{y.Z:0}" : "?") + (v.AtRisk ? " | RISK" : "") + (v.Safe == true ? " | SAFE" : "") + (v.BlockCue != BlockCue.No ? " | BLOCK " + v.BlockCue : "") + (v.Progress != null ? " | " + v.Progress : "") + (v.Zones is { Count: > 0 } ? $" | zones {v.Zones.Count(q => q.Live)}+{v.Zones.Count(q => !q.Live)}" : "") + (v.Goal is { } origin ? $" | goal {(v.Route?[0] ?? origin).X:0},{(v.Route?[0] ?? origin).Z:0}" : "") + " | " + string.Join(", ", v.Markers.Select(q => $"{(q.Decoy ? "CLONE" : q.MarkerKind)}:{q.Caption}@{q.X:0},{q.Z:0}{(q.Highlighted ? "*" : "")}").OrderBy(q => q));
             if (v?.Alert != null) x += " | " + v.Alert;
             if (v?.Bars != null)
             {

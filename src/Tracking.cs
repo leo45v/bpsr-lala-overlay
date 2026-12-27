@@ -21,6 +21,8 @@ public static class Tracking
     {
         public char Kind; public int Id; public string Name = "", Icon = ""; public int Charges = 1, WarnBefore; public bool OnGain, OnLoss, OnReady;
         public bool IsSkill => Kind == 'S';
+        /// <summary>The name you gave it ("": none), and the one to show.</summary>
+        public string Alias = ""; public string Shown => Alias != "" ? Alias : Name;
         /// <summary>The sigils counter has nothing to lose: there, the same mark says that the ultimate's time shows too.</summary>
         public bool ShowsUlt { get => Id == Sigils.Id && OnLoss; set => OnLoss = value; }
         /// <summary>The counter of sigils also says when they run out (it does unless it was turned off).</summary>
@@ -46,8 +48,8 @@ public static class Tracking
     public static readonly HashSet<int> OnEnemy = new() { 2200251 }; // Thunder Curse
     /// <summary>One of those on a bar: its stacks (0 if it is missing) and the time left.</summary>
     public static TrackPanel.Cell EnemyCell(Item it, int stacks, double left, double total) => stacks <= 0
-        ? new(it.Icon, it.Name, "0", "", 0, true, true, false, false)
-        : new(it.Icon, it.Name, stacks.ToString(), left >= 0 ? Seconds(Math.Max(0, left)) : "", left >= 0 && total > 0 ? Math.Clamp(left / total, 0, 1) : 1, it.WarnBefore > 0 && left >= 0 && left <= it.WarnBefore, false, false, false);
+        ? new(it.Icon, it.Shown, "0", "", 0, true, true, false, false)
+        : new(it.Icon, it.Shown, stacks.ToString(), left >= 0 ? Seconds(Math.Max(0, left)) : "", left >= 0 && total > 0 ? Math.Clamp(left / total, 0, 1) : 1, it.WarnBefore > 0 && left >= 0 && left <= it.WarnBefore, false, false, false);
     /// <summary>When the bars show: 0 always; 1 in fights; 2 in fights and while a skill comes back.</summary>
     public static int During;
     /// <summary>The class played last, for the bars while the game has not said it yet.</summary>
@@ -60,7 +62,14 @@ public static class Tracking
     /// <summary>The profile of a class, with one preset of one empty bar the first time.</summary>
     public static Profile ProfileOf(int cls) { if (!Profiles.TryGetValue(cls, out var l)) Profiles[cls] = l = new(); return l; }
     /// <summary>The bars of the preset a class uses.</summary>
-    public static List<Bar> Of(int cls) => ProfileOf(cls).Now.Bars;
+    public static List<Bar> Of(int cls)
+    {
+        var own = ProfileOf(cls).Now.Bars;
+        // After them, the ones of General: they show with any class.
+        return Profiles.TryGetValue(General, out var all) && all.Now.Bars.Any(b => b.Items.Count > 0) ? own.Concat(all.Now.Bars.Where(b => b.Items.Count > 0)).ToList() : own;
+    }
+    /// <summary>In place of a class: the bars for all of them.</summary>
+    public const int General = 100;
 
     // Lines: "on", "during", "last", then P;class;active, Q;name for each preset, R;... for each bar of it and I;... for each item (the name last, it may have ';').
     public static void Load()
@@ -85,6 +94,7 @@ public static class Tracking
                         bars.Add(bar = new Bar { Tracks = (int)D(q[1], 2), Bars = q[2] == "1", Round = q[3] == "1", Vertical = q[4] == "1", HideOnCooldown = q[5] == "1", Visible = q[6] != "0", Size = Math.Clamp(D(q[7], 40), 20, 80), Spacing = Math.Clamp(D(q[8], 4), 0, 24), Opacity = Math.Clamp(D(q[9], 1), .2, 1), Left = D(q[10], double.NaN), Top = D(q[11], double.NaN), Zoom = Math.Clamp(D(q[12], 1), .5, 2.5), Name = q[13] });
                         break;
                     case "O" when bar != null && p.Length > 1: bar.Only = l.Split(';', 2)[1]; break;
+                    case "K" when bar?.Items.Count > 0: bar.Items[^1].Alias = l.Split(';', 2)[^1].Trim(); break;
                     case "I" when bar != null && p.Length >= 10:
                         var r = l.Split(';', 10);
                         if (int.TryParse(r[2], out int id)) bar.Items.Add(new Item { Kind = r[1] == "S" ? 'S' : 'B', Id = id, Charges = (int)D(r[3], 1), WarnBefore = (int)D(r[4], 0), OnGain = r[5] == "1", OnLoss = r[6] == "1", OnReady = r[7] == "1", Icon = r[8], Name = r[9] });
@@ -113,7 +123,7 @@ public static class Tracking
             {
                 o.Add($"R;{b.Tracks};{(b.Bars ? 1 : 0)};{(b.Round ? 1 : 0)};{(b.Vertical ? 1 : 0)};{(b.HideOnCooldown ? 1 : 0)};{(b.Visible ? 1 : 0)};{F(b.Size)};{F(b.Spacing)};{F(b.Opacity)};{F(b.Left)};{F(b.Top)};{F(b.Zoom)};{b.Name}");
                 if (b.Only != "") o.Add("O;" + b.Only);
-                foreach (var i in b.Items) o.Add($"I;{i.Kind};{i.Id};{i.Charges};{i.WarnBefore};{(i.OnGain ? 1 : 0)};{(i.OnLoss ? 1 : 0)};{(i.OnReady ? 1 : 0)};{i.Icon};{i.Name}");
+                foreach (var i in b.Items) o.Add($"I;{i.Kind};{i.Id};{i.Charges};{i.WarnBefore};{(i.OnGain ? 1 : 0)};{(i.OnLoss ? 1 : 0)};{(i.OnReady ? 1 : 0)};{i.Icon};{i.Name}" + (i.Alias != "" ? "\nK;" + i.Alias : ""));
             }
             }
         }
@@ -210,6 +220,7 @@ public static class IconStore
         if (string.IsNullOrEmpty(icon) || icon.Contains("..")) return null;
         if (kept.TryGetValue(icon, out var x)) return x;
         var file = Path.Combine(Folder, icon.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(file) && Path.Combine(AppContext.BaseDirectory, "iconos", icon.Replace('/', Path.DirectorySeparatorChar)) is var near && File.Exists(near)) file = near; // beside the program
         if (File.Exists(file))
         {
             try
@@ -372,15 +383,15 @@ public class TrackPanel : FrameworkElement
             for (int p = 0; p < who.Length; p++)
                 for (int i = 0; i < Math.Max(1, buffs.Count - p); i++)
                 {
-                    var x = buffs.Count > 0 ? buffs[i] : null; string nm = x?.Name ?? "Buff"; if (x?.Id == Sigils.LastId) { l.Add(Sigils.LastCell(x, new(0, false, 10, 0, 86 - p * 10), b.Bars, who[p].Item1, (Color)ColorConverter.ConvertFromString(who[p].Item2))); continue; } if (x?.Id == Sigils.Id) { l.Add(Sigils.Cell(x, Sigils.Example(p), x.ShowsUlt ? 25 + p * 18 : 0, true, b.Bars, who[p].Item1, (Color)ColorConverter.ConvertFromString(who[p].Item2))); continue; }
+                    var x = buffs.Count > 0 ? buffs[i] : null; string nm = x?.Shown ?? "Buff"; if (x?.Id == Sigils.LastId) { l.Add(Sigils.LastCell(x, new(0, false, 10, 0, 86 - p * 10), b.Bars, who[p].Item1, (Color)ColorConverter.ConvertFromString(who[p].Item2))); continue; } if (x?.Id == Sigils.Id) { l.Add(Sigils.Cell(x, Sigils.Example(p), x.ShowsUlt ? 25 + p * 18 : 0, true, b.Bars, who[p].Item1, (Color)ColorConverter.ConvertFromString(who[p].Item2))); continue; }
                     l.Add(new(x?.Icon ?? "", b.Bars ? $"{who[p].Item1} · {nm}" : nm, "", $"{9 + p * 4 + i * 3}", .3 + .2 * ((p + i) % 3), false, false, false, false, who[p].Item1, (Color)ColorConverter.ConvertFromString(who[p].Item2)));
                 }
             return l;
         }
         if (b.Items.Count == 0) return new() { new("", "Buff", "3", "12", .6, false, false, false, false), new("", "Skill", "", "7", .4, false, true, false, true), new("", "Skill", "", "", 0, false, false, true, true) };
         return b.Items.Take(12).Select((x, i) => x.Id == Sigils.LastId ? Sigils.LastCell(x, new(0, false, 10, 0, 86), b.Bars) : x.Id == Sigils.Id && !x.IsSkill ? Sigils.Cell(x, Sigils.Example(0), x.ShowsUlt ? 25 : 0, false, b.Bars) : x.IsSkill
-            ? new Cell(x.Icon, x.Name, x.Charges > 1 ? "1" : "", i % 3 == 1 ? $"{5 + i}" : "", i % 3 == 1 ? .5 : 0, false, i % 3 == 1, i % 3 != 1, true)
-            : new Cell(x.Icon, x.Name, i == 0 ? "2" : "", x.WarnBefore > 0 && i % 2 == 1 ? "4.2" : $"{12 + i * 7}", .3 + .6 * ((i * 37 % 10) / 10.0), x.WarnBefore > 0 && i % 2 == 1, false, false, false)).ToList();
+            ? new Cell(x.Icon, x.Shown, x.Charges > 1 ? "1" : "", i % 3 == 1 ? $"{5 + i}" : "", i % 3 == 1 ? .5 : 0, false, i % 3 == 1, i % 3 != 1, true)
+            : new Cell(x.Icon, x.Shown, i == 0 ? "2" : "", x.WarnBefore > 0 && i % 2 == 1 ? "4.2" : $"{12 + i * 7}", .3 + .6 * ((i * 37 % 10) / 10.0), x.WarnBefore > 0 && i % 2 == 1, false, false, false)).ToList();
     }
 }
 
