@@ -53,7 +53,7 @@ public sealed class PastPanel : FrameworkElement
             var its = DayOf(f.When); if (its != day) { day = its; if (y > Top - DayH && y < Height) Put(d, day.ToUpper(CultureInfo.CurrentCulture), 9, soft, 12, y + 2, 16, Bold); y += DayH; }
             if (y > Top - Row && y < Height)
             {
-                var q = new Rect(8, y, W - 18, Row - 3); int i = f.Index; bool lit = view.Fight == i || view.Lit == i;
+                var q = new Rect(8, y, W - (all > room ? 26 : 16), Row - 3); int i = f.Index; bool lit = view.Fight == i || view.Lit == i;
                 d.DrawRoundedRectangle(lit ? MeterPanel.B(color, .18) : B("#FFFFFF", .04), lit ? new Pen(MeterPanel.B(color, .7), 1) : null, q, 4, 4);
                 var (killed, life) = view.Ends.GetValueOrDefault(i, (-1, -1.0));
                 d.DrawRoundedRectangle(B(killed == 1 ? "#43D17A" : killed == 0 ? "#FF7A6B" : "#5A5F68"), null, new Rect(q.X, q.Y + 4, 3, q.Height - 8), 1.5, 1.5);
@@ -67,14 +67,60 @@ public sealed class PastPanel : FrameworkElement
             y += Row;
         }
         d.Pop();
-        if (all > room) { double tall = Math.Max(18, room * room / all); d.DrawRoundedRectangle(B("#FFFFFF", .28), null, new Rect(W - 5, Top + (room - tall) * at / (all - room), 2.5, tall), 1.2, 1.2); }
+        if (Thumb is { Height: > 0 } t)
+        {
+            bool lit = held >= 0 || overBar; double wide = lit ? 9 : 6;
+            d.DrawRoundedRectangle(B("#FFFFFF", .06), null, new Rect(W - 4 - wide, Top, wide, room), wide / 2, wide / 2);
+            d.DrawRoundedRectangle(B("#FFFFFF", held >= 0 ? .6 : lit ? .48 : .32), null, new Rect(W - 4 - wide, t.Y, wide, t.Height), wide / 2, wide / 2);
+        }
     }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { var p = e.GetPosition(this); foreach (var (box, act) in spots) if (box.Contains(p)) { e.Handled = true; act(); return; } }
+
+    // The bar at the side: it is taken and dragged, or clicked to go there. Its place to click is wider than what is seen.
+    const double Bar = 17; double held = -1; bool overBar;
+    double Room => Height - Top - 6;
+    /// <summary>The part of the bar that moves (empty when everything fits).</summary>
+    internal Rect Thumb { get { double room = Room, all = Tall; if (all <= room || room <= 0) return new Rect(); double tall = Math.Max(32, room * room / all); return new Rect(W - Bar, Top + (room - tall) * Math.Clamp(at, 0, all - room) / (all - room), Bar, tall); } }
+    internal double At => at;
+    /// <summary>Takes the bar if the pointer is on it; false: it is somewhere else.</summary>
+    internal bool Take(Point p)
+    {
+        var t = Thumb; if (t.Height <= 0 || p.X < W - Bar || p.Y < Top - 2 || p.Y > Top + Room + 2) return false;
+        held = p.Y >= t.Y && p.Y <= t.Bottom ? p.Y - t.Y : t.Height / 2; Pull(p.Y); return true;
+    }
+    internal void Pull(double y)
+    {
+        var t = Thumb; double way = Room - t.Height; if (held < 0 || t.Height <= 0 || way <= 0) return;
+        at = Math.Clamp((y - held - Top) / way, 0, 1) * (Tall - Room); InvalidateVisual();
+    }
+    internal void Drop() { held = -1; InvalidateVisual(); }
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { if (Take(e.GetPosition(this))) { CaptureMouse(); e.Handled = true; } }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var p = e.GetPosition(this); if (held >= 0) { Pull(p.Y); return; }
+        bool on = p.X >= W - Bar && p.Y >= Top && Thumb.Height > 0; if (on != overBar) { overBar = on; InvalidateVisual(); }
+    }
+    protected override void OnMouseLeave(MouseEventArgs e) { if (overBar) { overBar = false; InvalidateVisual(); } }
+    protected override void OnLostMouseCapture(MouseEventArgs e) { if (held >= 0) Drop(); }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { if (held >= 0) { Drop(); ReleaseMouseCapture(); e.Handled = true; return; } var p = e.GetPosition(this); foreach (var (box, act) in spots) if (box.Contains(p)) { e.Handled = true; act(); return; } }
     protected override void OnMouseWheel(MouseWheelEventArgs e) { at -= Math.Sign(e.Delta) * Row * 2; InvalidateVisual(); e.Handled = true; }
 }
 
 public partial class App
 {
+    /// <summary>Test: the list with many fights, moved by its bar.</summary>
+    static void PastTest(string folder)
+    {
+        var v = new MeterView(); for (int i = 0; i < 60; i++) v.History.Add((i % 3 == 0 ? "" : "Lampsis", DateTime.Now.AddMinutes(-7 * i), 60 + i, 2e6 * (i + 1), i, "", "")); v.Fight = 9;
+        var l = new PastPanel(); l.Set(v, 480); var said = new System.Collections.Generic.List<string>(); int clicked = -5; l.FightClicked = i => clicked = i;
+        void Picture(string name) { l.Measure(new Size(400, 700)); l.Arrange(new Rect(0, 0, l.Width, l.Height)); l.UpdateLayout(); var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)l.Width * 2, (int)l.Height * 2, 192, 192, PixelFormats.Pbgra32); b.Render(l); var e = new System.Windows.Media.Imaging.PngBitmapEncoder(); e.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using var o = System.IO.File.Create(System.IO.Path.Combine(folder, name)); e.Save(o); }
+        Picture("lista-arriba.png"); var t = l.Thumb;
+        said.Add($"on a row: taken {l.Take(new Point(100, 200))}");
+        said.Add($"on the bar: taken {l.Take(new Point(t.X + 8, t.Y + 5))}, still at {l.At:0}");
+        l.Pull(t.Y + 5 + 100); said.Add($"100 down: thumb moved {l.Thumb.Y - t.Y:0.0}, list at {l.At:0}"); Picture("lista-medio.png");
+        l.Pull(5000); said.Add($"far below: thumb ends at {l.Thumb.Bottom:0.0} of {l.Height - 6}, list at {l.At:0}"); l.Pull(-5000); said.Add($"far above: list at {l.At:0}"); l.Drop();
+        l.Pull(300); said.Add($"let go: list at {l.At:0}"); said.Add($"click on the track: taken {l.Take(new Point(t.X + 8, 400))}, list at {l.At:0}, thumb {l.Thumb.Y:0}-{l.Thumb.Bottom:0}"); l.Drop(); said.Add($"clicked {clicked}");
+        System.IO.File.WriteAllLines(System.IO.Path.Combine(folder, "lista.txt"), said);
+    }
     PastPanel pastPanel; Overlay pastWin; DateTime pastNewest;
     /// <summary>The list beside the meter, while it is open and the meter is on screen.</summary>
     void DrawPast(MeterView v)

@@ -150,6 +150,13 @@ public static partial class MeterHistory
         catch { return (0, 0); }
     }
 
+    /// <summary>How many saved days <see cref="Forget"/> would delete.</summary>
+    public static int Older(int days)
+    {
+        try { return !Directory.Exists(Folder) ? 0 : Directory.GetFiles(Folder, "????-??-??.txt").Count(file => days == 0 || DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", Inv, DateTimeStyles.None, out var d) && d < DateTime.Today.AddDays(-days)); }
+        catch { return 0; }
+    }
+
     /// <summary>Deletes the days older than <paramref name="days"/> (0: all of them). Only this folder's day files.</summary>
     public static int Forget(int days)
     {

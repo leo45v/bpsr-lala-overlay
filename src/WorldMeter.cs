@@ -71,6 +71,7 @@ public partial class World
             foreach (var (sk, _, tier) in e.SkillList)
                 if (meter.ImagineOf.TryGetValue(sk, out int img) && img > 0) meter.Know(u, img, tier);
         if (KeepPlayers || u == me) { meter.SeePlayer(u, e.Label, e.ClassId, e.Power, e.Season, e.Gear, e.SkillList); meter.Levels(u, e.Level, e.SeasonLevel); meter.Weapon(u, e.WeaponLook); }
+        if (u == me) KeepWorn(e);
     }
 
     void UsedSkill(long u, Entity e)
@@ -81,6 +82,8 @@ public partial class World
     }
 
     /// <summary>A player's gear: field 1 repeated, one piece each (1 = slot 200..210, 2 = the piece).</summary>
+    /// <summary>Test: each time the game says what a player wears.</summary>
+    public static System.IO.StringWriter GearLog;
     static (int, int)[] ReadGear(ReadOnlySpan<byte> v)
     {
         var list = new List<(int, int)>(11);

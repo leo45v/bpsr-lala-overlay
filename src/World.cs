@@ -367,7 +367,7 @@ public partial class World
             else if (id == 442) e.BreakMax = (long)Pb.Varint(v); // the break bar: full, and what is left (0: broken)
             else if (id == 443) Breaking(e, (long)Pb.Varint(v));
             else if (id == 104) { e.Combat = Pb.Varint(v) != 0; if (Unseen(e) && e.Combat == true) { e.FromStart = true; e.MaxHp = Math.Max(e.MaxHp, e.TopHp); } } // in combat: the game sets it on the first hit and clears it when combat is over
-            else if (id == 200 && meter != null) { e.Gear = ReadGear(v); if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
+            else if (id == 200 && meter != null) { var worn = ReadGear(v); GearLog?.WriteLine($"{Clock():0.0} {(e.Uuid == me ? "ME" : "other")} {e.Uuid} known {e.Gear != null} weapon {e.Gear?.FirstOrDefault(g => g.Item1 == 200).Item2} -> {worn.FirstOrDefault(g => g.Item1 == 200).Item2} pieces {worn.Length}"); e.Gear = worn; if (RawGear == null) RawGear = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
             else if (id == 222) e.WeaponLook = (int)Pb.Varint(v);
             else if (id == 116 && meter != null) { e.SkillList = ReadSkillList(v); if (RawSkills == null) RawSkills = Convert.ToHexString(v[..Math.Min(v.Length, 80)]); }
             else if (id == 714 && Pb.Varint(v) == 2) e.WarnedAt = Clock();

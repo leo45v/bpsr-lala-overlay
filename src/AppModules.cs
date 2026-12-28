@@ -249,7 +249,7 @@ public partial class App
             // The rest of a long list comes as one goes down.
             if (many) onBottom = () => { for (int to = Math.Min(shown + 30, found.Count); shown < to; shown++) Card(shown); };
             // What order they are in, so that it is not a guess.
-            bool some = foundGoals.Any(g => g.Want != Modules.Want.Ignore); string by = foundPoints ? T("de más a menos efectos", "from most to fewest effects") : T("de mayor a menor AS", "from highest to lowest AS");
+            bool some = foundGoals.Any(g => g.Want != Modules.Want.Ignore); string by = foundPoints ? T("de más a menos efectos", "from most to fewest effects") : T("de mayor a menor AS", "from highest to lowest AS"); if (foundGoals.Any(g => g.Want == Modules.Want.Ignore)) by += T(", sin contar lo que no priorizas", ", not counting what is low priority");
             var why = Say(some && Modules.Short(foundGoals, found[0].Totals) > 0 ? T("Ninguna llega a todo lo obligatorio: primero las que quedan más cerca.", "None reaches all that is required: the closest ones go first.") : some ? foundGoals.Any(g => g.Want is Modules.Want.Must or Modules.Want.Have) ? T($"{found.Count} opciones con todo lo obligatorio, {by}.", $"{found.Count} options with all that is required, {by}.") : T($"{found.Count} opciones según tu lista, {by}.", $"{found.Count} options for your list, {by}.") : T($"Las {found.Count} mejores, {by}.", $"The best {found.Count}, {by}."), 12.5, SoftText); why.Margin = new Thickness(2, 0, 0, 8);
             if (many) fixedTop = why; else all3.Children.Insert(0, why);
             if (found.Count > 3)

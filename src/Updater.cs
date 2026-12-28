@@ -44,7 +44,7 @@ public static class Updater
     }
 
     /// <summary>Downloads, verifies and swaps the files. If anything fails it leaves everything as it was and throws.</summary>
-    public static async Task Install(Release n, string folder)
+    public static async Task<List<(string File, string Kept)>> Install(Release n, string folder)
     {
         // Asks again: a newer version may have come out since the app looked, and its files would not match the old one.
         n = await Search() ?? throw new InvalidDataException("no release");
@@ -75,7 +75,45 @@ public static class Updater
             foreach (var (r, kept) in ready) if (kept != null) File.Move(kept, r, true);
             throw;
         }
+        return ready;
     }
+
+    /// <summary>The new version was installed but Windows did not let it open. The previous one is already back in its place.</summary>
+    public class DidNotOpen(string why, Exception x = null) : Exception(why, x);
+
+    /// <summary>Installs it and opens it. This copy can only close once the new one says it is running: Windows may block a new
+    /// version (it is not signed), and then the folder would be left with one that does not open.</summary>
+    public static async Task InstallAndOpen(Release n, string folder, string[] args)
+    {
+        var swapped = await Install(n, folder);
+        using var running = new EventWaitHandle(false, EventResetMode.ManualReset, ReadyName(Environment.ProcessId));
+        Process p = null; Exception cause = null; bool opened = false;
+        try { p = Relaunch(folder, args); } catch (Exception x) { cause = x; }
+        if (p != null)
+        {
+            for (int i = 0; i < 300 && !(opened = running.WaitOne(0)) && !p.HasExited; i++) await Task.Delay(100);
+            opened = opened || running.WaitOne(0);
+            if (!opened) try { if (!p.HasExited) p.Kill(); p.WaitForExit(5000); } catch { }
+        }
+        if (opened) return;
+        foreach (var (file, kept) in swapped)
+        {
+            // The blocked one stays aside as .new; the next update writes over it.
+            for (int i = 0; ; i++)
+                try { File.Move(file, file + ".new", true); break; }
+                catch (Exception x) when (i < 20 && x is (IOException or UnauthorizedAccessException)) { await Task.Delay(150); } // the antivirus may still be looking at it
+            if (kept != null) File.Move(kept, file, true);
+        }
+        throw new DidNotOpen(cause != null ? "blocked" : "closed by itself", cause);
+    }
+    static string ReadyName(int id) => "LalaOverlayReady" + id;
+    /// <summary>The new version tells the previous one, which is waiting for it, that it could open with all its files.</summary>
+    public static void SayRunning(int previous)
+    {
+        try { LoadAll(); if (EventWaitHandle.TryOpenExisting(ReadyName(previous), out var e)) using (e) e.Set(); } catch (UnauthorizedAccessException) { }
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void LoadAll() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(ZstdSharp.Decompressor).TypeHandle);
 
     /// <summary>Renames the file in use to .old. If that one is taken by another copy of the app that is still running, to .old2 and so on.</summary>
     static string SetAside(string file)
@@ -87,11 +125,11 @@ public static class Updater
         }
     }
 
-    public static void Relaunch(string folder, string[] args)
+    static Process Relaunch(string folder, string[] args)
     {
         var p = new ProcessStartInfo(Path.Combine(folder, SingleFile ? OnOwnUpdate : "LalaOverlay.exe")) { UseShellExecute = false, WorkingDirectory = folder };
         for (int i = 0; i < args.Length; i++) if (args[i] == "--after") i++; else p.ArgumentList.Add(args[i]);
         p.ArgumentList.Add("--after"); p.ArgumentList.Add(Environment.ProcessId.ToString());
-        Process.Start(p);
+        return Process.Start(p);
     }
 }

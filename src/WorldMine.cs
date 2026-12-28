@@ -32,11 +32,27 @@ public partial class World
     public static bool SaveMine = true;
 
     // One small file per character, so the build shows without entering the game again after the app restarts.
-    static string MineFile(long u) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", $"mi-equipo-{u}.txt");
+    static string MineFile(long u) => Path.Combine(MineFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo"), $"mi-equipo-{u}.txt");
+    /// <summary>Test: another folder for these files.</summary>
+    public static string MineFolder;
+
+    (int Slot, int Id)[] wornNow; int wornLook;
+    /// <summary>What you wear and how your weapon looks, as the game last said it: it only does when you change maps or a piece, so it is kept for when the app opens in between. Only yours, never other players'.</summary>
+    public ((int Slot, int Id)[] Gear, int Look) MyWorn { get { lock (gate) { var p = MyBuild.Pieces; return (wornNow ?? p?.Select(x => (x.Slot, x.Config)).ToArray(), wornLook); } } }
+    void KeepWorn(Entity e)
+    {
+        if (e.Gear is not { Length: > 0 }) return;
+        if (mineOf != me) LoadMine();
+        int look = e.WeaponLook != 0 ? e.WeaponLook : wornNow != null && wornNow.SequenceEqual(e.Gear) ? wornLook : 0;
+        if (look == wornLook && wornNow != null && wornNow.SequenceEqual(e.Gear)) return;
+        wornNow = e.Gear; wornLook = look; WriteMine();
+    }
+    /// <summary>Test: as if the app had just opened, only with what is saved.</summary>
+    internal void ReloadMine() { lock (gate) LoadMine(); }
 
     void LoadMine()
     {
-        mineOf = me; myPieces = null; myEmblem = null;
+        mineOf = me; myPieces = null; myEmblem = null; wornNow = null; wornLook = 0;
         try
         {
             var f = MineFile(me); if (!File.Exists(f)) return;
@@ -45,6 +61,7 @@ public partial class World
             {
                 var x = line.Split('\t');
                 if (x[0] == "E") myEmblem = x.Skip(1).Where(v => v != "").Select(int.Parse).ToList();
+                else if (x[0] == "G" && x.Length >= 3) { wornLook = int.Parse(x[1]); wornNow = x[2].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(g => g.Split(':')).Select(g => (int.Parse(g[0]), int.Parse(g[1]))).ToArray(); }
                 else if (x[0] == "P" && x.Length >= 9)
                 {
                     var p = new MyPiece { Slot = int.Parse(x[1]), Config = int.Parse(x[2]), Refine = int.Parse(x[3]), Perfection = int.Parse(x[4]), MaxPerfection = int.Parse(x[5]), Sigil = int.Parse(x[6]), SigilLevel = int.Parse(x[7]), Breaks = x.Length > 9 && int.TryParse(x[9], out int up) ? up : 0 };
@@ -54,15 +71,16 @@ public partial class World
             }
             if (pieces.Count > 0) myPieces = pieces;
         }
-        catch (Exception) { myPieces = null; myEmblem = null; } // a damaged file is ignored: entering the game writes it again
+        catch (Exception) { myPieces = null; myEmblem = null; wornNow = null; wornLook = 0; } // a damaged file is ignored: entering the game writes it again
     }
 
     void WriteMine()
     {
-        if (!SaveMine || mineOf == 0 || myPieces == null) return;
+        if (!SaveMine || mineOf == 0 || myPieces == null && wornNow == null) return;
         try
         {
-            var lines = myPieces.Select(p => string.Join("\t", "P", p.Slot, p.Config, p.Refine, p.Perfection, p.MaxPerfection, p.Sigil, p.SigilLevel, string.Join(",", p.Attrs.Select(a => $"{a.Id}:{a.Roll}:{a.Kind}:{(a.School ? 1 : 0)}")), p.Breaks)).ToList();
+            var lines = (myPieces ?? new()).Select(p => string.Join("\t", "P", p.Slot, p.Config, p.Refine, p.Perfection, p.MaxPerfection, p.Sigil, p.SigilLevel, string.Join(",", p.Attrs.Select(a => $"{a.Id}:{a.Roll}:{a.Kind}:{(a.School ? 1 : 0)}")), p.Breaks)).ToList();
+            if (wornNow != null) lines.Add($"G\t{wornLook}\t" + string.Join(",", wornNow.Select(g => $"{g.Slot}:{g.Id}")));
             if (myEmblem != null) lines.Add("E\t" + string.Join("\t", myEmblem));
             Directory.CreateDirectory(Path.GetDirectoryName(MineFile(mineOf))); File.WriteAllLines(MineFile(mineOf), lines);
         }
@@ -87,7 +105,7 @@ public partial class World
         }
         if (pieces is { Count: > 0 }) myPieces = pieces;
         if (emblem != null) myEmblem = emblem;
-        if (pieces is { Count: > 0 } || emblem != null) { mineOf = owner; WriteMine(); }
+        if (pieces is { Count: > 0 } || emblem != null) { if (mineOf != owner) { wornNow = null; wornLook = 0; } mineOf = owner; WriteMine(); }
         ReadModules(packages, modules, owner);
     }
 

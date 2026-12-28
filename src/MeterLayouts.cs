@@ -74,15 +74,19 @@ public sealed partial class MeterPanel
         double x = wide ? 13 + Text("LALA", 9.5, dim, Bold).Width : 10; Put(d, Version, 9.5, B("#8A9099"), x, 4, 14, Bold);
         return Math.Max(0, x + Text(Version, 9.5, dim, Bold).Width + 6 - 40);
     }
-    void PullTag(DrawingContext d, double x)
+    /// <summary>It gets shorter when it does not fit: "PULL 5 ✓ 2 wipes", "P5 ✓ ✕2", "P5 ✓". Without d it only measures. Gives where it ends.</summary>
+    double PullTag(DrawingContext d, double x, int shorter)
     {
-        if (View.Pull <= 0 || x < 0) return;
-        void Say(string s, string color, Typeface f = null) { var t = Text(s, 9.5, B(color), f ?? Bold); if (Slim && Layout == BarsOnly) Over(d, s, 9.5, B(color), x, 4, 14, f ?? Bold); else d.DrawText(t, new Point(x, 4 + (14 - t.Height) / 2)); x += t.Width + 5; }
-        Say(Slim && W < 300 ? $"P{View.Pull}" : $"PULL {View.Pull}", View.Won ? "#43D17A" : Styles.Ink);
+        if (View.Pull <= 0 || x < 0) return Math.Max(0, x);
+        void Say(string s, string color, Typeface f = null) { var t = Text(s, 9.5, B(color), f ?? Bold); if (d == null) { } else if (Slim && Layout == BarsOnly) Over(d, s, 9.5, B(color), x, 4, 14, f ?? Bold); else d.DrawText(t, new Point(x, 4 + (14 - t.Height) / 2)); x += t.Width + 5; }
+        Say(shorter > 0 || Slim && W < 300 ? $"P{View.Pull}" : $"PULL {View.Pull}", View.Won ? "#43D17A" : Styles.Ink);
         if (View.Won) Say("✓", "#43D17A", Symbols);
-        if (View.Wipes > 0) Say(Slim ? $"✕{View.Wipes}" : View.Wipes == 1 ? "1 wipe" : $"{View.Wipes} wipes", "#FF8A7A");
+        if (shorter > 1) return x;
+        if (View.Wipes > 0) Say(Slim || shorter > 0 ? $"✕{View.Wipes}" : View.Wipes == 1 ? "1 wipe" : $"{View.Wipes} wipes", "#FF8A7A");
         if (View.Kills > 0 && !View.Won) Say($"✓{View.Kills}", "#43D17A", Symbols);
+        return x;
     }
+    int PullLength(double x, double limit) { for (int i = 0; i < 2; i++) if (PullTag(null, x, i) <= limit) return i; return 2; }
 
     bool HasRecap => MeterLook.ShowRecap && View.Recap.Count > 0 && !View.ShowHistory && !View.Card && !View.Nearby;
     double RecapHeight => HasRecap ? View.Recap.Count * 16 + 8 : 0;
@@ -172,7 +176,7 @@ public sealed partial class MeterPanel
         if (MeterLook.ShowTimer) { string t = MeterLook.Clock(View.Seconds); Say(t, 11, B(View.Live ? Styles.Ink : Styles.Soft), x, Bold); x += Text(t, 11, Brushes.White, Bold).Width + 8; }
         Say(MeterLook.Short(View.Dps), 12.5, B(accent), x, Bold); x += Text(MeterLook.Short(View.Dps), 12.5, Brushes.White, Bold).Width + 3;
         Say("DPS", 9, B(over ? "#E2E5EA" : Styles.Soft), x, Bold);
-        x += 28; PullTag(d, x);
+        x += 28; PullTag(d, x, PullLength(x, W - 82));
         }
         double bx = W - 6;
         foreach (var (glyph, act, isLock) in new (string, Action, bool)[] { (Folded ? "\uE922" : "\uE921", FoldClicked, false), ("\uE713", SettingsClicked, false), (MeterLook.Locked ? "\uE72E" : "\uE785", LockClicked, true), ("\uE81C", HistoryClicked, false) })

@@ -204,8 +204,8 @@ public sealed class Meter
         public double Seconds(int which, double now)
         {
             double a = which == All ? Start : From[which]; if (double.IsNaN(a)) return 1;
-            // Live, a few seconds without anyone's damage freeze the clock at the last hit (out of combat, a pause), so the DPS does not fall; it runs again with the next hit.
-            double b = Ended || which != All ? (which == All ? Last : To[which]) : (now - Last > Freeze ? Last : Math.Max(Last, now));
+            // Also live, up to the last hit: once the last enemy is down the time and the DPS stay as they will end, instead of the DPS falling until the fight closes and then jumping back.
+            double b = which == All ? Last : To[which];
             return Math.Max(1, b - a - (which == All || b >= Last ? Idle : 0));
         }
         public long Total(int which) { long s = 0; foreach (var f in People.Values) s += f.Damage[which]; return s; }
@@ -220,7 +220,7 @@ public sealed class Meter
     public Func<long, (long Hp, long Max)> LifeOf; public Func<long, int> MonsterOf;
     /// <summary>Whether a player is you; set by the world.</summary>
     public Func<long, bool> IsMe;
-    /// <summary>Seconds without damage after which the live clock stops.</summary>
+    /// <summary>Seconds without damage after which the buffs are no longer counted.</summary>
     public const double Freeze = 3;
     /// <summary>While the fight's boss is still there and alive (a phase change, the boss away or untouchable), the fight waits this long instead of <see cref="Pause"/>.</summary>
     public const double BossPause = 120;

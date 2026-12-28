@@ -52,6 +52,14 @@ public static class Modules
     /// <summary>Whether a set gives what was asked.</summary>
     public static bool Meets(Goal g, int[] totals) => g.Want switch { Want.Must or Want.Try => LevelOf(totals[g.Effect]) >= g.Level, Want.Have => totals[g.Effect] > 0, _ => true };
 
+    /// <summary>Score and points of a set without what is not a priority: neither its levels nor its points count. Left: the points that go to it.</summary>
+    public static (int Score, int Points, int Left) Useful(IEnumerable<Goal> goals, int[] totals)
+    {
+        Read(); var no = goals.Where(g => g.Want == Want.Ignore).Select(g => g.Effect).ToHashSet(); int score = 0, points = 0, left = 0;
+        for (int i = 0; i < totals.Length; i++) if (no.Contains(i)) left += totals[i]; else { points += totals[i]; if (LevelOf(totals[i]) is > 0 and var l) score += effects[i].Score[l - 1]; }
+        return (score + Link(points), points, left);
+    }
+
     // What goes first weighs more than all of what goes second, and that more than the modules already worn (0 to 5):
     // by score, 1000 each and 6 a point; by points, 16000 each and 6 a score. A point missing of a must weighs more than any of it.
     const int Most = 128, Missing = 2_500_000;
@@ -74,13 +82,14 @@ public static class Modules
             var v = t.V[i] = new int[Most]; if (i == n) continue; // the last one is for modules with fewer than three effects
             var g = goals.FirstOrDefault(x => x.Effect == i);
             int need = g == null ? 0 : g.Want == Want.Have ? 1 : g.Want is Want.Must or Want.Try ? Steps[g.Level - 1] : 0, cost = g?.Want == Want.Try ? Trying : Missing;
-            for (int p = 0; p < Most; p++) v[p] = (g?.Want == Want.Ignore || LevelOf(p) == 0 ? 0 : effects[i].Score[LevelOf(p) - 1] * Unit) + (g?.Want == Want.Ignore ? 0 : p * each) - Math.Max(0, need - p) * cost;
+            for (int p = 0; p < Most; p++) v[p] = (g?.Want == Want.Ignore || LevelOf(p) == 0 ? 0 : effects[i].Score[LevelOf(p) - 1] * Unit) + (g?.Want == Want.Ignore ? -p : p * each) - Math.Max(0, need - p) * cost;
         }
         int[] Make(Func<Module, int> f) => pool.Select(f).ToArray();
         t.E1 = Make(m => m.Parts.Length > 0 ? m.Parts[0].Effect : n); t.P1 = Make(m => m.Parts.Length > 0 ? m.Parts[0].Points : 0);
         t.E2 = Make(m => m.Parts.Length > 1 ? m.Parts[1].Effect : n); t.P2 = Make(m => m.Parts.Length > 1 ? m.Parts[1].Points : 0);
         t.E3 = Make(m => m.Parts.Length > 2 ? m.Parts[2].Effect : n); t.P3 = Make(m => m.Parts.Length > 2 ? m.Parts[2].Points : 0);
-        t.Sum = Make(m => m.Sum); t.Bonus = Make(m => worn.Contains(m.Uuid) ? 1 : 0);
+        var no = goals.Where(g => g.Want == Want.Ignore).Select(g => g.Effect).ToHashSet();
+        t.Sum = Make(m => m.Parts.Where(p => !no.Contains(p.Effect)).Sum(p => p.Points)); t.Bonus = Make(m => worn.Contains(m.Uuid) ? 1 : 0);
         return t;
     }
 
@@ -212,7 +221,7 @@ public static class Modules
         if (top != null && Measure(top.Select(i => pool[i])) is var high && !res.Any(r => r.Score == high.Score && r.Points == high.Points)) res.Add(high);
         // Those that have all that is a must; if none has it, only the closest ones.
         var full = res.Where(r => Short(goals, r.Totals) == 0).ToList(); if (full.Count > 0) res = full; else res = res.OrderBy(r => Short(goals, r.Totals)).Take(30).ToList();
-        return res.OrderBy(r => Short(goals, r.Totals)).ThenByDescending(r => byPoints ? r.Points : r.Score).ThenByDescending(r => byPoints ? r.Score : r.Points).ThenBy(r => r.Set.Count(m => !worn.Contains(m.Uuid))).Take(want).ToList();
+        return res.OrderBy(r => Short(goals, r.Totals)).ThenByDescending(r => Useful(goals, r.Totals) is var u && byPoints ? u.Points : u.Score).ThenByDescending(r => Useful(goals, r.Totals) is var u && byPoints ? u.Score : u.Points).ThenBy(r => Useful(goals, r.Totals).Left).ThenBy(r => r.Set.Count(m => !worn.Contains(m.Uuid))).Take(want).ToList();
     }
 
     /// <summary>Test: the best value trying every set. Only for small bags.</summary>
@@ -246,6 +255,15 @@ public static class Modules
         return (all, worn, slots);
     }
     public static void Save(string file, List<Module> all, List<long> worn, Dictionary<int, long> slots = null) => File.WriteAllLines(file, all.Select(m => string.Join("\t", m.Uuid, m.Config, worn.Contains(m.Uuid) ? 1 : 0, string.Join(",", m.Parts.Select(p => $"{Effects[p.Effect].Id}:{p.Points}"))) + (slots?.FirstOrDefault(x => x.Value == m.Uuid) is { Key: > 0 } s ? "\t" + s.Key : "")));
+
+    /// <summary>Test: the options for a list, "must|try|have|no:name:level,...", before (by the whole score) and now.</summary>
+    public static void TestList(string file, string list, string output)
+    {
+        var (all, worn) = Load(file); var goals = list.Split(',').Select(x => x.Split(':')).Select(x => new Goal(Effects.First(e => e.Name == x[1]).Index, x[0] == "must" ? Want.Must : x[0] == "try" ? Want.Try : x[0] == "have" ? Want.Have : Want.Ignore, x.Length > 2 ? int.Parse(x[2]) : 1)).ToList(); var o = new List<string>();
+        foreach (bool by in new[] { false, true }) { var now = Find(all, goals, worn, byPoints: by);
+        foreach (var (name, l) in new[] { ("by whole", now.OrderByDescending(r => by ? r.Points : r.Score).ToList()), ("now", now) }) { o.Add($"{name}, points first {by}: {l.Count}"); foreach (var x in l.Take(6)) { var u = Useful(goals, x.Totals); o.Add($"  {x.Score}/{x.Points} useful {u.Score}/{u.Points} left {u.Left} | " + string.Join(", ", x.Totals.Select((p, i) => (p, i)).Where(z => z.p > 0).OrderByDescending(z => z.p).Select(z => $"{Effects[z.i].Name} Lv{LevelOf(z.p)} ({z.p})"))); } } }
+        File.WriteAllLines(output, o);
+    }
 
     /// <summary>Test: the search against every set in small bags, and the whole bag with several requests.</summary>
     public static void Test(string file, string output)

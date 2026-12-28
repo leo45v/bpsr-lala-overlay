@@ -94,7 +94,8 @@ public partial class App
         if (!m.Gear.TryGetValue(id, out var x)) return (0, false);
         var mine = who == world.Me ? world.MyBuild.Pieces?.FirstOrDefault(p => p.Slot == slot && p.Config == id) : null;
         if (mine != null || !World.MyPiece.CanRise(slot, x.Gs)) return (World.MyPiece.Level(slot, x.Gs, mine?.Raised ?? 0), false);
-        int seen = m.Persons.TryGetValue(who, out var k) ? World.MyPiece.BreaksSeen(k.WeaponLook) : 0;
+        int look = m.Persons.TryGetValue(who, out var k) ? k.WeaponLook : 0; if (look == 0 && who == world.Me) look = world.MyWorn.Look;
+        int seen = World.MyPiece.BreaksSeen(look);
         return (World.MyPiece.Level(slot, x.Gs, seen), seen is 0 or 2);
     }
     /// <summary>Your character on the session card: name, class, level, ability score and gear level.</summary>
@@ -102,7 +103,7 @@ public partial class App
     {
         if (!m.Persons.TryGetValue(world.Me, out var k) || k.Name == "") return;
         v.MyName = k.Name; v.MyClass = k.Class; v.MyPower = k.Power; v.MyLevel = k.Level; v.MySeason = k.SeasonLevel;
-        if (k.Gear.Length > 0) v.MyGs = k.Gear.Sum(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
+        if (GearOf(m, k.Uuid) is { Length: > 0 } worn) v.MyGs = worn.Sum(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
     }
 
     // The ping, every 5 s while the meter is on screen: the game's own; if it is not known, a plain echo to its server, like the ping command.
@@ -248,7 +249,7 @@ public partial class App
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
-            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)));
+            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)) { Weapon = fight.Saved == null && MeterLook.ShowWeapon ? WeaponOf(m, p.Uuid == -1 ? me : p.Uuid) : default });
         }
     }
 
@@ -475,8 +476,8 @@ public partial class App
             (string, string, double, int)[] imgs = null;
             if (m.Seen.TryGetValue(k.Uuid, out var seen) && seen.Count > 0)
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - world.Now, 0, 300), i.Tier)).ToArray();
-            long gs = k.Gear.Length == 0 ? 0 : (long)k.Gear.Average(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
-            v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs) { Weapon = WeaponOf(m, k) });
+            var worn = GearOf(m, k.Uuid); long gs = worn.Length == 0 ? 0 : (long)worn.Average(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
+            v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs) { Weapon = WeaponOf(m, k.Uuid) });
         }
     }
 
@@ -555,10 +556,16 @@ public partial class App
     }
 
     /// <summary>The weapon of a player for their row: its level and its color.</summary>
-    (int Level, bool More, int Quality) WeaponOf(Meter m, Meter.Known k)
+    (int Level, bool More, int Quality) WeaponOf(Meter m, long u)
     {
-        int id = k.Gear.FirstOrDefault(g => g.Slot == 200).Id; if (id == 0 || !m.Gear.TryGetValue(id, out var x)) return default;
-        var (level, more) = LevelOf(m, k.Uuid, 200, id); return (level, more, x.Quality);
+        int id = GearOf(m, u).FirstOrDefault(g => g.Slot == 200).Id; if (id == 0 || !m.Gear.TryGetValue(id, out var x)) return default;
+        var (level, more) = LevelOf(m, u, 200, id); return (level, more, x.Quality);
+    }
+    /// <summary>What a player wears, as the game sent it; only for you, the last it sent when it has not said it yet since the app opened.</summary>
+    (int Slot, int Id)[] GearOf(Meter m, long u)
+    {
+        if (m.Persons.TryGetValue(u, out var k) && k.Gear.Length > 0) return k.Gear;
+        return u != 0 && u == world.Me && world.MyWorn.Gear is { } mine ? mine : Array.Empty<(int, int)>();
     }
 
     void AddGear(Meter m, long u, DetailData d)
@@ -677,6 +684,7 @@ public partial class App
                 }
                 box.Children.Add(new Border { Height = 1, Background = Hex(Styles.Line), Margin = new Thickness(0, 4, 0, 4) });
                 box.Children.Add(Line(T("Imagines y su enfriamiento", "Imagines and their cooldown"), Flag(MeterLook.ShowImagines, x => MeterLook.ShowImagines = x)));
+                box.Children.Add(Line(T("Nivel del arma en pelea", "Weapon level in a fight"), Flag(MeterLook.ShowWeapon, x => MeterLook.ShowWeapon = x), T("En la lista, al lado del nombre, solo si hay espacio.", "In the list, next to the name, only if there is room.")));
                 box.Children.Add(Line(T("Puesto (1, 2, 3…) en raid", "Rank (1, 2, 3…) in raids"), Flag(MeterLook.ShowRank, x => MeterLook.ShowRank = x)));
                 break;
             case 2:
@@ -796,23 +804,31 @@ public partial class App
         box.Children.Add(new ScrollViewer { Content = list, MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
     }
 
+    /// <summary>The buttons that delete saved fights, by age or all: each says how many days it would delete, and asks first.</summary>
+    UIElement DeleteFights(Action again)
+    {
+        var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var (n, d) in new[] { (T("Borrar más de 7 días", "Delete older than 7 days"), 7), (T("Borrar más de 30 días", "Delete older than 30 days"), 30), (T("Borrar todo", "Delete all"), 0) })
+        {
+            int many = MeterHistory.Older(d); string days = many == 1 ? T("1 día", "1 day") : T($"{many} días", $"{many} days");
+            var b = MakeButton(n + (many == 0 ? T("  ·  no hay", "  ·  none") : $"  ·  {days}"), (_, _) =>
+            {
+                string ask = d == 0 ? T($"¿Borrar todas las peleas guardadas ({days})?", $"Delete all saved fights ({days})?") : T($"¿Borrar las peleas de hace más de {d} días ({days})?", $"Delete the fights older than {d} days ({days})?");
+                if (MessageBox.Show(ask + T(" No se puede deshacer.", " It cannot be undone."), "Lala Overlay", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                MeterHistory.Forget(d); pullsRead.Clear(); histDelete = false; ListSaved(); again();
+            });
+            if (many == 0) { b.IsEnabled = false; b.Opacity = .45; }
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
     /// <summary>The saved fights: how much they take, delete by age or all, and open one in the meter.</summary>
     void HistoryTab(StackPanel box, Action again)
     {
         var (days, bytes) = MeterHistory.Size();
         box.Children.Add(new TextBlock { Text = T($"Peleas guardadas en disco: {days} días, {bytes / 1024.0:0} KB. No ocupan memoria: solo se leen al abrir una.", $"Fights saved on disk: {days} days, {bytes / 1024.0:0} KB. They take no memory: one is only read when opened."), FontSize = 12.5, Foreground = Hex(Styles.Ink), TextWrapping = TextWrapping.Wrap });
-        var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 6) };
-        foreach (var (n, d) in new[] { (T("Borrar más de 7 días", "Delete older than 7 days"), 7), (T("Más de 30 días", "Older than 30 days"), 30), (T("Borrar todo", "Delete all"), 0) })
-        {
-            var b = new Button { Content = n, Margin = new Thickness(0, 0, 8, 6), Padding = new Thickness(10, 4, 10, 5) };
-            b.Click += (_, _) =>
-            {
-                if (d == 0 && MessageBox.Show(T("¿Borrar todas las peleas guardadas? No se puede deshacer.", "Delete all saved fights? It cannot be undone."), "Lala Overlay", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-                MeterHistory.Forget(d); again();
-            };
-            row.Children.Add(b);
-        }
-        box.Children.Add(row);
+        box.Children.Add(DeleteFights(again));
         var save = Switch(World.SaveFights, x => { World.SaveFights = x; MeterLook.SaveFights = x; MeterLook.Save(); });
         box.Children.Add(Spread(new TextBlock { Text = T("Guardar las peleas", "Save fights"), FontSize = 12.5, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center }, save));
         box.Children.Add(Caption(T("Últimas peleas", "Latest fights"), 12));
@@ -846,7 +862,7 @@ public partial class App
             string Ults(Meter m, Meter.Fight f, long u) => string.Join(" ", (app.Details(m, u, f)?.Ults?.Invoke() ?? Array.Empty<Sigils.Cast>()).Select(c => $"{c.At:0.0}s:{c.Count}{(c.AtLeast ? "+" : "")}:{c.Damage}:{c.Best}"));
             w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ults.txt"), m.Past.Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<Meter.Fight>() : MeterHistory.List().Select(MeterHistory.Load).Where(f => f != null)).SelectMany(f => f.People.Where(q => q.Value.Pressed.Any(x => x.Skill == Sigils.Ult)).Select(q => $"{f.Start:0} {q.Key} {Ults(m, f, q.Key)}"))); return 0; });
         }
-        var v = new MeterView(); w.ReadMeter(m => { app.Fill(m, v); return 0; });
+        { var ar = Environment.GetCommandLineArgs(); if (Array.IndexOf(ar, "--width") is >= 0 and var wi && wi + 1 < ar.Length) MeterLook.Widths[0] = double.Parse(ar[wi + 1]); if (ar.Contains("--no-gear")) w.ReadMeter(m => { if (m.Persons.TryGetValue(w.Me, out var own)) { own.Gear = Array.Empty<(int, int)>(); own.WeaponLook = 0; } return 0; }); if (ar.Contains("--no-gear")) w.ReloadMine(); } var v = new MeterView(); w.ReadMeter(m => { app.Fill(m, v); return 0; });
         // Ask for the icons first (they load in the background) and give them a moment.
         DetailData top = v.Rows.Count > 0 ? w.ReadMeter(m => app.Details(m, v.Rows[0].Uuid)) : null;
         foreach (var r in v.Rows) foreach (var im in r.Imagines ?? Array.Empty<(string, string, double, int)>()) IconStore.Get(im.Item1);
@@ -899,6 +915,28 @@ public partial class App
         MeterLook.RaidLayout = 0;
         for (int s = 0; s < 4; s++) { MeterLook.Style = s; var p = new MeterPanel { View = MeterPanel.Sample() }; p.Refresh(); Save(p, $"medidor-{looks[s]}.png"); }
         MeterLook.Style = 0;
+        // The top line at several widths, with everything that can be on it: nothing may land on anything else.
+        {
+            double was = MeterLook.Widths[0]; var grid = new WrapPanel { Width = 1330 };
+            foreach (double w in new[] { 300.0, 315, 340, 380, 420 }) for (int k = 0; k < 6; k++)
+            {
+                MeterLook.Widths[0] = w; var v = MeterPanel.Sample(); v.Rows.RemoveRange(1, v.Rows.Count - 1); v.Dps = 12_700_000; v.Total = 607_000_000; v.Seconds = k == 5 ? 754 : 47; v.Ping = k == 1 ? 1114 : 114; v.Fps = 115;
+                v.Live = k is 2 or 5; v.Old = !v.Live && k != 4; v.Pull = k == 3 ? 0 : k == 1 ? 12 : 5; v.Won = k is 0; v.Wipes = k is 1 or 5 ? 11 : k == 2 ? 1 : 0; v.Kills = k == 5 ? 2 : 0; if (k == 4) { v.Fight = 0; v.LiveDps = 12_300_000; }
+                // Drawn now: the width is shared by all of them.
+                var p = new MeterPanel { View = v }; p.Refresh(); p.Measure(new Size(2000, 2000)); p.Arrange(new Rect(p.DesiredSize)); p.UpdateLayout();
+                var shot = new RenderTargetBitmap((int)(p.ActualWidth * 1.5), 72, 144, 144, PixelFormats.Pbgra32); shot.Render(p);
+                grid.Children.Add(new Image { Source = shot, Width = p.ActualWidth, Height = 48, Margin = new Thickness(0, 0, 10, 8) });
+            }
+            // The rows at those widths, with the weapon where it fits.
+            var lists = new WrapPanel { Width = 1200 };
+            foreach (double w in new[] { 300.0, 330, 340, 380, 460 })
+            {
+                MeterLook.Widths[0] = w; var p = new MeterPanel { View = MeterPanel.Sample() }; p.Refresh(); p.Measure(new Size(2000, 2000)); p.Arrange(new Rect(p.DesiredSize)); p.UpdateLayout();
+                var shot = new RenderTargetBitmap((int)(p.ActualWidth * 1.5), (int)(p.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32); shot.Render(p); lists.Children.Add(new Image { Source = shot, Width = p.ActualWidth, Height = p.ActualHeight, Margin = new Thickness(0, 0, 10, 10) });
+            }
+            Save(lists, "armas.png");
+            MeterLook.Widths[0] = was; Save(grid, English ? "cabeceras-en.png" : "cabeceras.png");
+        }
         // Each arrangement, with a party and with a raid.
         string[] arrangements = { "lista", "grupos", "compacto", "barras", "tabla", "linea" };
         for (int s = 0; s < 6; s++)
@@ -926,6 +964,7 @@ public partial class App
               var op = new MeterPanel { Force = form, View = mv }; op.Refresh(); Save(op, $"abierto-{form}-{kind}.png");
           }
           MeterLook.Style = 0; MeterLook.Locked = false; }
+        PastTest(folder);
         var h = new MeterPanel { View = MeterPanel.Sample() }; h.View.ShowHistory = true; h.View.Fight = -1;
         h.View.History.AddRange(new[] { ("Lampsis", DateTime.Now.AddMinutes(-4), 222.0, 247300.0, 0, "", ""), ("Lampsis: Polar Night", DateTime.Now.AddMinutes(-11), 114.0, 191200.0, 1, "", ""), ("Lampsis: Midnight Sun", DateTime.Now.AddMinutes(-19), 248.0, 123400.0, 2, "", ""), ("", DateTime.Now.AddMinutes(-25), 42.0, 64700.0, 3, "", "") });
         h.Refresh(); Save(h, "medidor-historial.png");

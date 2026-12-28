@@ -16,6 +16,7 @@ public partial class App
 {
     const int HistoryPage = 11;
     Action<bool> historyShown;
+    bool histDelete = Environment.GetCommandLineArgs().Contains("--history-delete"); // the delete buttons are open
     int histTab; HistRun histRun; MeterHistory.Entry histFight; readonly HashSet<string> histOpen = new();
     Meter histNames; internal static (int Run, bool Fight)? histPick; internal static string sharePhoto; // names of places, monsters and skills; let go when the page is hidden
     static readonly string Good = "#43D17A", Bad = "#FF6B5E", Grey = "#6E737C";
@@ -87,8 +88,18 @@ public partial class App
         if (histNight != null) { NightPage(page, all, again); return page; }
         if (histRun != null) { HistRunPage(page, again); return page; }
 
-        page.Children.Add(new TextBlock { Text = T("Historial de combates", "Fight history"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
+        var name = new TextBlock { Text = T("Historial de combates", "Fight history"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center };
+        if (all.Count == 0) page.Children.Add(name);
+        else { var erase = MakeButton(histDelete ? T("Cerrar", "Close") : T("Borrar peleas", "Delete fights"), (_, _) => { histDelete = !histDelete; again(); }); erase.Margin = new Thickness(0); page.Children.Add(Spread(name, erase)); }
         page.Children.Add(new TextBlock { Text = T("Tus partidas guardadas: cada mazmorra con sus jefes y sus intentos, y cada combate con su gráfico, el grupo y las habilidades.", "Your saved runs: each dungeon with its bosses and attempts, and each fight with its chart, the group and the skills."), FontSize = 12.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12) });
+        if (histDelete && all.Count > 0)
+        {
+            var (days, bytes) = MeterHistory.Size(); var s = new StackPanel();
+            s.Children.Add(Txt(T("¿Qué quieres borrar?", "What do you want to delete?"), 13.5, bold: true));
+            s.Children.Add(Txt(T($"Tienes {days} {(days == 1 ? "día" : "días")} de peleas guardadas ({bytes / 1048576.0:0.0} MB). Siempre te pregunta antes de borrar.", $"You have {days} {(days == 1 ? "day" : "days")} of saved fights ({bytes / 1048576.0:0.0} MB). It always asks before deleting."), 12, Styles.Soft));
+            s.Children.Add(DeleteFights(again));
+            page.Children.Add(new Border { Child = s, Padding = new Thickness(14, 11, 14, 5), Margin = new Thickness(0, 0, 0, 12), CornerRadius = new CornerRadius(8), Background = Hex("#1A1B1F"), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1) });
+        }
         page.Children.Add(Segmented(new[] { T("Partidas de mazmorra", "Dungeon runs"), T("Combates contra jefes", "Boss fights"), T("Todos los combates", "All fights"), T("Mejores marcas", "Best records"), T("Progreso por jefe", "Boss progress"), T("Muñeco", "Dummy") }, histTab, i => { histTab = i; again(); }));
         var body = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         page.Children.Add(body);

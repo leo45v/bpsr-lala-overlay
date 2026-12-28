@@ -456,13 +456,14 @@ public partial class App : Application
     public static void Main(string[] a)
     {
         World.AlwaysShield = a.Contains("--shield"); if (a.Contains("--english")) English = true; if (a.Contains("--spanish")) English = false; World.WatchTeammate = a.Contains("--replay") && a.Contains("--teammate");
-        if (a.Length > 1 && a[0] == "--replay") { World.SaveMine = false; int fo = Array.IndexOf(a, "--follow"); if (fo > 0) World.FollowTest = new(); Replay.Execute(a); if (fo > 0) File.WriteAllLines(a[fo + 1], World.FollowTest); return; }
+        if (a.Length > 1 && a[0] == "--replay") { World.SaveMine = false; if (Array.IndexOf(a, "--mine-folder") is >= 0 and var mf && mf + 1 < a.Length) { World.MineFolder = a[mf + 1]; World.SaveMine = true; } int fo = Array.IndexOf(a, "--follow"); if (fo > 0) World.FollowTest = new(); Replay.Execute(a); if (fo > 0) File.WriteAllLines(a[fo + 1], World.FollowTest); return; }
         if (a.Length > 1 && a[0] == "--test-disguise") { Replay.Disguises(a[1]); return; }
         if (a.Length > 1 && a[0] == "--meter-photos") { if (Array.IndexOf(a, "--icons-from") is >= 0 and var mi && mi + 1 < a.Length) IconStore.Origin = a[mi + 1]; TestExtras(a); MeterPhotos(a[1]); return; }
         if (Array.IndexOf(a, "--history-from") is >= 0 and var hf && hf + 1 < a.Length) MeterHistory.FolderOverride = a[hf + 1];
         if (Array.IndexOf(a, "--history-run") is >= 0 and var hr && hr + 1 < a.Length) histPick = (int.Parse(a[hr + 1]), a.Contains("--history-fight")); if (Array.IndexOf(a, "--share") is >= 0 and var sh && sh + 1 < a.Length) sharePhoto = a[sh + 1]; if (Array.IndexOf(a, "--fight-tab") is >= 0 and var ft && ft + 1 < a.Length) fightTab = int.Parse(a[ft + 1]); // test pictures of the history
         if (Array.IndexOf(a, "--history-show") is >= 0 and var hs && hs + 1 < a.Length) histShow = a[hs + 1];
         if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
+        if (a.Length > 3 && a[0] == "--test-list") { Modules.TestList(a[1], a[2].Replace('_', ' '), a[3]); return; }
         if (a.Length > 2 && a[0] == "--test-modules") { Modules.Test(a[1], a[2]); return; }
         if (Array.IndexOf(a, "--modules-from") is >= 0 and var mo && mo + 1 < a.Length) World.ModulesFrom = a[mo + 1]; if (Array.IndexOf(a, "--modules-do") is >= 0 and var md && md + 1 < a.Length) modulesDo = a[md + 1]; // test pictures of the modules page
         if (a.Length > 1 && a[0] == "--test-dummy") { Replay.TestDummy(a[1]); return; }
@@ -475,7 +476,14 @@ public partial class App : Application
             try { if (n != null) { Updater.Install(n, a[1]).Wait(); r += ", installed"; } } catch (Exception x) { r += ", error " + x.GetBaseException().Message; }
             File.WriteAllText(Path.Combine(a[1], "result.txt"), r); return;
         }
-        if (Array.IndexOf(a, "--after") is >= 0 and var q && q + 1 < a.Length && int.TryParse(a[q + 1], out int previous)) try { Process.GetProcessById(previous).WaitForExit(15000); } catch { }
+        if (a.Length > 1 && a[0] == "--test-update-open") // folder: the whole update, with the return to the previous version when the new one does not open
+        {
+            var n = Updater.Search().Result; string r = "current " + Updater.Current + ", new " + (n?.Version.ToString() ?? "no");
+            try { if (n != null) { Updater.InstallAndOpen(n, a[1], new[] { "--test-opened", a[1] }).Wait(); r += ", opened"; } } catch (Exception x) { r += ", " + x.GetBaseException().GetType().Name + " " + (x.InnerException as Updater.DidNotOpen)?.Message; }
+            File.WriteAllText(Path.Combine(a[1], "result.txt"), r); return;
+        }
+        if (Array.IndexOf(a, "--after") is >= 0 and var q && q + 1 < a.Length && int.TryParse(a[q + 1], out int previous)) { Updater.SayRunning(previous); try { Process.GetProcessById(previous).WaitForExit(15000); } catch { } }
+        if (a.Length > 1 && a[0] == "--test-opened") { File.WriteAllText(Path.Combine(a[1], "opened.txt"), Updater.Current.ToString()); return; }
         if (a.Length > 5 && a[0] == "--test-glide") { MeterPanel.TestGlide(a[1], int.Parse(a[2]), int.Parse(a[3]), a[4] == "1", a[5] == "1"); return; }
         bool photo = a.Length > 1 && a[0] == "--photo";
         using var mx = TakeTurn(photo ? "LalaOverlayPhoto" : "LalaOverlayBPSR", out bool only);
@@ -612,14 +620,14 @@ public partial class App : Application
         Pulse(0);
         // Checks for a new version on startup and every ten minutes (a file of a few letters).
         var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
-        updateTimer.Tick += async (_, _) => { if (fresh != null || searching) return; var found = await Updater.Search(); if (fresh != null) return; fresh = found; if (fresh != null) { ShowUpdate(); NotifyUpdate(); } };
+        updateTimer.Tick += async (_, _) => { if (fresh != null || searching) return; var found = await Updater.Search(); if (fresh != null) return; fresh = found; if (fresh != null) { ShowUpdate(); if (!WasBlocked(fresh)) NotifyUpdate(); } };
         updateTimer.Start();
         // On opening, a new version installs itself right away (outside dungeons and raids): nobody has to notice the notice.
         panel.Loaded += async (_, _) =>
         {
             var found = await Updater.Search(); fresh ??= found; ShowUpdate();
-            if (fresh != null && !World.IsDungeon(world.Scene) && !World.IsRaid(world.Scene) && !a.Contains("--no-auto-update")) ApplyUpdate();
-            else if (fresh != null) NotifyUpdate();
+            if (fresh != null && !World.IsDungeon(world.Scene) && !World.IsRaid(world.Scene) && !a.Contains("--no-auto-update") && !WasBlocked(fresh)) ApplyUpdate();
+            else if (fresh != null && !WasBlocked(fresh)) NotifyUpdate();
         };
         if (a.Length > 1 && a[0] == "--photo") // test: picture of the window, taken off screen
         {
@@ -647,7 +655,7 @@ public partial class App : Application
         ((UIElement)updateText.Parent).Visibility = fresh != null ? Visibility.Visible : Visibility.Collapsed;
         if (fresh == null) return;
         bool inside = World.IsDungeon(world.Scene) || World.IsRaid(world.Scene);
-        updateText.Text = installing ? T("Actualizando...", "Updating...") : failure ?? (T("Hay una versión nueva", "A new version is available") + $" ({fresh.Version})" + (inside ? T(". Podrás instalarla al salir de la mazmorra.", ". You can install it after leaving the dungeon.") : ""));
+        updateText.Text = installing ? T("Actualizando...", "Updating...") : failure ?? (WasBlocked(fresh) ? BlockedText() : T("Hay una versión nueva", "A new version is available") + $" ({fresh.Version})" + (inside ? T(". Podrás instalarla al salir de la mazmorra.", ". You can install it after leaving the dungeon.") : ""));
         updateButton.IsEnabled = !installing && !inside; updateButton.Opacity = updateButton.IsEnabled ? 1 : .45;
     }
 
@@ -700,11 +708,20 @@ public partial class App : Application
     }
     void OpenForUpdate(object _, EventArgs __) => Dispatcher.Invoke(() => { FromTray(); ApplyUpdate(); });
 
+    /// <summary>The version Windows did not let open here: it is not installed again by itself, only with the button.</summary>
+    static readonly string BlockedFile = Path.Combine(SettingsFolder, "bloqueada.txt");
+    static bool WasBlocked(Updater.Release n) { try { return File.ReadAllText(BlockedFile).Trim() == n.Version.ToString(); } catch { return false; } }
+    static string BlockedText() => T("Windows no dejó abrir la versión nueva. Lala volvió sola a la que tenías, y puedes seguir usándola. Si quieres, prueba otra vez en unos días.", "Windows did not let the new version open. Lala went back to the one you had, and you can keep using it. If you want, try again in a few days.");
     async void ApplyUpdate()
     {
         if (installing || fresh == null) return;
         installing = true; failure = null; ShowUpdate();
-        try { await Updater.Install(fresh, AppContext.BaseDirectory); Updater.Relaunch(AppContext.BaseDirectory, startArgs); Quit(); }
+        try { await Updater.InstallAndOpen(fresh, AppContext.BaseDirectory, startArgs); Quit(); }
+        catch (Updater.DidNotOpen x)
+        {
+            try { File.WriteAllText(BlockedFile, fresh.Version.ToString()); File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} update {fresh.Version}\n{x}\n\n"); } catch { }
+            installing = false; failure = BlockedText(); ShowUpdate();
+        }
         catch (Exception x) { try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} update\n{x}\n\n"); } catch { } installing = false; failure = x is UnauthorizedAccessException ? T("Windows no deja cambiar los archivos en esta carpeta. Cierra la app, muévela a otra carpeta (por ejemplo, Documentos) y ábrela de nuevo.", "Windows does not allow changing the files in this folder. Close the app, move it to another folder (for example, Documents) and open it again.") : T("No se pudo actualizar. La versión que tienes sigue funcionando; prueba más tarde.", "The update failed. Your current version still works; try again later."); ShowUpdate(); }
     }
 
@@ -1900,10 +1917,12 @@ static class Replay
         if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = saveTo != null; MeterHistory.FolderOverride = saveTo; World.SaveNow = true; m.MeterOn = true; App.TestExtras(Environment.GetCommandLineArgs()); m.MarkBoss = MeterLook.BossMarks; m.ChangeMeter(x => x.Audit = new()); }
         double first = 0; var args = Environment.GetCommandLineArgs(); double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
         var fallen = args.Contains("--fallen") ? new StringWriter() : null; var fallenNow = new Dictionary<long, bool>(); var struckNow = new Dictionary<long, double>(); var fallenAt = new Dictionary<long, double>(); int struckLit = 0; // test: who goes gray in the meter and when
+        var pace = args.Contains("--pace") ? new StringWriter() : null; double paceAt = 0; if (pace != null) World.GearLog = new();
         void Observe(double t)
         {
             m.Clock = () => t;
             if (first == 0) first = t;
+            if (pace != null) m.ReadMeter(x => { if (x.Now is { Ended: false } pf && pf.Total(Meter.All) > 0 && t - paceAt >= .2) { paceAt = t; pace.WriteLine(FormattableString.Invariant($"{pf.Start:0.00};{t - pf.Start:0.00};{t - pf.Last:0.00};{pf.Seconds(Meter.All, t):0.00};{pf.Total(Meter.All)};{pf.Idle:0.00};{pf.People.Count}")); } return 0; }); // test: the live clock of the fight, five times a second
             if (fallen != null) m.ReadMeter(x => { if (x.Now is { } nf) foreach (var p in nf.People.Values) { bool on = m.IsFallen(nf, p); if (p.StruckAt > struckNow.GetValueOrDefault(p.Uuid)) { struckNow[p.Uuid] = p.StruckAt; if (on && fallenNow.GetValueOrDefault(p.Uuid)) fallen.WriteLine($"{t - first:0.0} HIT WHILE GRAY {p.Name} {p.Uuid} | since {t - fallenAt.GetValueOrDefault(p.Uuid):0.0}"); else struckLit++; } if (fallenNow.GetValueOrDefault(p.Uuid) == on) continue; fallenNow[p.Uuid] = on; fallenAt[p.Uuid] = t; fallen.WriteLine($"{t - first:0.0} {(on ? "GRAY " : "color")} {p.Name} {p.Uuid} | {m.StateOf(p.Uuid)} | down {p.Down} deaths {p.Deaths} ended {nf.Ended}"); } return 0; });
             if (liveAt > 0 && t - first > liveAt) { App.MeterReplayPhoto(m, meterOut); Environment.Exit(0); } // test: the meter in the middle of a fight
             if (tracked != null && t0 != 0 && (int)(t - t0) != trackSecond)
@@ -1959,6 +1978,7 @@ static class Replay
             string mine = "my build: " + (myP == null ? "none" : string.Join("\n  ", myP.Select(x => $"slot {x.Slot} cfg {x.Config} refine {x.Refine} perf {x.Perfection}/{x.MaxPerfection} sigil {x.Sigil} lv {x.SigilLevel} attrs {string.Join(",", x.Attrs.Select(q => $"{q.Kind}{(q.School ? "s" : "")}:{q.Id}@{q.Roll}"))}"))) + "\nemblem: " + (myE == null ? "none" : string.Join(",", myE)) + "\n";
             string report = mine + m.GearReport() + m.ReadMeter(x => $"players seen {x.Persons.Count}, with gear {x.Persons.Values.Count(k => k.Gear.Length > 0)}, with imagines {x.Persons.Values.Count(k => k.Imagines.Length > 0)}\n" + string.Join("\n", x.Persons.Values.Take(12).Select(k => $"  {k.Name} power {k.Power} gear {k.Gear.Length} gs {(k.Gear.Length > 0 ? k.Gear.Average(g => x.Gear.TryGetValue(g.Id, out var q) ? q.Gs : 0) : 0):0} imagines {string.Join(", ", k.Imagines.Select(i => (x.Imagines.TryGetValue(i.Id, out var n) ? n.Name : i.Id.ToString()) + " T" + i.Tier))}")) + "\n" + MeterReport.Text(x)) + m.TeamReport;
             if (fallen != null) File.WriteAllText(Path.Combine(meterOut, "fallen.txt"), fallen + $"hits in full: {struckLit}\n");
+            if (pace != null) { File.WriteAllText(Path.Combine(meterOut, "pace.txt"), pace.ToString()); File.WriteAllText(Path.Combine(meterOut, "gear.txt"), World.GearLog.ToString()); }
             App.MeterReplayPhoto(m, meterOut);
             long withAudit = GC.GetTotalMemory(true);
             m.ChangeMeter(x => x.Audit = null); long withMeter = GC.GetTotalMemory(true);
