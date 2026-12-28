@@ -35,7 +35,7 @@ public static class Tracking
     {
         public string Name = "Barra 1"; public int Tracks = 2; public bool Bars, Round, Vertical, HideOnCooldown, Visible = true;
         /// <summary>Icons in each line before starting another (0: all in one), the time over the icon and not below it, and a missing buff keeps its place, dimmed.</summary>
-        public int Columns; public bool Inside, Keep; /* how an icon shows that it runs out: TrackPanel.EndingNames */ public int Ending;
+        public int Columns; public bool Inside, Keep, Rings, NoTime; /* how an icon shows that it runs out: TrackPanel.EndingNames */ public int Ending;
         /// <summary>What is behind: its color and how solid (0 to 100; -1: as always, dark behind icons and nothing behind bars).</summary>
         public string Back = Dark; public int Solid = -1; public const string Dark = "#101216";
         public int Behind => Solid >= 0 ? Solid : Bars ? 0 : 72;
@@ -84,14 +84,14 @@ public static class Tracking
     public static readonly Dictionary<int, int> LastSpec = new();
 
     // Lines: "on", "during", "last", then P;class;active, Q;name for each preset, R;... for each bar of it and I;... for each item (the name last, it may have ';').
-    public static void Load()
+    public static void Load(string[] from = null)
     {
         try
         {
             Profiles.Clear(); LastSpec.Clear();
             Profile prof = null; List<Bar> bars = null; Bar bar = null;
             double D(string s, double d) => double.TryParse(s, NumberStyles.Float, Inv, out double v) ? v : d;
-            foreach (var l in File.ReadAllLines(File_))
+            foreach (var l in from ?? File.ReadAllLines(File_))
             {
                 var p = l.Split(';');
                 switch (p[0])
@@ -103,31 +103,55 @@ public static class Tracking
                     case "Q" when prof != null: var pr = new Preset { Name = l.Split(';', 2)[1] }; pr.Bars.Clear(); prof.Presets.Add(pr); bars = pr.Bars; bar = null; break;
                     case "U" when prof?.Presets.Count > 0 && p.Length > 1: prof.Presets[^1].Spec = int.TryParse(p[1], out int us) ? us : 0; break;
                     case "W" when p.Length > 2 && int.TryParse(p[1], out int wc) && int.TryParse(p[2], out int wsp): LastSpec[wc] = wsp; break;
-                    case "R" when bars != null && p.Length >= 14:
-                        var q = l.Split(';', 14);
-                        bars.Add(bar = new Bar { Tracks = (int)D(q[1], 2), Bars = q[2] == "1", Round = q[3] == "1", Vertical = q[4] == "1", HideOnCooldown = q[5] == "1", Visible = q[6] != "0", Size = Math.Clamp(D(q[7], 40), 20, 80), Spacing = Math.Clamp(D(q[8], 4), 0, 24), Opacity = Math.Clamp(D(q[9], 1), .2, 1), Left = D(q[10], double.NaN), Top = D(q[11], double.NaN), Zoom = Math.Clamp(D(q[12], 1), .5, 2.5), Name = q[13] });
-                        break;
-                    case "X" when bar != null && p.Length >= 6: bar.Columns = Math.Clamp((int)D(p[1], 0), 0, 18); bar.Inside = p[2] == "1"; bar.Keep = p[3] == "1"; bar.Back = Stats.ValidColor(p[4]) ?? Bar.Dark; bar.Solid = Math.Clamp((int)D(p[5], -1), -1, 100); bar.Ending = p.Length > 6 ? Math.Clamp((int)D(p[6], 0), 0, 5) : 0; break;
-                    case "O" when bar != null && p.Length > 1: bar.Only = l.Split(';', 2)[1]; break;
-                    case "J" when bar?.Items.Count > 0: bar.Items[^1].SayBefore = false; break;
-                    case "K" when bar?.Items.Count > 0: bar.Items[^1].Alias = l.Split(';', 2)[^1].Trim(); break;
-                    case "I" when bar != null && p.Length >= 10:
-                        var r = l.Split(';', 10);
-                        if (int.TryParse(r[2], out int id)) bar.Items.Add(new Item { Kind = r[1] == "S" ? 'S' : 'B', Id = id, Charges = (int)D(r[3], 1), WarnBefore = (int)D(r[4], 0), OnGain = r[5] == "1", OnLoss = r[6] == "1", OnReady = r[7] == "1", SayBefore = D(r[4], 0) > 0, Icon = r[8], Name = r[9] });
-                        break;
+                    default: if (bars != null) ReadBar(l, bars, ref bar); break;
                 }
             }
         }
         catch { }
         foreach (var it in Profiles.Values.SelectMany(p => p.Presets).SelectMany(p => p.Bars).SelectMany(b => b.Items))
             if (it.Id == Sigils.Id) it.Name = Sigils.Name; else if (it.Id == Sigils.LastId) it.Name = Sigils.LastName; // in the language of now
-            else if (!it.IsSkill && Catalog.Clearer.TryGetValue(it.Id, out var better)) { it.Name = better.Name; if (better.Icon != "") it.Icon = better.Icon; }
+            else if (!it.IsSkill && (Catalog.Clearer.TryGetValue(it.Id, out var better) || Catalog.Wind.TryGetValue(it.Id, out better))) { it.Name = better.Name; if (better.Icon != "") it.Icon = better.Icon; }
         foreach (var prof in Profiles.Values) { if (prof.Presets.Count == 0) prof.Presets.Add(new()); foreach (var pr in prof.Presets) if (pr.Bars.Count == 0) pr.Bars.Add(new()); }
+    }
+    /// <summary>One line of a bar: R starts one; the others say more of the last.</summary>
+    internal static void ReadBar(string l, List<Bar> bars, ref Bar bar)
+    {
+        static double D(string s, double d) => double.TryParse(s, NumberStyles.Float, Inv, out double v) ? v : d;
+        var p = l.Split(';');
+        switch (p[0])
+        {
+            case "R" when p.Length >= 14:
+                var q = l.Split(';', 14);
+                bars.Add(bar = new Bar { Tracks = (int)D(q[1], 2), Bars = q[2] == "1", Round = q[3] == "1", Vertical = q[4] == "1", HideOnCooldown = q[5] == "1", Visible = q[6] != "0", Size = Math.Clamp(D(q[7], 40), 20, 80), Spacing = Math.Clamp(D(q[8], 4), 0, 24), Opacity = Math.Clamp(D(q[9], 1), .2, 1), Left = D(q[10], double.NaN), Top = D(q[11], double.NaN), Zoom = Math.Clamp(D(q[12], 1), .5, 2.5), Name = q[13] });
+                break;
+            case "X" when bar != null && p.Length >= 6: bar.Columns = Math.Clamp((int)D(p[1], 0), 0, 18); bar.Inside = p[2] == "1"; bar.Keep = p[3] == "1"; bar.Back = Stats.ValidColor(p[4]) ?? Bar.Dark; bar.Solid = Math.Clamp((int)D(p[5], -1), -1, 100); bar.Ending = p.Length > 6 ? Math.Clamp((int)D(p[6], 0), 0, 5) : 0; bar.Rings = p.Length > 7 && p[7] == "1"; bar.NoTime = p.Length > 8 && p[8] == "1"; break;
+            case "O" when bar != null && p.Length > 1: bar.Only = l.Split(';', 2)[1]; break;
+            case "J" when bar?.Items.Count > 0: bar.Items[^1].SayBefore = false; break;
+            case "K" when bar?.Items.Count > 0: bar.Items[^1].Alias = l.Split(';', 2)[^1].Trim(); break;
+            case "I" when bar != null && p.Length >= 8:
+                var r = l.Split(';', 10);
+                if (int.TryParse(r[2], out int id)) bar.Items.Add(new Item { Kind = r[1] == "S" ? 'S' : 'B', Id = id, Charges = (int)D(r[3], 1), WarnBefore = (int)D(r[4], 0), OnGain = r[5] == "1", OnLoss = r[6] == "1", OnReady = r[7] == "1", SayBefore = D(r[4], 0) > 0, Icon = r.Length > 8 ? r[8] : "", Name = r.Length > 9 ? r[9] : "" });
+                break;
+        }
+    }
+    /// <summary>A bar as lines of the file.</summary>
+    internal static List<string> Lines(Bar b)
+    {
+        string F(double v) => v.ToString(Inv); var o = new List<string>();
+        o.Add($"R;{b.Tracks};{(b.Bars ? 1 : 0)};{(b.Round ? 1 : 0)};{(b.Vertical ? 1 : 0)};{(b.HideOnCooldown ? 1 : 0)};{(b.Visible ? 1 : 0)};{F(b.Size)};{F(b.Spacing)};{F(b.Opacity)};{F(b.Left)};{F(b.Top)};{F(b.Zoom)};{b.Name}");
+        if (b.Rings || b.NoTime || b.Ending > 0 || b.Columns > 0 || b.Inside || b.Keep || b.Solid >= 0 || b.Back != Bar.Dark) o.Add($"X;{b.Columns};{(b.Inside ? 1 : 0)};{(b.Keep ? 1 : 0)};{b.Back};{b.Solid};{b.Ending};{(b.Rings ? 1 : 0)};{(b.NoTime ? 1 : 0)}");
+        if (b.Only != "") o.Add("O;" + b.Only);
+        foreach (var i in b.Items) { o.Add($"I;{i.Kind};{i.Id};{i.Charges};{i.WarnBefore};{(i.OnGain ? 1 : 0)};{(i.OnLoss ? 1 : 0)};{(i.OnReady ? 1 : 0)};{i.Icon};{i.Name}"); if (i.Alias != "") o.Add("K;" + i.Alias); if (i.WarnBefore > 0 && !i.SayBefore) o.Add("J;0"); }
+        return o;
     }
     public static void Save()
     {
-        Version++;
-        string F(double v) => v.ToString(Inv);
+        Version++; if (App.NoSaving) return;
+        try { Directory.CreateDirectory(Path.GetDirectoryName(File_)); File.WriteAllLines(File_, All()); } catch { }
+    }
+    /// <summary>Everything, as the lines of the file.</summary>
+    public static List<string> All()
+    {
         var o = new List<string> { "on;" + (On ? 1 : 0), "during;" + During, "last;" + LastClass };
         foreach (var (c, sp) in LastSpec) o.Add($"W;{c};{sp}");
         foreach (var (c, prof) in Profiles)
@@ -137,16 +161,10 @@ public static class Tracking
             foreach (var pr in prof.Presets)
             {
             o.Add("Q;" + pr.Name); if (pr.Spec != 0) o.Add("U;" + pr.Spec);
-            foreach (var b in pr.Bars)
-            {
-                o.Add($"R;{b.Tracks};{(b.Bars ? 1 : 0)};{(b.Round ? 1 : 0)};{(b.Vertical ? 1 : 0)};{(b.HideOnCooldown ? 1 : 0)};{(b.Visible ? 1 : 0)};{F(b.Size)};{F(b.Spacing)};{F(b.Opacity)};{F(b.Left)};{F(b.Top)};{F(b.Zoom)};{b.Name}");
-                if (b.Ending > 0 || b.Columns > 0 || b.Inside || b.Keep || b.Solid >= 0 || b.Back != Bar.Dark) o.Add($"X;{b.Columns};{(b.Inside ? 1 : 0)};{(b.Keep ? 1 : 0)};{b.Back};{b.Solid};{b.Ending}");
-                if (b.Only != "") o.Add("O;" + b.Only);
-                foreach (var i in b.Items) { o.Add($"I;{i.Kind};{i.Id};{i.Charges};{i.WarnBefore};{(i.OnGain ? 1 : 0)};{(i.OnLoss ? 1 : 0)};{(i.OnReady ? 1 : 0)};{i.Icon};{i.Name}"); if (i.Alias != "") o.Add("K;" + i.Alias); if (i.WarnBefore > 0 && !i.SayBefore) o.Add("J;0"); }
-            }
+            foreach (var b in pr.Bars) o.AddRange(Lines(b));
             }
         }
-        try { Directory.CreateDirectory(Path.GetDirectoryName(File_)); File.WriteAllLines(File_, o); } catch { }
+        return o;
     }
 
     /// <summary>
@@ -215,6 +233,16 @@ public sealed class Catalog
         [2208131] = ("Formless levels", ""), [2208301] = ("Formless Combo", ""), [2208172] = ("Burn", ""), [2300621] = ("DMG Stack", ""),
     };
 
+    /// <summary>The same for Wind Knight (Skyward), measured on a recorded fight: the first is there from Sharp Impact until the Instant Edge that takes it, which hits about three times as hard with the Singularity Factor at its most.</summary>
+    internal static readonly Dictionary<int, (string Name, string Icon)> Wind = new()
+    {
+        [3051571] = ("Instant Edge boosted", "wind_knight/skill/weapon_cq-01_kx05_-4769613798753072914.png"),
+        [2205261] = ("Tempestrike", "buff/talent_passive_icon_general_dps_sharpenergyre03_725438515333581216.png"), [2205271] = ("Divine Concealment", "buff/talent_passive_icon_sup_control01_1788478368704197986.png"),
+        [3002412] = ("Phantom Arrow (cooldown)", "skills/s2talent03_01.png"),
+        [3002541] = ("Final DMG up (Phantom Arrow)", "skills/s2talent03_01sel.png"),
+        [3210181] = ("Wind Thunder Combo", ""),
+    };
+
     public static Catalog Read()
     {
         var c = new Catalog();
@@ -236,7 +264,7 @@ public sealed class Catalog
                 case "K": (c.Suggested.TryGetValue(N(1), out var k) ? k : c.Suggested[N(1)] = new()).Add(N(2)); break;
             }
         }
-        foreach (var (id, (name, icon)) in Clearer)
+        foreach (var (id, (name, icon)) in Clearer.Concat(Wind))
         {
             int at = c.Buffs.FindIndex(b => b.Id == id);
             if (at < 0) c.Buffs.Add(new('B', id, name, icon, 0, 0, 0)); else c.Buffs[at] = c.Buffs[at] with { Name = name, Icon = icon != "" ? icon : c.Buffs[at].Icon };
@@ -248,6 +276,8 @@ public sealed class Catalog
         if (!c.Skills.Any(x => x.Id == 1618)) c.Skills.Insert(Math.Max(0, c.Skills.FindIndex(x => x.Class == 3)), new('S', 1618, "Wasteland Finale (ultimate)", "skills/weapon_sf-01_ult_01.png", 3, 0, 0));
         if (!c.Suggested.TryGetValue(3, out var twin)) c.Suggested[3] = twin = new();
         twin.RemoveAll(Clearer.ContainsKey); twin.InsertRange(0, Clearer.Keys);
+        if (!c.Suggested.TryGetValue(4, out var wind)) c.Suggested[4] = wind = new();
+        wind.RemoveAll(x => Wind.ContainsKey(x) || x == 510072); wind.InsertRange(0, Wind.Keys); // 510072 is a mark of the game, never on a player
         if (c.Suggested.TryGetValue(1, out var storm) && !storm.Contains(2200251)) storm.Insert(0, 2200251); // Thunder Curse, on the enemy
         if (storm != null && !storm.Contains(Sigils.Id)) storm.InsertRange(0, new[] { Sigils.Id, Sigils.LastId });
         return c;
@@ -319,7 +349,7 @@ public partial class TrackPanel : FrameworkElement
     public TrackPanel() { RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality); Width = Height = 40; }
 
     double S => Style.Size;
-    bool Below => !Style.Bars && !Style.Inside && cells.Any(c => !c.Skill);
+    bool Below => !Style.Bars && !Style.Inside && (Style.Rings ? !Style.NoTime : cells.Any(c => !c.Skill));
     /// <summary>Party bars in icons: one line per player, the name and then their buffs.</summary>
     bool Rows => Style.Tracks == 3 && !Style.Bars;
     /// <summary>A cell with more to say under its icon takes more room.</summary>
@@ -327,13 +357,13 @@ public partial class TrackPanel : FrameworkElement
     double Room(IEnumerable<Cell> l) => l.Sum(Room);
     double NameWidth => S * 3.4;
     /// <summary>Room under each icon for its time, and how many icons go in a line.</summary>
-    double Under => Style.Inside ? 0 : S * .42;
+    double Under => Style.Inside || Style.Rings && Style.NoTime ? 0 : S * .42;
     int PerLine => Style.Columns > 0 ? Style.Columns : int.MaxValue;
     /// <summary>Redraws only if something that is seen changed (a second less, a stack more).</summary>
     public void Set(List<Cell> c, bool force = false)
     {
         var st = Style;
-        string key = string.Join("|", c.Select(x => $"{x.Icon}{x.Corner}{x.Main}{x.Below}{(int)(x.Fill * (st.Ending == 0 ? 60 : 180))}{x.Warn}{x.Dim}{x.Ready}{x.Tone}")) + $"{st.Size}{st.Spacing}{st.Bars}{st.Round}{st.Vertical}{st.Columns}{st.Inside}{st.Back}{st.Behind}e{st.Ending}" + IconStore.Version + (c.Any(w => w.Warn) ? st.Ending == 0 ? Environment.TickCount64 / 250 % 2 : Time() / 30 : 0);
+        string key = string.Join("|", c.Select(x => $"{x.Icon}{x.Corner}{x.Main}{x.Below}{(int)(x.Fill * (st.Ending == 0 && !st.Rings ? 60 : 180))}{x.Warn}{x.Dim}{x.Ready}{x.Tone}")) + $"{st.Size}{st.Spacing}{st.Bars}{st.Round}{st.Vertical}{st.Columns}{st.Inside}{st.Back}{st.Behind}e{st.Ending}{st.Rings}{st.NoTime}" + IconStore.Version + (c.Any(w => w.Warn) ? st.Ending == 0 && !st.Rings ? Environment.TickCount64 / 250 % 2 : Time() / 30 : 0);
         cells = c; setAt = Time(); // the time goes on from here until the next one
         if (key == drawn && !force) return;
         drawn = key;
@@ -375,6 +405,13 @@ public partial class TrackPanel : FrameworkElement
             double side = (Style.Vertical && !Rows ? cells.Max(Room) - 1 : Room(c) - 1) * s / 2; x += side;
             var tone = c.Tone == null ? null : MeterDetail.Hex(c.Tone);
             var box = new Rect(x, y, s, s);
+            if (Style.Rings && !Style.Bars)
+            {
+                DrawRing(d, box, c, dpi); x -= side; if (Rows) { x += s + side * 2 + gap; continue; }
+                double wide = s + side * 2 + gap, high = s + (below ? s * .42 : 0) + gap; placed++;
+                if (Style.Vertical) { y += high; if (placed % PerLine == 0) { y = 4; x += wide; } } else { x += wide; if (placed % PerLine == 0) { x = 4; y += high; } }
+                continue;
+            }
             Geometry clip = Style.Round ? new EllipseGeometry(box) : new RectangleGeometry(box, s * .12, s * .12);
             bool fades = Fades(c), beats = fades && c.Warn && Style.Ending == Beat;
             if (beats) { double k = 1 + Math.Min(.1, 3.5 / s) * Knock(); d.PushTransform(new ScaleTransform(k, k, x + s / 2, y + s / 2)); }
@@ -462,9 +499,9 @@ public partial class TrackPanel : FrameworkElement
             return l;
         }
         if (b.Items.Count == 0) return new() { new("", "Buff", "3", "12", .6, false, false, false, false), new("", "Skill", "", "7", .4, false, true, false, true), new("", "Skill", "", "", 0, false, false, true, true) };
-        return b.Items.Take(18).Select((x, i) => x.Id == Sigils.LastId ? Sigils.LastCell(x, new(0, false, 10, 0, 86), b.Bars) : x.Id == Sigils.Id && !x.IsSkill ? Sigils.Cell(x, Sigils.Example(0), x.ShowsUlt ? 25 : 0, false, b.Bars) : x.IsSkill
+        return b.Items.Take(18).Select((x, i) => x.Id == Sigils.LastId ? Sigils.LastCell(x, new(0, false, 10, 0, 86), b.Bars) : x.Id == Sigils.Id && !x.IsSkill ? Sigils.Cell(x, Sigils.Example(0), x.ShowsUlt ? 25 : 0, false, b.Bars) : x.Id == TrackPanel.ArrowsBack ? TrackPanel.Arrows(x, 8, 4, 10) : x.IsSkill
             ? new Cell(x.Icon, x.Shown, x.Charges > 1 ? "1" : "", i % 3 == 1 ? $"{5 + i}" : "", i % 3 == 1 ? .5 : 0, false, i % 3 == 1, i % 3 != 1, true)
-            : new Cell(x.Icon, x.Shown, i == 0 ? "2" : "", x.WarnBefore > 0 && i % 2 == 1 ? "4.2" : $"{12 + i * 7}", .3 + .6 * ((i * 37 % 10) / 10.0), x.WarnBefore > 0 && i % 2 == 1, false, false, false)).ToList();
+            : new Cell(x.Icon, x.Shown, i == 0 ? "2" : "", x.WarnBefore > 0 && i % 2 == 1 ? "4.2" : $"{12 + i * 7}", .3 + .6 * ((i * 37 % 10) / 10.0), x.WarnBefore > 0 && i % 2 == 1, false, false, false, Left: b.Rings ? 1 : -1)).Select((c, i) => TrackPanel.Toned(c, b.Items[i], b)).ToList();
     }
 }
 

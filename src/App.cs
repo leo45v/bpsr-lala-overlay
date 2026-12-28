@@ -285,7 +285,32 @@ public class Overlay : Window
     readonly Action changed;
     readonly Border frame; readonly TextBlock tag; readonly Func<string> named;
     bool moving;
-    readonly List<Border> grips = new();
+    readonly List<Border> grips = new(); readonly Grid root; readonly System.Windows.Controls.Primitives.Popup label; Rect seen;
+    /// <summary>While placing: one was dropped (it may go to the grid), and one was changed.</summary>
+    public static Action<Overlay> Landed, Placed;
+    public void DragIt() { DragMove(); Hug(); Landed?.Invoke(this); changed(); Placed?.Invoke(this); }
+    /// <summary>In front of the other windows that stay on top.</summary>
+    public void Raise() { var h = new WindowInteropHelper(this).Handle; if (h != IntPtr.Zero) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
+    /// <summary>Test: the names are not opened (off screen they would be brought into it).</summary>
+    public static bool NoNames;
+    internal Rect Seen => seen; internal FrameworkElement Root => root; internal string Called => tag.Text;
+    /// <summary>While placing: the frame and the corners go around what is really drawn, at its real size, not around the empty room some panels keep.</summary>
+    public void Hug()
+    {
+        if (!moving || named == null || !IsVisible || root.ActualWidth <= 0) return;
+        var all = new Rect(0, 0, root.ActualWidth, root.ActualHeight); var b = VisualTreeHelper.GetDescendantBounds(content);
+        var r = b.IsEmpty ? all : content.TransformToAncestor(root).TransformBounds(b); if (!b.IsEmpty) { r.Inflate(4, 4); r.Intersect(all); if (r.IsEmpty || r.Width < 24 || r.Height < 16) r = all; }
+        if (Math.Abs(r.X - seen.X) < .5 && Math.Abs(r.Y - seen.Y) < .5 && Math.Abs(r.Width - seen.Width) < .5 && Math.Abs(r.Height - seen.Height) < .5) return;
+        seen = r; var m = new Thickness(r.X, r.Y, all.Width - r.Right, all.Height - r.Bottom); frame.Margin = m; foreach (var g in grips) g.Margin = m; ShowName();
+    }
+    /// <summary>The name, right above the frame; under it when there is no room above.</summary>
+    void ShowName()
+    {
+        bool on = moving && named != null && IsVisible && !NoNames; if (!on) { if (label.IsOpen) label.IsOpen = false; return; }
+        const double high = 19; double up = seen.Y - high; try { if (Top + up < System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).Bounds.Top / VisualTreeHelper.GetDpi(this).DpiScaleY) up = seen.Bottom; } catch { }
+        label.HorizontalOffset = seen.X + 1; label.VerticalOffset = up + .01; label.VerticalOffset = up; // changing it is what makes it follow the window
+        if (!label.IsOpen) label.IsOpen = true;
+    }
     struct CursorAt { public int X, Y; }
     [DllImport("user32.dll")] static extern bool GetCursorPos(out CursorAt p);
     // Resizing from a corner: the opposite corner stays where it is.
@@ -319,16 +344,21 @@ public class Overlay : Window
         content.LayoutTransform = zoom; Rescale();
         // While panels are being placed, each one shows a frame with its name, as on an editor over the game.
         frame = new Border { BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-        tag = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Brushes.Black, Padding = new Thickness(6, 1, 6, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-        var root = new Grid { Background = Brushes.Transparent }; root.Children.Add(content); root.Children.Add(frame); root.Children.Add(tag);
+        tag = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Brushes.Black, Padding = new Thickness(6, 1, 6, 2), IsHitTestVisible = false };
+        root = new Grid { Background = Brushes.Transparent }; root.Children.Add(content); root.Children.Add(frame);
+        // The name goes outside, in a window of its own: inside, it covered the panel and made its window wider than it is.
+        label = new System.Windows.Controls.Primitives.Popup { Child = tag, AllowsTransparency = true, StaysOpen = true, Focusable = false, PlacementTarget = root, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative };
+        LocationChanged += (_, _) => ShowName(); IsVisibleChanged += (_, _) => ShowName(); Closed += (_, _) => label.IsOpen = false;
         foreach (var (h, v) in new[] { (HorizontalAlignment.Left, VerticalAlignment.Top), (HorizontalAlignment.Right, VerticalAlignment.Top), (HorizontalAlignment.Left, VerticalAlignment.Bottom), (HorizontalAlignment.Right, VerticalAlignment.Bottom) })
         {
             var grip = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(3), HorizontalAlignment = h, VerticalAlignment = v, Visibility = Visibility.Collapsed, Cursor = (h == HorizontalAlignment.Left) == (v == VerticalAlignment.Top) ? Cursors.SizeNWSE : Cursors.SizeNESW, BorderBrush = Brushes.White, BorderThickness = new Thickness(1) };
             bool left = h == HorizontalAlignment.Left, top = v == VerticalAlignment.Top;
+            // Only one is seen, so that they do not cover the first letters; the others work too and appear under the mouse.
+            if (left || top) { grip.Opacity = 0; grip.MouseEnter += (_, _) => grip.Opacity = 1; grip.MouseLeave += (_, _) => { if (!sizing) grip.Opacity = 0; }; grip.LostMouseCapture += (_, _) => grip.Opacity = 0; }
             grip.MouseLeftButtonDown += (_, e) => { StartSizing(left, top); grip.CaptureMouse(); e.Handled = true; };
             grip.MouseMove += (_, e) => { if (sizing) Sizing(); };
-            grip.MouseLeftButtonUp += (_, e) => { if (!sizing) return; sizing = false; grip.ReleaseMouseCapture(); changed(); e.Handled = true; };
-            grip.LostMouseCapture += (_, _) => { if (sizing) { sizing = false; changed(); } };
+            grip.MouseLeftButtonUp += (_, e) => { if (!sizing) return; sizing = false; grip.ReleaseMouseCapture(); changed(); Placed?.Invoke(this); e.Handled = true; };
+            grip.LostMouseCapture += (_, _) => { if (sizing) { sizing = false; changed(); Placed?.Invoke(this); } };
             grips.Add(grip); root.Children.Add(grip);
         }
         Content = root; Recolor();
@@ -338,8 +368,8 @@ public class Overlay : Window
             // Drawn without the graphics card: a see-through window has to be copied back from it at every change, and that waits its turn behind the game (more so while it makes up frames).
             if (PresentationSource.FromVisual(this) is HwndSource { CompositionTarget: { } target }) target.RenderMode = RenderMode.SoftwareOnly;
         };
-        MouseLeftButtonDown += (_, _) => { if (moving) { DragMove(); changed(); } };
-        MouseWheel += (_, e) => { if (moving) { Zoom += e.Delta > 0 ? .1 : -.1; changed(); } };
+        MouseLeftButtonDown += (_, _) => { if (moving) DragIt(); };
+        MouseWheel += (_, e) => { if (moving) { Zoom += e.Delta > 0 ? .1 : -.1; changed(); Placed?.Invoke(this); } };
     }
 
     void ApplyStyle()
@@ -365,8 +395,9 @@ public class Overlay : Window
     {
         moving = si; Cursor = si ? Cursors.SizeAll : null; ApplyStyle();
         var show = si && named != null ? Visibility.Visible : Visibility.Collapsed;
-        frame.Visibility = tag.Visibility = show; if (named != null) tag.Text = named() + T(" · arrastra · esquinas = tamaño", " · drag · corners = size");
+        frame.Visibility = show; if (named != null) tag.Text = named(); if (si) Recolor();
         foreach (var g in grips) g.Visibility = show;
+        seen = default; Hug(); ShowName();
     }
     /// <summary>How big the panel is on screen, also while it is hidden.</summary>
     public Size Box
@@ -413,10 +444,10 @@ public partial class App : Application
     static readonly string CastsFile = System.IO.Path.Combine(SettingsFolder, "casteos.txt"); string savedCasts = "";
     static readonly string FoodFile = Path.Combine(SettingsFolder, "comida.txt"); string savedFood = "";
     static readonly string TalentsFile = Path.Combine(SettingsFolder, "talentos.txt"); string savedTalents = "";
-    void SaveTalents() { var t = world.TalentsSaved; if (t != "" && t != savedTalents) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(TalentsFile, t); savedTalents = t; } catch { } }
+    void SaveTalents() { if (NoSaving) return; var t = world.TalentsSaved; if (t != "" && t != savedTalents) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(TalentsFile, t); savedTalents = t; } catch { } }
     void LoadTalents() { try { world.TalentsSaved = File.ReadAllText(TalentsFile); } catch { } }
-    void SaveFood() { var f = world.FoodSaved; if (f != savedFood) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(FoodFile, f); savedFood = f; } catch { } }
-    void SavePeople() { SaveFood(); SaveTalents(); if (MeterLook.On) { var c = world.CastTimes; if (c != savedCasts) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CastsFile, c); savedCasts = c; } catch { } } var x = world.People; if (x == savedPeople || x == "") return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PeopleFile, x); savedPeople = x; } catch { } }
+    void SaveFood() { if (NoSaving) return; var f = world.FoodSaved; if (f != savedFood) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(FoodFile, f); savedFood = f; } catch { } }
+    void SavePeople() { if (NoSaving) return; SaveFood(); SaveTalents(); if (MeterLook.On) { var c = world.CastTimes; if (c != savedCasts) try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(CastsFile, c); savedCasts = c; } catch { } } var x = world.People; if (x == savedPeople || x == "") return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PeopleFile, x); savedPeople = x; } catch { } }
     readonly TimerPanel coming = new(false), current = new(true);
     Expander optionsPanel;
     bool showTimers = true;
@@ -435,7 +466,7 @@ public partial class App : Application
     bool showMap = true, showComing = true, showCurrent = true, snap = true; double opacity = 1;
     /// <summary>How fine the editor's grid is: cells across the screen.</summary>
     int gridSize = 1; static readonly int[] GridCells = { 32, 64, 128, 256 };
-    void SaveEditor() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(EditorFile, string.Join(";", new[] { opacity, showMap ? 1 : 0, showComing ? 1 : 0, showCurrent ? 1 : 0, snap ? 1 : 0, showStats ? 1 : 0, statsWindow.Left, statsWindow.Top, statsWindow.Zoom, 1, 0, 0, 1, 1, 0, 0, 1, showTrackAlerts ? 1 : 0, alertWindow.Left, alertWindow.Top, alertWindow.Zoom, gridSize }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { } }
+    void SaveEditor() { if (NoSaving) return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(EditorFile, string.Join(";", new[] { opacity, showMap ? 1 : 0, showComing ? 1 : 0, showCurrent ? 1 : 0, snap ? 1 : 0, showStats ? 1 : 0, statsWindow.Left, statsWindow.Top, statsWindow.Zoom, 1, 0, 0, 1, 1, 0, 0, 1, showTrackAlerts ? 1 : 0, alertWindow.Left, alertWindow.Top, alertWindow.Zoom, gridSize }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { } }
     void LoadEditor()
     {
         LoadMenus();
@@ -464,6 +495,7 @@ public partial class App : Application
         if (Array.IndexOf(a, "--history-show") is >= 0 and var hs && hs + 1 < a.Length) histShow = a[hs + 1];
         if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
         if (a.Length > 3 && a[0] == "--test-list") { Modules.TestList(a[1], a[2].Replace('_', ' '), a[3]); return; }
+        if (a.Length > 2 && a[0] == "--test-sharing") { Sharing.Test(a[1], a[2]); return; }
         if (a.Length > 2 && a[0] == "--test-modules") { Modules.Test(a[1], a[2]); return; }
         if (Array.IndexOf(a, "--modules-from") is >= 0 and var mo && mo + 1 < a.Length) World.ModulesFrom = a[mo + 1]; if (Array.IndexOf(a, "--modules-do") is >= 0 and var md && md + 1 < a.Length) modulesDo = a[md + 1]; // test pictures of the modules page
         if (a.Length > 1 && a[0] == "--test-dummy") { Replay.TestDummy(a[1]); return; }
@@ -485,6 +517,7 @@ public partial class App : Application
         if (Array.IndexOf(a, "--after") is >= 0 and var q && q + 1 < a.Length && int.TryParse(a[q + 1], out int previous)) { Updater.SayRunning(previous); try { Process.GetProcessById(previous).WaitForExit(15000); } catch { } }
         if (a.Length > 1 && a[0] == "--test-opened") { File.WriteAllText(Path.Combine(a[1], "opened.txt"), Updater.Current.ToString()); return; }
         if (a.Length > 5 && a[0] == "--test-glide") { MeterPanel.TestGlide(a[1], int.Parse(a[2]), int.Parse(a[3]), a[4] == "1", a[5] == "1"); return; }
+        if (a.Length > 2 && a[0] == "--preview-skyward") { PreviewSkyward(a[1], a[2]); return; }
         bool photo = a.Length > 1 && a[0] == "--photo";
         using var mx = TakeTurn(photo ? "LalaOverlayPhoto" : "LalaOverlayBPSR", out bool only);
         if (!only && !a.Contains("--no-npcap")) { ShowRunning(); return; }
@@ -569,9 +602,11 @@ public partial class App : Application
             var b3 = new Tracking.Bar { Name = "Party", Tracks = 3, Size = 34, Visible = false }; b3.Items.AddRange(new[] { B(2200641, "Chaos Breaker", "buff/taidao162_-4394392484815470849.png"), B(2200231, "Thundercut Final Strike Mark", "buff/taidao150_-7716163340458354964.png") });
             if (Array.IndexOf(a, "--example") is >= 0 and var ex && ex + 1 < a.Length) Sigils.FirstExample = int.Parse(a[ex + 1]);
             if (a.Contains("--sigils")) { var sg = B(Sigils.Id, Sigils.Name, Sigils.Icon); sg.Charges = 80; sg.ShowsUlt = a.Contains("--ult-time"); var su = B(Sigils.LastId, Sigils.LastName, Sigils.LastIcon); foreach (var q in new[] { b1, b2, b3 }) { q.Items.Insert(0, su); q.Items.Insert(0, sg); } b3.Only = "Lala"; b3.Visible = true; }
+            if (a.Contains("--skyward")) { Tracking.LastClass = 4; var w = new Tracking.Bar { Name = "Skyward", Tracks = 1, Size = 44, Rings = a.Contains("--rings"), Round = !a.Contains("--square"), Ending = a.Contains("--rings") ? 2 : 0 }; w.Items.AddRange(Catalog.Wind.Select(x => B(x.Key, x.Value.Name, x.Value.Icon))); Tracking.Profiles[4] = new() { Presets = new() { new() { Name = "Preajuste 1", Spec = 108, Bars = new() { w } } } }; Tracking.LastSpec[4] = 108; }
             if (a.Contains("--formless")) { Tracking.LastClass = 3; if (a.Contains("--food-sample")) { MeterLook.Food = 2; MeterLook.FoodTells = true; } if (a.Contains("--stats-sets")) { Stats.Sets.Add(new() { Spec = 128, When = 1, Rows = Stats.Shown.Take(5).ToList() }); Stats.Sets.Add(new() { Spec = 102 }); var q = Stats.Sets[1].Rows; q.Add(new(11760, "#A3E635", "Red. CD")); q.Add(new(12530, "#C4B5FD")); } if (a.Contains("--stats-fit")) foreach (var q in Stats.Sets) q.Fit = true; var f = new Tracking.Bar { Name = "HomeBuff", Tracks = 1, Size = 44 }; f.Items.AddRange(Catalog.Clearer.Select(x => B(x.Key, x.Value.Name, x.Value.Icon))); if (a.Contains("--grid")) { f.Columns = 6; f.Inside = f.Keep = true; f.Ending = Array.IndexOf(a, "--ending") is >= 0 and var en ? int.Parse(a[en + 1]) : 0; if (f.Ending > 0) TrackPanel.Time = () => 6300; f.Back = "#1E3A5F"; f.Solid = 60; f.Items[1].WarnBefore = 2; f.Items[3].WarnBefore = 1; } if (a.Contains("--backed")) { f.Bars = true; f.Size = 28; f.Back = "#4C1D95"; f.Solid = 50; f.Items.RemoveRange(6, f.Items.Count - 6); } Tracking.Profiles[3] = new() { Presets = new() { new() { Name = "Preajuste 1", Spec = 128, Bars = new() { f } }, new() { Name = "Preajuste 2" } } }; Tracking.LastSpec[3] = 128; }
             Tracking.Profiles[1] = new() { Presets = new() { new() { Name = "Preajuste 1", Bars = new() { b1, b2, b3 } }, new() { Name = "Raid" } } };
         }
+        if (Array.IndexOf(a, "--track-from") is >= 0 and var tf && tf + 1 < a.Length) { NoSaving = true; Tracking.Load(File.ReadAllLines(a[tf + 1])); shareDo = Array.IndexOf(a, "--share-do") is >= 0 and var sd && sd + 1 < a.Length ? a[sd + 1] : null; shareAccept = a.Contains("--accept"); shareUndo = a.Contains("--undo"); shareApart = a.Contains("--apart"); shareBare = a.Contains("--bare"); shareSkip = Array.IndexOf(a, "--skip") is >= 0 and var sk && sk + 1 < a.Length ? a[sk + 1] : null; shareWheel = Array.IndexOf(a, "--wheel") is >= 0 and var wh && wh + 1 < a.Length ? a[wh + 1] : null; } // test pictures
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
         LoadPositions(); LoadTimers(); LoadParty(); LoadEditor(); Mechanics.Load();
         try { world.People = File.ReadAllText(PeopleFile); } catch { }
@@ -632,6 +667,7 @@ public partial class App : Application
         if (a.Length > 1 && a[0] == "--photo") // test: picture of the window, taken off screen
         {
             panel.WindowStartupLocation = WindowStartupLocation.Manual; panel.Left = panel.Top = -9000; panel.ShowActivated = false; panel.ShowInTaskbar = false; if (Array.IndexOf(a, "--down") is >= 0 and var dn) { var go = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; go.Tick += (_, _) => { go.Stop(); void Down(DependencyObject o) { if (o is ScrollViewer sv && sv.ScrollableHeight > 0) sv.ScrollToVerticalOffset(double.Parse(a[dn + 1])); for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) Down(VisualTreeHelper.GetChild(o, i)); } Down(panel); }; go.Start(); }
+            if (Array.IndexOf(a, "--test-moving") is >= 0 and var tm) { var go = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) }; go.Tick += (_, _) => { go.Stop(); TestMoving(a[tm + 1]); }; go.Start(); }
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             t.Tick += (_, _) =>
             {
@@ -779,6 +815,8 @@ public partial class App : Application
         var holder = new ContentControl { Margin = new Thickness(24, 14, 24, 20) };
         // Away from the edge: there Windows takes the mouse to change the size of the window, and the bar could not be grabbed.
         var scroller = new ScrollViewer { Margin = new Thickness(0, 0, 7, 0), Content = holder, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }; scroller.Resources[SystemColors.ControlBrushKey] = Brushes.Transparent; // the corner between both bars
+        behind = scroller; veil = new Grid { Background = MeterDetail.Hex("#0B0C0E", .8), Visibility = Visibility.Collapsed, Focusable = true, FocusVisualStyle = null }; veil.MouseLeftButtonUp += (_, _) => veilClose?.Invoke(); veil.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; veilClose?.Invoke(); } };
+        var layers = new Grid(); layers.Children.Add(scroller); layers.Children.Add(veil);
         var tabs = new List<Border>();
         void Open(int i)
         {
@@ -828,9 +866,9 @@ public partial class App : Application
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition());
-        Grid.SetColumn(topBar, 1); root.Children.Add(topBar); Grid.SetRow(scroller, 1);
+        Grid.SetColumn(topBar, 1); root.Children.Add(topBar); Grid.SetRow(layers, 1);
         var side = new Border { Background = Hex("#0B0C0E"), BorderBrush = Hex("#1F2024"), BorderThickness = new Thickness(0, 0, 1, 0), Child = nav, MinWidth = 200 };
-        Grid.SetRowSpan(side, 2); root.Children.Add(side); Grid.SetColumn(scroller, 1); root.Children.Add(scroller);
+        Grid.SetRowSpan(side, 2); root.Children.Add(side); Grid.SetColumn(layers, 1); root.Children.Add(layers);
         Open(Math.Clamp(page, 0, pages.Length - 1));
         return root;
     }
@@ -1319,6 +1357,29 @@ public partial class App : Application
         return l.OrderBy(r => r.X).ThenBy(r => r.Y).ToList();
     }
 
+    /// <summary>What can be placed: its name, its window, whether it is shown and how to keep it. Turning on some of them needs the page drawn again.</summary>
+    List<(string Name, Overlay W, Func<bool> On, Action<bool> SetOn, Action Save)> PlaceList(Action again)
+    {
+        var panels = new (string Name, Overlay W, Func<bool> On, Action<bool> SetOn, Action Save)[]
+        {
+            (T("Mapa", "Map"), overlay, () => showMap, x => { showMap = x; SaveEditor(); }, SavePositions),
+            (T("Lo que está por salir", "About to happen"), big, () => showCurrent, x => { showCurrent = x; SaveEditor(); }, SaveTimers),
+            (T("Lo que viene", "Coming up"), smallWindow, () => showComing, x => { showComing = x; SaveEditor(); }, SaveTimers),
+            (T("Lista del grupo", "Party list"), partyWindow, () => showParty, x => { showParty = x; SaveParty(); }, SaveParty),
+            (T("Flecha", "Arrow"), arrow, () => showArrow, x => { showArrow = x; SavePositions(); }, () => { arrowMoved = true; SavePositions(); }),
+            (T("Stats del personaje", "Character stats"), statsWindow, () => showStats, x => { showStats = x; SaveEditor(); }, SaveEditor),
+            (T("Avisos de rastreo", "Tracking alerts"), alertWindow, () => showTrackAlerts, x => { showTrackAlerts = x; SaveEditor(); }, SaveEditor),
+            (T("Medidor de daño", "Damage meter"), MeterEditorWindow(), () => MeterLook.On && MeterLook.Shown, x => { if (x && !MeterLook.On) SetMeter(true); else { MeterLook.Shown = x; MeterLook.Save(); } again(); }, SaveMeterPlace),
+            (T("Vida del grupo y la raid", "Party and raid life"), lifeWin, () => MeterLook.On && MeterLook.Life > 0, x => { if (x && !MeterLook.On) { AnyNotice = false; SetMeter(true, false); } MeterLook.Life = x ? 1 : 0; MeterLook.Save(); again(); }, SaveTeamPlaces),
+            (T("Avisos de la pelea", "Fight alerts"), noticeWin, () => MeterLook.On && AnyNotice, x => { if (x && !MeterLook.On) { MeterLook.Life = 0; SetMeter(true, false); } AnyNotice = x; MeterLook.Save(); again(); }, SaveTeamPlaces),
+            (T("Comida y serums", "Food and serums"), foodWin, () => MeterLook.Food > 0, x => { MeterLook.Food = x ? 1 : 0; MeterLook.Save(); again(); }, SaveTeamPlaces),
+        }.ToList();
+        // The bars of the class you play, each its own panel.
+        SyncBars(); var playing = PlayingBars;
+        for (int bk = 0; bk < playing.Count && bk < barWins.Count; bk++) { int bi = bk; var tb = playing[bi]; panels.Add((tb.Name, barWins[bi].W, () => tb.Visible, x => { tb.Visible = x; Tracking.Save(); }, () => SaveBar(bi))); }
+        return panels;
+    }
+
     UIElement BuildEditorFor(List<Rect> screens, int monitor, Action<int> pick)
     {
         var area = screens[monitor];
@@ -1332,23 +1393,7 @@ public partial class App : Application
         canvas.Children.Add(new System.Windows.Shapes.Line { Y1 = ch / 2, Y2 = ch / 2, X2 = CanvasWidth, Stroke = mid, StrokeThickness = 1 });
         var frameBorder = new Border { Child = canvas, BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left };
 
-        var panels = new (string Name, Overlay W, Func<bool> On, Action<bool> SetOn, Action Save)[]
-        {
-            (T("Mapa", "Map"), overlay, () => showMap, x => { showMap = x; SaveEditor(); }, SavePositions),
-            (T("Lo que está por salir", "About to happen"), big, () => showCurrent, x => { showCurrent = x; SaveEditor(); }, SaveTimers),
-            (T("Lo que viene", "Coming up"), smallWindow, () => showComing, x => { showComing = x; SaveEditor(); }, SaveTimers),
-            (T("Lista del grupo", "Party list"), partyWindow, () => showParty, x => { showParty = x; SaveParty(); }, SaveParty),
-            (T("Flecha", "Arrow"), arrow, () => showArrow, x => { showArrow = x; SavePositions(); }, () => { arrowMoved = true; SavePositions(); }),
-            (T("Stats del personaje", "Character stats"), statsWindow, () => showStats, x => { showStats = x; SaveEditor(); }, SaveEditor),
-            (T("Avisos de rastreo", "Tracking alerts"), alertWindow, () => showTrackAlerts, x => { showTrackAlerts = x; SaveEditor(); }, SaveEditor),
-            (T("Medidor de daño", "Damage meter"), MeterEditorWindow(), () => MeterLook.On && MeterLook.Shown, x => { if (x && !MeterLook.On) SetMeter(true); else { MeterLook.Shown = x; MeterLook.Save(); } pick(monitor); }, SaveMeterPlace),
-            (T("Vida del grupo y la raid", "Party and raid life"), lifeWin, () => MeterLook.On && MeterLook.Life > 0, x => { if (x && !MeterLook.On) { AnyNotice = false; SetMeter(true, false); } MeterLook.Life = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
-            (T("Avisos de la pelea", "Fight alerts"), noticeWin, () => MeterLook.On && AnyNotice, x => { if (x && !MeterLook.On) { MeterLook.Life = 0; SetMeter(true, false); } AnyNotice = x; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
-            (T("Comida y serums", "Food and serums"), foodWin, () => MeterLook.Food > 0, x => { MeterLook.Food = x ? 1 : 0; MeterLook.Save(); pick(monitor); }, SaveTeamPlaces),
-        }.ToList();
-        // The bars of the class you play, each its own panel.
-        SyncBars(); var playing = PlayingBars;
-        for (int bk = 0; bk < playing.Count && bk < barWins.Count; bk++) { int bi = bk; var tb = playing[bi]; panels.Add((tb.Name, barWins[bi].W, () => tb.Visible, x => { tb.Visible = x; Tracking.Save(); }, () => SaveBar(bi))); }
+        var panels = PlaceList(() => pick(monitor)); var playing = PlayingBars;
         var boxes = new List<Action>(); Action afterResize = null;
         for (int pi = 0; pi < panels.Count; pi++)
         {
@@ -1497,7 +1542,7 @@ public partial class App : Application
         // Redraws only while this page is open and the window can be seen.
         editorClock?.Stop();
         editorClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
-        editorClock.Tick += (_, _) => { if (editorDragging || panel == null || panel.WindowState == WindowState.Minimized || !panel.IsVisible) return; PlaceAll(); };
+        editorClock.Tick += (_, _) => { if (editorDragging || panel == null || panel.WindowState == WindowState.Minimized || !panel.IsVisible) return; PlaceAll(); if (moving) refreshers.ForEach(f => f()); };
         editorShown = on => { if (on) { PlaceAll(); refreshers.ForEach(f => f()); editorClock.Start(); } else editorClock.Stop(); };
         PlaceAll();
         return all;
@@ -1568,13 +1613,13 @@ public partial class App : Application
     int noData, statsDrawn = -1;
     void Pulse(int n)
     {
-        LookAtLoading(); VeilInMenus();
+        LookAtLoading(); VeilInMenus(); if (moving && n % 4 == 0) foreach (var w in Panels) w.Hug();
         var v = world.Look(); map.Smooth = true;
         // Light: fifteen times a second, and at full pace while something is about to land. It has to be dodged by looking at this.
         bool draw = !light || moving || n % 2 == 0 || v != null && (v.AtRisk || v.Bars?.Any(b => b.Now) == true);
         bool visible = moving || v != null && GameInFront();
         if (visible && (draw || !overlay.IsVisible)) map.Set(moving ? v ?? Sample : v, moving);
-        bool mapOn = visible && (showMap || moving);
+        bool mapOn = visible && showMap; // hidden in the editor: not shown while placing the panels either, here and in the rest
         if (mapOn && !overlay.IsVisible) overlay.Show(); else if (!mapOn && overlay.IsVisible) overlay.Hide();
         var g = moving ? -35 : v?.Turn();
         // All alerts go in their panels: only the arrow stays in the center.
@@ -1584,7 +1629,7 @@ public partial class App : Application
         foreach (var (q, w) in new[] { (coming, smallWindow), (current, big) })
         {
             bool on = q == coming ? showComing : showCurrent;
-            var mineList = all == null || !on && !moving ? null : q.PickMine(all);
+            var mineList = all == null || !on ? null : q.PickMine(all);
             bool any = mineList is { Count: > 0 };
             if (any && (draw || !w.IsVisible)) q.Set(mineList, seg);
             if (any && !w.IsVisible) w.Show(); else if (!any && w.IsVisible) { q.Set(new(), seg); w.Hide(); }
@@ -1597,7 +1642,7 @@ public partial class App : Application
             statsFight = use.When != 0;
         }
         world.FollowFight = showStats && statsFight || MeterLook.Food is 1 or 3;
-        bool statsOn = moving || showStats && world.Reading && GameInFront() && (Stats.Playing.When == 0 || world.SinceFight < 10 || Stats.Playing.When == 2 && Tracking.On && coolingNow);
+        bool statsOn = showStats && (moving || world.Reading && GameInFront() && (Stats.Playing.When == 0 || world.SinceFight < 10 || Stats.Playing.When == 2 && Tracking.On && coolingNow));
         if (statsOn)
         {
             if (moving) { statsPanel.Sample = true; statsPanel.Set(StatsPanel.SampleValues, -1); }
@@ -1611,12 +1656,12 @@ public partial class App : Application
         PulseMeter();
         PulseTeam(n);
         TrimWhenAway(n);
-        var who = !(showParty || moving) || !visible ? null : moving ? PartyPanel.Sample : Mechanics.Filter(v?.Room, v?.Party);
+        var who = !showParty || !visible ? null : moving ? PartyPanel.Sample : Mechanics.Filter(v?.Room, v?.Party);
         bool anyone = who is { Count: > 0 };
         if (anyone && (draw || !partyWindow.IsVisible)) party.Set(who);
         if (anyone && !partyWindow.IsVisible) partyWindow.Show(); else if (!anyone && partyWindow.IsVisible) partyWindow.Hide();
         if (anyone && n % 60 == 0) partyWindow.BringToFront();
-        bool aiming = visible && (showArrow || moving) && (g != null || (v?.BlockCue ?? BlockCue.No) != BlockCue.No);
+        bool aiming = visible && showArrow && (g != null || (v?.BlockCue ?? BlockCue.No) != BlockCue.No);
         if (aiming)
         {
             needle.SetAlert(null, false);
@@ -1698,12 +1743,75 @@ public partial class App : Application
     static bool GameInFront() { if (overlaysHidden || gameLoading) return false; GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
     static uint lastPid; static bool lastIsGame;
 
+    /// <summary>Test: a bar with the Skyward buffs over a picture of the game, at three moments of a recorded fight.</summary>
+    static void PreviewSkyward(string back, string file)
+    {
+        var icons = Catalog.Read().BuffIcons; int[] ids = { 3051571, 3002412, 3002541, 2205261, 2205271, 3210181 }; var bg = new BitmapImage(); bg.BeginInit(); bg.CacheOption = BitmapCacheOption.OnLoad; bg.UriSource = new Uri(back); bg.EndInit();
+        // For each: seconds left (-1: it has no time, 0: not there), total, stacks.
+        var things = ids.Select(id => new Tracking.Item { Id = id, Name = "", Icon = Catalog.Wind.TryGetValue(id, out var w) && w.Icon != "" ? w.Icon : icons.GetValueOrDefault(id, "") }).ToList();
+        TrackPanel.Time = () => 700; const double W = 330, H = 96, X0 = 110; bool square = Environment.GetCommandLineArgs().Contains("--square"); int cols = square ? 4 : 3;
+        var v = new DrawingVisual(); double wide = X0 + (W + 10) * cols + 10, high = 66 + 6 * (H + 10) + 10;
+        using (var d = v.RenderOpen())
+        {
+            void Text(string s, double x, double y, double size, Brush c) => d.DrawText(new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size, c, 2), new Point(x, y));
+            d.DrawRectangle(Hex("#101114"), null, new Rect(0, 0, wide, high)); Text("Estilo", 14, 34, 13, Hex(Styles.Soft));
+            double[] col = Enumerable.Range(0, cols).Select(q => X0 + q * (W + 10)).ToArray();
+            for (int k = 0; k < cols; k++) { Text(new[] { "Solo aro", "Segundos debajo", "Segundos dentro", "Sin aro (como ahora)" }[k], col[k] + 4, 8, 15, Brushes.White); for (int q = 0; q < 5; q++) Text(new[] { "lleno", "por la mitad", "se acaba", "lanzas", "listas" }[q], col[k] + 14 + q * 63 - (q == 1 ? 10 : 0), 38, 11, Hex(Styles.Soft)); }
+            for (int e = 0; e < 6; e++)
+            {
+                double y = 60 + e * (H + 10); Text(e == TrackPanel.Ring ? "Colores" : TrackPanel.EndingNames[e], 14, y + 34, 16, Brushes.White);
+                for (int k = 0; k < cols; k++)
+                {
+                    var bar = new Tracking.Bar { Tracks = 1, Size = 52, Spacing = 11, Keep = true, Rings = k < 3, Round = !square, Solid = 0, Ending = e, NoTime = k == 0, Inside = k == 2 }; var p = new TrackPanel { Style = bar };
+                    TrackPanel.Cell B(int n, double left, double total, int st, int last = 0) => TrackPanel.Toned(new(things[n].Icon, "", st > 1 ? $"{st}" : "", Tracking.Seconds(left), left / total, last > 0 && left <= last, false, false, false, Left: left, Total: total, Last: last), things[n], bar);
+                    p.Set(new() { B(3, 17.6, 18, 1), B(4, 2.7, 5, 5, 1), B(3, 2.4, 18, 1, 3), TrackPanel.Toned(TrackPanel.Arrows(things[1], 8, 3.2, 10), things[1], bar), TrackPanel.Toned(TrackPanel.Arrows(things[1], 8, 0, 10), things[1], bar) }, true);
+                    p.Measure(new Size(p.Width, p.Height)); p.Arrange(new Rect(0, 0, p.Width, p.Height)); p.UpdateLayout(); double x = col[k];
+                    d.PushClip(new RectangleGeometry(new Rect(x, y, W, H), 8, 8)); double z = 1920.0 / bg.PixelWidth * 1.15; d.DrawImage(bg, new Rect(x - 760 * 1.15, y - 700 * 1.15, bg.PixelWidth * z, bg.PixelHeight * z)); d.Pop();
+                    d.DrawRectangle(new VisualBrush(p) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, p.Width, p.Height), Stretch = Stretch.Fill }, null, new Rect(x + (W - p.Width) / 2, y + (H - p.Height) / 2, p.Width, p.Height));
+                }
+            }
+        }
+        var img = new RenderTargetBitmap((int)wide * 2, (int)high * 2, 192, 192, PixelFormats.Pbgra32); img.Render(v); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); using var o = File.Create(file); enc.Save(o);
+    }
+
+    /// <summary>Test: which panels are seen while placing them, with all on and with each one off. Off screen and without saving.</summary>
+    void TestMoving(string file)
+    {
+        var said = new List<string>(); arrowMoved = true; Overlay.NoNames = NoSaving = true; SyncBars(); void Away() { foreach (var w in Panels) { w.Left = -9000; w.Top = -9000; } } Away();
+        bool any = AnyNotice; (string Name, Overlay W, Func<bool> Get, Action<bool> Set)[] all =
+        {
+            ("map", overlay, () => showMap, x => showMap = x), ("now", big, () => showCurrent, x => showCurrent = x), ("next", smallWindow, () => showComing, x => showComing = x), ("party", partyWindow, () => showParty, x => showParty = x),
+            ("arrow", arrow, () => showArrow, x => showArrow = x), ("stats", statsWindow, () => showStats, x => showStats = x), ("tracking", alertWindow, () => showTrackAlerts, x => showTrackAlerts = x),
+            ("life", lifeWin, () => MeterLook.Life > 0, x => MeterLook.Life = x ? 1 : 0), ("notices", noticeWin, () => AnyNotice, x => AnyNotice = x), ("food", foodWin, () => MeterLook.Food > 0, x => MeterLook.Food = x ? 1 : 0),
+        };
+        foreach (var p in all) p.Set(true); string Seen() => string.Join(" ", all.Where(p => p.W.IsVisible).Select(p => p.Name));
+        ToggleMove(); Away(); said.Add($"all on, meter {MeterLook.On}: {Seen()}");
+        // Each one as it is seen while placing it, with its frame and its name.
+        foreach (var w in Panels) w.UpdateLayout(); foreach (var w in Panels) w.Hug(); foreach (var w in Panels) w.UpdateLayout();
+        var pic = new DrawingVisual(); double px = 20, py = 250, row = 0;
+        using (var d = pic.RenderOpen())
+        {
+            d.DrawRectangle(Hex("#3C5A48"), null, new Rect(0, 0, 1700, 1100)); d.DrawRectangle(((Border)GridLines(1700, 1100)).Background, null, new Rect(0, 0, 1700, 1100)); undo.Add(lastSeen); doneList = true; snap = true; var bar = DoneBar(); bar.Measure(new Size(900, 900)); bar.Arrange(new Rect(bar.DesiredSize)); bar.UpdateLayout(); d.DrawRectangle(new VisualBrush(bar), null, new Rect(450, 14, bar.DesiredSize.Width, bar.DesiredSize.Height));
+            foreach (var w in Panels.Where(w => w.IsVisible && w.Root.ActualWidth > 0))
+            {
+                double a = w.Root.ActualWidth, h = w.Root.ActualHeight; if (px + a > 1690) { px = 20; py += row + 34; row = 0; } row = Math.Max(row, h);
+                said.Add($"{w.Called}: window {a:0}x{h:0}, box {w.Box.Width:0}x{w.Box.Height:0}, frame {w.Seen.X:0},{w.Seen.Y:0} {w.Seen.Width:0}x{w.Seen.Height:0}");
+                d.DrawRectangle(new VisualBrush(w.Root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, a, h) }, null, new Rect(px, py, a, h));
+                var ft = new FormattedText(w.Called, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, Hex(Styles.OnAccent), 1.25); d.DrawRectangle(Hex(Styles.Accent), null, new Rect(px + w.Seen.X + 1, py + w.Seen.Y - 19, ft.Width + 12, 19)); d.DrawText(ft, new Point(px + w.Seen.X + 7, py + w.Seen.Y - 18)); px += a + 20;
+            }
+        }
+        var img = new RenderTargetBitmap(1700, 1100, 96, 96, PixelFormats.Pbgra32); img.Render(pic); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); using (var o = File.Create(Path.ChangeExtension(file, ".paneles.png"))) enc.Save(o);
+        foreach (var p in all) { p.Set(false); Pulse(1); string off = Seen(); p.Set(true); Pulse(1); said.Add($"{p.Name} off: {(p.W.IsVisible && !off.Split(' ').Contains(p.Name) && off.Split(' ').Length == all.Length - 1 ? "ok" : "WRONG")} | {off}"); }
+        foreach (var p in all) p.Set(false); Pulse(1); said.Add($"all off: [{Seen()}]"); foreach (var p in all) p.Set(true); TestPlacing(said); ToggleMove(); said.Add($"locked again: [{Seen()}]");
+        File.WriteAllLines(file, said);
+    }
+
     void ToggleMove()
     {
         moving = !moving;
         foreach (var w in Panels) w.ToggleMove(moving);
         moveButton.Content = moving ? T("Listo, fijar", "Done, lock") : T("Editar sobre el juego", "Edit over the game");
-        Pulse(0);
+        Pulse(0); ShowDone();
     }
 
     void RestartAsAdmin()
@@ -1753,6 +1861,7 @@ public partial class App : Application
 
     void SaveParty()
     {
+        if (NoSaving) return;
         try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PartyFile, string.Join(";", new[] { partyWindow.Left, partyWindow.Top, partyWindow.Zoom, showParty ? 1 : 0 }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { }
     }
 
@@ -1770,6 +1879,7 @@ public partial class App : Application
 
     void SaveTimers()
     {
+        if (NoSaving) return;
         try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(TimersFile, string.Join(";", new[] { smallWindow.Left, smallWindow.Top, smallWindow.Zoom, big.Left, big.Top, big.Zoom, showTimers ? 1 : 0, coming.HalfWidth, coming.BarHeight, coming.TextHeight, current.HalfWidth, current.BarHeight, current.TextHeight, TimerPanel.SoonSeconds, TimerPanel.WithIcons ? 1 : 0, English ? 1 : 0 }.Select(x => x.ToString(CultureInfo.InvariantCulture)))); } catch { }
     }
 
@@ -1790,6 +1900,7 @@ public partial class App : Application
 
     void SavePositions()
     {
+        if (NoSaving) return;
         try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(PositionsFile, string.Join(";", new[] { overlay.Left, overlay.Top, overlay.Zoom }.Select(x => x.ToString(CultureInfo.InvariantCulture)).Append(capture.Selected).Append(showArrow ? "1" : "0").Concat(arrowMoved ? new[] { arrow.Left, arrow.Top, arrow.Zoom }.Select(x => x.ToString(CultureInfo.InvariantCulture)) : Array.Empty<string>()))); } catch { }
     }
 
@@ -1918,10 +2029,18 @@ static class Replay
         double first = 0; var args = Environment.GetCommandLineArgs(); double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
         var fallen = args.Contains("--fallen") ? new StringWriter() : null; var fallenNow = new Dictionary<long, bool>(); var struckNow = new Dictionary<long, double>(); var fallenAt = new Dictionary<long, double>(); int struckLit = 0; // test: who goes gray in the meter and when
         var pace = args.Contains("--pace") ? new StringWriter() : null; double paceAt = 0; if (pace != null) World.GearLog = new();
+        // test: --arrows <player> <file>: what the counter of the Phantom Arrows would say
+        string arrowsTo = null, arrowsSaid = null; double arrowsAt = 0; int arrowsLast = 0; if (Array.IndexOf(args, "--arrows") is >= 0 and var ar && ar + 2 < args.Length) { World.Pretend = long.Parse(args[ar + 1]); arrowsTo = args[ar + 2]; }
         void Observe(double t)
         {
             m.Clock = () => t;
             if (first == 0) first = t;
+            if (arrowsTo != null && t - arrowsAt >= .15)
+            {
+                arrowsAt = t; m.MyBuffs(buffs); if (buffs.Where(x => x.Id == TrackPanel.ArrowsOut).Select(x => x.Stacks).DefaultIfEmpty(-1).Max() is >= 0 and var sent) arrowsLast = sent;
+                double back = buffs.Where(x => x.Id == TrackPanel.ArrowsBack).Select(x => x.Ends - t).DefaultIfEmpty(0).Max(); string say = back > 0 ? $"count {arrowsLast}, coming back" : $"count {arrowsLast}, ready";
+                if (say != arrowsSaid) { arrowsSaid = say; File.AppendAllText(arrowsTo, FormattableString.Invariant($"{t - first:0.0} {say} {back:0.0}\n")); }
+            }
             if (pace != null) m.ReadMeter(x => { if (x.Now is { Ended: false } pf && pf.Total(Meter.All) > 0 && t - paceAt >= .2) { paceAt = t; pace.WriteLine(FormattableString.Invariant($"{pf.Start:0.00};{t - pf.Start:0.00};{t - pf.Last:0.00};{pf.Seconds(Meter.All, t):0.00};{pf.Total(Meter.All)};{pf.Idle:0.00};{pf.People.Count}")); } return 0; }); // test: the live clock of the fight, five times a second
             if (fallen != null) m.ReadMeter(x => { if (x.Now is { } nf) foreach (var p in nf.People.Values) { bool on = m.IsFallen(nf, p); if (p.StruckAt > struckNow.GetValueOrDefault(p.Uuid)) { struckNow[p.Uuid] = p.StruckAt; if (on && fallenNow.GetValueOrDefault(p.Uuid)) fallen.WriteLine($"{t - first:0.0} HIT WHILE GRAY {p.Name} {p.Uuid} | since {t - fallenAt.GetValueOrDefault(p.Uuid):0.0}"); else struckLit++; } if (fallenNow.GetValueOrDefault(p.Uuid) == on) continue; fallenNow[p.Uuid] = on; fallenAt[p.Uuid] = t; fallen.WriteLine($"{t - first:0.0} {(on ? "GRAY " : "color")} {p.Name} {p.Uuid} | {m.StateOf(p.Uuid)} | down {p.Down} deaths {p.Deaths} ended {nf.Ended}"); } return 0; });
             if (liveAt > 0 && t - first > liveAt) { App.MeterReplayPhoto(m, meterOut); Environment.Exit(0); } // test: the meter in the middle of a fight

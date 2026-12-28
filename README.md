@@ -29,7 +29,7 @@ The program is not signed with a commercial certificate, so Windows may show a w
 - Final fight: timer bars, bombs, clone arrows, slashes and hide and seek.
 
 - Raid Twilight's Edge: alerts for Lampsis (Polar Night, Hard, Nightmare and Midnight Sun).
-- Buffs and cooldowns: bars per class with your buffs, your skill cooldowns or your party's buffs, and on-screen alerts with no voice. Off by default; when off it reads nothing.
+- Buffs and cooldowns: bars per class with your buffs, your skill cooldowns or your party's buffs, and on-screen alerts with no voice. Share a bar or a whole preset with a short code; importing never overwrites yours. Off by default; when off it reads nothing.
 - Character stats panel.
 
 Press `Ctrl+Shift+M` to move and resize the map, the arrow and the alerts.

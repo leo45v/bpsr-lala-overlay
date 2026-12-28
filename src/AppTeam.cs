@@ -33,7 +33,8 @@ public partial class App
         if (moving)
         {
             if (!teamShown) { teamShown = true; lifePanel.Set(LifePanel.Sample(true)); foodPanel.Set(FoodPanel.Sample(false), 0); notices.ShowSample(true); }
-            if (!lifeWin.IsVisible) lifeWin.Show(); if (!noticeWin.IsVisible) noticeWin.Show(); if (!foodWin.IsVisible) foodWin.Show(); return;
+            foreach (var (w, s) in new[] { (lifeWin, MeterLook.On && MeterLook.Life > 0), (noticeWin, MeterLook.On && AnyNotice), (foodWin, MeterLook.Food > 0) }) if (s && !w.IsVisible) w.Show(); else if (!s && w.IsVisible) w.Hide();
+            return;
         }
         if (teamShown) { teamShown = false; notices.ShowSample(false); }
         PulseFood(n);

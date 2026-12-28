@@ -43,7 +43,7 @@ public partial class App
     static System.Windows.Shapes.Path RoleIcon(int role, double size) => new() { Data = roleShapes[Math.Clamp(role, 1, 3) - 1], Fill = Hex(RoleColor(role)), Width = size, Height = size, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center };
     static string Lv(int l) => T("Nv.", "Lv.") + l;
 
-    static bool LoadOrder() { try { return World.ModulesFrom == null && File.ReadAllLines(GoalsFile).Contains("orden\tefectos"); } catch { return false; } }
+    static Modules.First LoadOrder() { try { if (World.ModulesFrom != null) return Modules.First.Score; var l = File.ReadAllLines(GoalsFile); return l.Contains("orden\tlista") ? Modules.First.List : l.Contains("orden\tefectos") ? Modules.First.Points : Modules.First.Score; } catch { return Modules.First.Score; } }
     static List<Modules.Goal> LoadGoals()
     {
         var l = new List<Modules.Goal>();
@@ -54,7 +54,7 @@ public partial class App
     UIElement BuildModules()
     {
         var host = new ContentControl { HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-        var goals = LoadGoals(); List<Modules.Result> found = null; int option = 0, turn = -1, run = 0; bool scoreOnly = false, byPoints = LoadOrder(), busy = false, all = false, many = false; int filter = -1, role = 0, rank = 0;
+        var goals = LoadGoals(); List<Modules.Result> found = null; int option = 0, turn = -1, run = 0; var by1 = LoadOrder(); bool scoreOnly = false, busy = false, all = false, many = false; int filter = -1, role = 0, rank = 0;
         (int Effect, Modules.Want Want, int Level, bool Editing)? dialog = null; Modules.Want? adding = null; List<Modules.Goal> before = null;
         Modules.Goal carried = null; bool moved = false; var ghost = new Border { Background = Hex("#31343E"), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 5, 8, 5), Visibility = Visibility.Collapsed, IsHitTestVisible = false }; var air = new Canvas { IsHitTestVisible = false }; air.Children.Add(ghost); CancellationTokenSource stop = null;
 
@@ -91,22 +91,24 @@ public partial class App
 
         double width = 940, height = 620, leftAt = 0, rightAt = 0; ScrollViewer view = null, leftBar = null, rightBar = null; string where = null; UIElement fixedTop = null; int shown = 30; Action onBottom = null;
         // What the options shown were searched with. Changing the list only marks it: nothing is searched until the button is pressed.
-        string searched = null; bool foundAny = false, foundPoints = false, newBag = false; List<Modules.Goal> foundGoals = new();
-        string Request() => $"{scoreOnly} {byPoints} " + (scoreOnly ? "" : string.Join(" ", goals.OrderBy(g => g.Effect).Select(g => $"{g.Effect}:{g.Want}:{g.Level}")));
+        // The order of the list only counts with something that is tried.
+        Modules.First Going() => by1 == Modules.First.List && (scoreOnly || !goals.Any(g => g.Want == Modules.Want.Try)) ? Modules.First.Score : by1;
+        string searched = null; bool foundAny = false, foundPoints = false, foundList = false, newBag = false; List<Modules.Goal> foundGoals = new();
+        string Request() => $"{scoreOnly} {Going()} " + (scoreOnly ? "" : string.Join(" ", (Going() == Modules.First.List ? goals.OrderBy(g => g.Want).ThenBy(g => g.Want == Modules.Want.Try ? 0 : g.Effect) : goals.OrderBy(g => g.Effect)).Select(g => $"{g.Effect}:{g.Want}:{g.Level}")));
         bool Waiting() => found != null && !busy && (newBag || searched != Request());
 
-        void SaveGoals() { if (World.ModulesFrom != null) return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllLines(GoalsFile, goals.Select(g => $"{Modules.Effects[g.Effect].Id}\t{g.Want}\t{g.Level}").Append(byPoints ? "orden\tefectos" : "orden\tas")); } catch { } }
+        void SaveGoals() { if (World.ModulesFrom != null) return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllLines(GoalsFile, goals.Select(g => $"{Modules.Effects[g.Effect].Id}\t{g.Want}\t{g.Level}").Append(by1 switch { Modules.First.List => "orden\tlista", Modules.First.Points => "orden\tefectos", _ => "orden\tas" })); } catch { } }
         async void Find(bool onlyScore)
         {
             var mine = world.MyModules; if (mine.All == null) return;
             stop?.Cancel(); var mark = stop = new CancellationTokenSource(); int now = ++run; scoreOnly = onlyScore; busy = true; Fill();
-            string request = Request(); newBag = false; bool points = byPoints; var ask = onlyScore ? new List<Modules.Goal>() : goals.ToList(); List<Modules.Result> r = null;
-            try { r = await Task.Run(() => Modules.Find(mine.All, ask, mine.Worn, mark.Token, byPoints: points)); } catch (Exception) { }
+            string request = Request(); newBag = false; var by = Going(); var ask = onlyScore ? new List<Modules.Goal>() : goals.ToList(); List<Modules.Result> r = null;
+            try { r = await Task.Run(() => Modules.Find(mine.All, ask, mine.Worn, mark.Token, by: by)); } catch (Exception) { }
             if (now != run) return; // another search began
-            busy = false; found = r; searched = request; foundAny = onlyScore; foundPoints = points; foundGoals = ask; option = 0; many = false; shown = 30; Fill();
+            busy = false; found = r; searched = request; foundAny = onlyScore; foundPoints = by == Modules.First.Points; foundList = by == Modules.First.List; foundGoals = ask; option = 0; many = false; shown = 30; Fill();
         }
         void Mode(bool score) { if (score == scoreOnly) return; scoreOnly = score; Fill(); }
-        void Order(bool points) { if (points == byPoints) return; byPoints = points; SaveGoals(); Fill(); }
+        void Order(Modules.First by) { if (by == by1) return; by1 = by; SaveGoals(); Fill(); }
         void Changed() { SaveGoals(); Fill(); }
         void Set(int effect, Modules.Want want, int level) { int at = goals.FindIndex(g => g.Effect == effect); if (at >= 0) goals.RemoveAt(at); if (want != Modules.Want.None) goals.Insert(at >= 0 ? at : goals.Count, new(effect, want, level)); Changed(); }
 
@@ -161,20 +163,38 @@ public partial class App
         static Border Drop(Action f) { var t = Say("✕", 12, "#FFB3BC", true); t.HorizontalAlignment = HorizontalAlignment.Center; return Hot(At(new Border { Child = t, Width = 19, Height = 21, CornerRadius = new CornerRadius(5) }, 5, 0, 0, 0), f, "#3A3E4A", "#525869"); }
         static string Means(Modules.Want w) => w switch { Modules.Want.Must => T("Tiene que llegar a ese nivel.", "It has to reach that level."), Modules.Want.Try => T("Lo intenta, pero no lo exige.", "It tries, but does not insist."), Modules.Want.Have => T("Que esté, en cualquier nivel.", "That it is there, at any level."), _ => T("No suma al elegir, pero no se descarta.", "It does not count when choosing, but is not left out.") };
         static T1 Tip<T1>(T1 e, string s) where T1 : FrameworkElement { e.ToolTip = s; return e; }
+        static UIElement Numbered(int n) { var t = Say($"{n}", 13.5, TryColor, true); t.Width = 14; return t; }
+        // Over another one that is tried: a line says whether it would go before or after it. Sorting them by hand is asking for that order.
+        void Place(Border line, Modules.Goal g)
+        {
+            line.AllowDrop = true; line.BorderBrush = Hex(TryColor); bool below = false; bool Fits() => carried != null && carried.Effect != g.Effect;
+            void Off() { line.BorderThickness = new Thickness(0); line.Padding = new Thickness(7, 4, 6, 4); }
+            void Over(object _, DragEventArgs e) { if (!Fits()) return; below = e.GetPosition(line).Y > line.ActualHeight / 2; line.BorderThickness = new Thickness(0, below ? 0 : 3, 0, below ? 3 : 0); line.Padding = new Thickness(7, below ? 4 : 1, 6, below ? 1 : 4); }
+            line.DragEnter += Over; line.DragOver += Over; line.DragLeave += (_, _) => Off();
+            line.Drop += (_, e) => { Off(); if (!Fits()) return; Beside(carried, g.Effect, below); moved = true; e.Handled = true; };
+        }
+        void Beside(Modules.Goal g, int other, bool below)
+        {
+            var old = string.Join(",", goals.Where(x => x.Want == Modules.Want.Try).Select(x => x.Effect)); bool same = g.Want == Modules.Want.Try; MoveTo(g, Modules.Want.Try); var it = goals[^1]; goals.RemoveAt(goals.Count - 1); goals.Insert(goals.FindIndex(x => x.Effect == other) + (below ? 1 : 0), it);
+            if (same && old != string.Join(",", goals.Where(x => x.Want == Modules.Want.Try).Select(x => x.Effect))) by1 = Modules.First.List;
+        }
         UIElement Goals(Modules.Result shownNow)
         {
             var box = new StackPanel(); box.Children.Add(Say(T("¿Cómo busco?", "How to search?"), 15.5, "#FFFFFF", true));
             var modes = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-3, 6, -3, 10) };
+            Panel order3 = null; // three in a row: a little smaller
             void Choice(Panel into, bool on, string s, Action pick)
             {
                 var t = Say(s, 13.5, "#FFFFFF", true); t.HorizontalAlignment = HorizontalAlignment.Center;
-                into.Children.Add(Hot(new Border { Child = t, CornerRadius = new CornerRadius(9), Padding = new Thickness(4, 6, 4, 7), Margin = new Thickness(3, 0, 3, 0), BorderThickness = new Thickness(2), BorderBrush = Hex(on ? Styles.Accent : "#3A3E49") }, pick, on ? Styles.AccentDark : "#262931", on ? Styles.AccentDark : "#32363F"));
+                if (into == order3) t.FontSize = 12.5; into.Children.Add(Hot(new Border { Child = t, CornerRadius = new CornerRadius(9), Padding = new Thickness(into == order3 ? 0 : 4, 6, into == order3 ? 0 : 4, 7), Margin = new Thickness(3, 0, 3, 0), BorderThickness = new Thickness(2), BorderBrush = Hex(on ? Styles.Accent : "#3A3E49") }, pick, on ? Styles.AccentDark : "#262931", on ? Styles.AccentDark : "#32363F"));
             }
             Choice(modes, !scoreOnly, T("Con mi lista", "With my list"), () => Mode(false)); Choice(modes, scoreOnly, T("Cualquier efecto", "Any effect"), () => Mode(true));
             box.Children.Add(modes);
-            box.Children.Add(Ends(Say(T("¿Qué va primero?", "What goes first?"), 15.5, "#FFFFFF", true), Tip(Say(byPoints ? T("Empate: más AS", "Tie: higher AS") : T("Empate: más efectos", "Tie: more effects"), 12, SoftText), T("Si dos opciones empatan en lo primero, gana la que tiene más de lo otro. Si siguen iguales, la que cambia menos módulos.", "When two options tie on what goes first, the one with more of the other wins. If still equal, the one that changes fewer modules."))));
-            var order = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-3, 6, -3, 11) };
-            Choice(order, !byPoints, T("AS más alto", "Highest AS"), () => Order(false)); Choice(order, byPoints, T("Más efectos", "Most effects"), () => Order(true)); box.Children.Add(order);
+            box.Children.Add(Ends(Say(T("¿Qué va primero?", "What goes first?"), 15.5, "#FFFFFF", true), Tip(Say(Going() != Modules.First.Score ? T("Empate: más AS", "Tie: higher AS") : T("Empate: más efectos", "Tie: more effects"), 12, SoftText), T("Si dos opciones empatan en lo primero, gana la que tiene más de lo otro. Si siguen iguales, la que cambia menos módulos.", "When two options tie on what goes first, the one with more of the other wins. If still equal, the one that changes fewer modules."))));
+            var order = new System.Windows.Controls.Primitives.UniformGrid { Columns = scoreOnly ? 2 : 3, Margin = new Thickness(-3, 6, -3, 11) };
+            if (!scoreOnly) order3 = order; var picked = scoreOnly ? Going() : by1;
+            Choice(order, picked == Modules.First.Score, T("AS más alto", "Highest AS"), () => Order(Modules.First.Score)); Choice(order, picked == Modules.First.Points, T("Más efectos", "Most effects"), () => Order(Modules.First.Points));
+            if (!scoreOnly) Choice(order, picked == Modules.First.List, T("Mi orden", "My order"), () => Order(Modules.First.List)); box.Children.Add(order);
             var go = Main(busy ? T("Buscando...", "Searching...") : T("Buscar", "Search"), () => Find(scoreOnly)); go.IsEnabled = !busy;
             // The button stays in sight; what is above it moves on its own if it does not fit.
             UIElement Whole()
@@ -185,7 +205,7 @@ public partial class App
             }
             if (scoreOnly)
             {
-                box.Children.Add(Say(byPoints ? T("Busca la mayor suma de efectos que puedes tener, sean cuales sean.", "Finds the most effect points you can have, whichever they are.") : T("Busca el ability score más alto que puedes tener, con cualquier efecto.", "Finds the highest ability score you can have, with any effect."), 13, "#DDE1EA"));
+                box.Children.Add(Say(by1 == Modules.First.Points ? T("Busca la mayor suma de efectos que puedes tener, sean cuales sean.", "Finds the most effect points you can have, whichever they are.") : T("Busca el ability score más alto que puedes tener, con cualquier efecto.", "Finds the highest ability score you can have, with any effect."), 13, "#DDE1EA"));
                 if (goals.Count > 0) box.Children.Add(At(Say(T("Tu lista sigue guardada, pero aquí no cuenta.", "Your list is still saved, but it does not count here."), 12.5, SoftText), 0, 7, 0, 0));
                 return Whole();
             }
@@ -196,6 +216,8 @@ public partial class App
                 var l = goals.Where(g => g.Want == want).ToList();
                 var part = new StackPanel(); part.Children.Add(Ends(Tip(Say(WantName(want), 13.5, WantColor(want), true), Means(want)), Hot(new Border { Child = Say(T("+ Agregar", "+ Add"), 12.5, "#FFFFFF", true), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 3, 9, 4) }, () => { adding = want; before = goals.ToList(); Fill(); }, "#3A3E4A", "#525869")));
                 if (l.Count == 0) part.Children.Add(At(Say(Means(want), 12, SoftText), 0, 3, 0, 0));
+                bool ranked = want == Modules.Want.Try && l.Count > 1, numbers = ranked && by1 == Modules.First.List;
+                if (ranked) part.Children.Add(At(Say(numbers ? T("El 1 va primero. Arrastra para cambiar el orden.", "1 goes first. Drag to change the order.") : T("Arrastra para darles prioridad: el de arriba va primero.", "Drag to give them priority: the top one goes first."), 12, SoftText), 0, 3, 0, 0));
                 Panel into = part; if (want == Modules.Want.Ignore) { into = At(new WrapPanel(), 0, 5, 0, 0); part.Children.Add(into); }
                 foreach (var g in l)
                 {
@@ -212,8 +234,8 @@ public partial class App
                     var off = At(Small("✕", () => Set(g.Effect, Modules.Want.None, 0), true, "#FFB3BC"), 7, 0, 0, 0); off.ToolTip = T("Quitar de la lista", "Remove from the list"); var right = Row(level, off);
                     // Under the name, whether the set on the right reaches it.
                     StackPanel Called() { var s = At(new StackPanel { VerticalAlignment = VerticalAlignment.Center }, 7, 0, 4, 0); s.Children.Add(Say(Modules.Effects[g.Effect].Name, 13, "#FFFFFF", true)); if (shown != null) s.Children.Add(Say(ok ? T("✓ cumple", "✓ reached") : reached == 0 ? T("✕ no lo tiene", "✕ not there") : T("✕ llega a ", "✕ reaches ") + reached, 11.5, ok ? Up : Down)); return s; }
-                    var line = Hot(At(new Border { Child = Ends(Row(EffectIcon(g.Effect, 25), Called()), right), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 4, 6, 4), MinHeight = 38 }, 0, 5, 0, 0), Edit, "#262931", "#32363F");
-                    Carry(line, g); into.Children.Add(line);
+                    var line = Hot(At(new Border { Child = Ends(Row(numbers ? Numbered(l.IndexOf(g) + 1) : null, EffectIcon(g.Effect, 25), Called()), right), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 4, 6, 4), MinHeight = 38 }, 0, 5, 0, 0), Edit, "#262931", "#32363F");
+                    Carry(line, g); into.Children.Add(line); if (want == Modules.Want.Try) Place(line, g);
                 }
                 var group = new Border { Child = part, Background = Brushes.Transparent, BorderBrush = Hex(WantColor(want)), BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(10, 3, 0, 4), Margin = new Thickness(0, 9, 0, 0) }; Receive(group, want); box.Children.Add(group);
             }
@@ -249,7 +271,7 @@ public partial class App
             // The rest of a long list comes as one goes down.
             if (many) onBottom = () => { for (int to = Math.Min(shown + 30, found.Count); shown < to; shown++) Card(shown); };
             // What order they are in, so that it is not a guess.
-            bool some = foundGoals.Any(g => g.Want != Modules.Want.Ignore); string by = foundPoints ? T("de más a menos efectos", "from most to fewest effects") : T("de mayor a menor AS", "from highest to lowest AS"); if (foundGoals.Any(g => g.Want == Modules.Want.Ignore)) by += T(", sin contar lo que no priorizas", ", not counting what is low priority");
+            bool some = foundGoals.Any(g => g.Want != Modules.Want.Ignore); string by = foundList ? T("en el orden de tu lista", "in the order of your list") : foundPoints ? T("de más a menos efectos", "from most to fewest effects") : T("de mayor a menor AS", "from highest to lowest AS"); if (foundGoals.Any(g => g.Want == Modules.Want.Ignore)) by += T(", sin contar lo que no priorizas", ", not counting what is low priority");
             var why = Say(some && Modules.Short(foundGoals, found[0].Totals) > 0 ? T("Ninguna llega a todo lo obligatorio: primero las que quedan más cerca.", "None reaches all that is required: the closest ones go first.") : some ? foundGoals.Any(g => g.Want is Modules.Want.Must or Modules.Want.Have) ? T($"{found.Count} opciones con todo lo obligatorio, {by}.", $"{found.Count} options with all that is required, {by}.") : T($"{found.Count} opciones según tu lista, {by}.", $"{found.Count} options for your list, {by}.") : T($"Las {found.Count} mejores, {by}.", $"The best {found.Count}, {by}."), 12.5, SoftText); why.Margin = new Thickness(2, 0, 0, 8);
             if (many) fixedTop = why; else all3.Children.Insert(0, why);
             if (found.Count > 3)
@@ -468,12 +490,13 @@ public partial class App
             int E(string n) => Modules.Effects.First(e => e.Name == n).Index;
             goals = new() { new(E("Agility Boost"), Modules.Want.Must, 6), new(E("DMG Stack"), Modules.Want.Must, 6), new(E("Elite Strike"), what == "missing" ? Modules.Want.Must : Modules.Want.Try, 6), new(E("Life Wave"), what == "missing" ? Modules.Want.Must : Modules.Want.Have, 6) };
             foreach (var n in new[] { "Healing Boost", "Healing Enhance", "Armor", "Resistance" }) goals.Add(new(E(n), Modules.Want.Ignore, 1));
-            if (what is "points" or "anypoints") byPoints = true;
-            if (what is "yours" or "manydown") { byPoints = true; goals = new() { new(E("DMG Stack"), Modules.Want.Must, 6), new(E("Life Wave"), Modules.Want.Must, 6), new(E("Strength Boost"), Modules.Want.Try, 6), new(E("Elite Strike"), Modules.Want.Try, 6) }; }
+            if (what is "points" or "anypoints") by1 = Modules.First.Points;
+            if (what is "prio" or "prio0") { goals = new() { new(E("DMG Stack"), Modules.Want.Must, 6), new(E("Attack SPD"), Modules.Want.Try, 6), new(E("Elite Strike"), Modules.Want.Try, 6), new(E("Agility Boost"), Modules.Want.Try, 6), new(E("Life Wave"), Modules.Want.Try, 6) }; if (what == "prio") { Beside(goals[4], goals[1].Effect, false); if (by1 != Modules.First.List || goals[1].Effect != E("Life Wave")) throw new InvalidOperationException(); } Find(false); }
+            if (what is "yours" or "manydown") { by1 = Modules.First.Points; goals = new() { new(E("DMG Stack"), Modules.Want.Must, 6), new(E("Life Wave"), Modules.Want.Must, 6), new(E("Strength Boost"), Modules.Want.Try, 6), new(E("Elite Strike"), Modules.Want.Try, 6) }; }
             if (what == "empty") { goals.Clear(); Fill(); } else if (what is "all" or "alldown") { all = true; Fill(); } else if (what == "wear") Fill(); else if (what is "score" or "anypoints") Find(true); else Find(false);
             if (what is "alldown" or "manydown") { var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(what == "manydown" ? 1 : 1.4) }; int step = 0; later.Tick += (_, _) => { if (what == "manydown" && (busy || found == null)) return; if (what == "manydown" && step++ == 0) { many = true; Fill(); return; } later.Stop(); rightBar?.ScrollToVerticalOffset(4200); }; later.Start(); }
             if (what is "many" or "pick") { var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) }; later.Tick += (_, _) => { later.Stop(); if (what == "many") many = true; else option = Math.Min(11, (found?.Count ?? 1) - 1); Fill(); }; later.Start(); }
-            if (what == "add") dialog = (E("Special Attack"), Modules.Want.Try, 6, false); if (what == "edit") dialog = (E("Healing Boost"), Modules.Want.Ignore, 1, true); if (what is "add" or "edit") Fill(); if (what == "load") { Load(); gameOpen = true; Fill(); } if (what == "changed") { var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) }; later.Tick += (_, _) => { later.Stop(); Set(E("Strength Boost"), Modules.Want.Try, 6); Order(true); }; later.Start(); } if (what == "already") { already = true; came = (337, 0, 0); cameAt = DateTime.Now; Fill(); } if (what == "came") { came = (339, 3, 1); cameAt = DateTime.Now; Fill(); } if (what == "into") { adding = Modules.Want.Ignore; before = goals.ToList(); Fill(); }
+            if (what == "add") dialog = (E("Special Attack"), Modules.Want.Try, 6, false); if (what == "edit") dialog = (E("Healing Boost"), Modules.Want.Ignore, 1, true); if (what is "add" or "edit") Fill(); if (what == "load") { Load(); gameOpen = true; Fill(); } if (what == "changed") { var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) }; later.Tick += (_, _) => { later.Stop(); Set(E("Strength Boost"), Modules.Want.Try, 6); Order(Modules.First.Points); }; later.Start(); } if (what == "already") { already = true; came = (337, 0, 0); cameAt = DateTime.Now; Fill(); } if (what == "came") { came = (339, 3, 1); cameAt = DateTime.Now; Fill(); } if (what == "into") { adding = Modules.Want.Ignore; before = goals.ToList(); Fill(); }
         }
         return host;
     }

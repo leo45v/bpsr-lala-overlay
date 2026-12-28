@@ -44,7 +44,7 @@ public partial class App
         double sw = SystemParameters.PrimaryScreenWidth, sh = SystemParameters.PrimaryScreenHeight;
         meterWin.Left = double.IsNaN(MeterLook.Left) ? 24 : MeterLook.Left; meterWin.Top = double.IsNaN(MeterLook.Top) ? sh * .32 : MeterLook.Top;
         if (moving) meterWin.ToggleMove(true);
-        meterPanel.Drag = () => { if (!MeterLook.Locked) try { meterWin.DragMove(); SaveMeterPlace(); } catch { } };
+        meterPanel.Drag = () => { if (!MeterLook.Locked) try { if (moving) meterWin.DragIt(); else { meterWin.DragMove(); SaveMeterPlace(); } } catch { } };
         meterPanel.RowClicked = u => { if (meterPanel.View.Nearby) PlayerWindow(u); else if (CtrlDown) OpenExtra(world.ReadMeter(m => opened ?? picked ?? m.Now), u); else { detailOf = detailOf == u ? 0 : u; ShowDetail(); } };
         meterPanel.SkillClicked = id =>
         {

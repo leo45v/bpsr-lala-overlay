@@ -88,6 +88,7 @@ public static class MeterLook
     }
     public static void Save()
     {
+        if (App.NoSaving) return;
         Version++; ApplyCombat();
         string B(bool b) => b ? "1" : "0"; string D(double d) => d.ToString("0.###", Inv);
         try

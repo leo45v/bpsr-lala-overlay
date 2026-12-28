@@ -271,13 +271,15 @@ public partial class World
     void Skew(long serverMs) { if (serverMs <= 0) return; double s = Clock() * 1000 - serverMs; if (double.IsNaN(skew) || s < skew || s - skew > 5000) skew = s; }
     /// <summary>A moment of the game's clock, in our clock (seconds).</summary>
     double Local(long serverMs) => (serverMs + (double.IsNaN(skew) ? Clock() * 1000 - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : skew)) / 1000;
+    /// <summary>Tests: the buffs of this player instead of yours.</summary>
+    public static long Pretend;
     /// <summary>Your buffs now: id, stacks and when they end in our clock (0 = they do not run out).</summary>
     public void MyBuffs(List<(int Id, int Stacks, double Ends, double Total)> into)
     {
         into.Clear();
         lock (gate)
         {
-            if (me == 0 || !entities.TryGetValue(me, out var p)) return;
+            if (me == 0 || !entities.TryGetValue(Pretend != 0 ? Pretend : me, out var p)) return;
             foreach (var (i, id) in p.Buffs)
             {
                 double ends = 0, total = 0;

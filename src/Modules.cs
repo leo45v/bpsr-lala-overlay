@@ -18,6 +18,8 @@ public static class Modules
         public string GameName => (Rank >= 4 ? "EXT - Excellent " : Rank == 3 ? "Excellent " : Rank == 2 ? "Advanced " : "Basic ") + (Role == 1 ? "Attack" : Role == 2 ? "Support" : "Guard") + " Module";
     }
     public enum Want { None, Must, Try, Have, Ignore }
+    /// <summary>What goes first in the options: the score, the points, or what is tried in the order of the list.</summary>
+    public enum First { Score, Points, List }
     public sealed record Goal(int Effect, Want Want, int Level);
     public sealed record Result(Module[] Set, int Score, int Points, int[] Totals);
 
@@ -66,23 +68,27 @@ public static class Modules
 
     sealed class Table
     {
-        public int[] E1, P1, E2, P2, E3, P3, Sum, Bonus; public int[][] V; public int[] L; public int N;
-        public int Value(int[] t, int sum) { int s = L[sum]; for (int i = 0; i < V.Length; i++) s += V[i][t[i]]; return s; }
+        public int[] E1, P1, E2, P2, E3, P3, Sum, Bonus; public long[][] V; public int[] L; public int N;
+        public long Value(int[] t, int sum) { long s = L[sum]; for (int i = 0; i < V.Length; i++) s += V[i][t[i]]; return s; }
     }
 
     // The value of a set: its score and points without what is not a priority, less a lot for each point missing of what is a must and some for what is tried.
     // Between equals, the one with fewer changes.
-    static Table Build(IReadOnlyList<Module> pool, IReadOnlyCollection<Goal> goals, HashSet<long> worn, bool byPoints)
+    static Table Build(IReadOnlyList<Module> pool, IReadOnlyCollection<Goal> goals, HashSet<long> worn, First by)
     {
+        bool byPoints = by == First.Points;
         int Unit = byPoints ? 6 : 1000, each = byPoints ? 16000 : 6, Trying = byPoints ? 5 * each : 60 * Unit;
-        Read(); int n = effects.Length; var t = new Table { N = pool.Count, V = new int[n + 1][], L = new int[Most] };
+        Read(); int n = effects.Length; var t = new Table { N = pool.Count, V = new long[n + 1][], L = new int[Most] };
         for (int p = 0; p < Most; p++) t.L[p] = Link(p) * Unit;
+        // By the list: a level of one that is tried weighs more than all the levels of those under it, and the last one more than any score. A must weighs more than all of them.
+        var ranks = by == First.List ? goals.Where(g => g.Want == Want.Try).Select(g => g.Effect).ToList() : new(); int last = Math.Min(ranks.Count, 10); long must = Missing; for (int r = 0; r < last; r++) must = (r == 0 ? 1L << 23 : must) * 7;
+        long Rank(int effect) { int at = ranks.IndexOf(effect); if (at < 0) return 0; long w = 1L << 23; for (int r = Math.Min(at, last - 1) + 1; r < last; r++) w *= 7; return w; }
         for (int i = 0; i <= n; i++)
         {
-            var v = t.V[i] = new int[Most]; if (i == n) continue; // the last one is for modules with fewer than three effects
+            var v = t.V[i] = new long[Most]; if (i == n) continue; // the last one is for modules with fewer than three effects
             var g = goals.FirstOrDefault(x => x.Effect == i);
-            int need = g == null ? 0 : g.Want == Want.Have ? 1 : g.Want is Want.Must or Want.Try ? Steps[g.Level - 1] : 0, cost = g?.Want == Want.Try ? Trying : Missing;
-            for (int p = 0; p < Most; p++) v[p] = (g?.Want == Want.Ignore || LevelOf(p) == 0 ? 0 : effects[i].Score[LevelOf(p) - 1] * Unit) + (g?.Want == Want.Ignore ? -p : p * each) - Math.Max(0, need - p) * cost;
+            int need = g == null ? 0 : g.Want == Want.Have ? 1 : g.Want is Want.Must or Want.Try ? Steps[g.Level - 1] : 0; long rank = g?.Want == Want.Try ? Rank(i) : 0, cost = rank > 0 ? 0 : g?.Want == Want.Try ? Trying : must;
+            for (int p = 0; p < Most; p++) v[p] = (g?.Want == Want.Ignore || LevelOf(p) == 0 ? 0 : effects[i].Score[LevelOf(p) - 1] * Unit) + (g?.Want == Want.Ignore ? -p : p * each) - Math.Max(0, need - p) * cost + (rank > 0 ? Math.Min(LevelOf(p), g.Level) * rank : 0);
         }
         int[] Make(Func<Module, int> f) => pool.Select(f).ToArray();
         t.E1 = Make(m => m.Parts.Length > 0 ? m.Parts[0].Effect : n); t.P1 = Make(m => m.Parts.Length > 0 ? m.Parts[0].Points : 0);
@@ -94,22 +100,22 @@ public static class Modules
     }
 
     /// <summary>From one set, changes one or two modules while that improves it.</summary>
-    static int Climb(Table t, int[] c, int blocked, CancellationToken stop)
+    static long Climb(Table t, int[] c, int blocked, CancellationToken stop)
     {
         int k = c.Length, n = t.N; var tot = new int[t.V.Length]; int sum = 0, bonus = 0; var used = new bool[n];
         void Put(int m, int sign) { tot[t.E1[m]] += sign * t.P1[m]; tot[t.E2[m]] += sign * t.P2[m]; tot[t.E3[m]] += sign * t.P3[m]; sum += sign * t.Sum[m]; bonus += sign * t.Bonus[m]; used[m] = sign > 0; }
         // The effects of one module are all different, so each one is looked at on its own.
-        int With(int m, int free) => free + t.V[t.E1[m]][tot[t.E1[m]] + t.P1[m]] - t.V[t.E1[m]][tot[t.E1[m]]] + t.V[t.E2[m]][tot[t.E2[m]] + t.P2[m]] - t.V[t.E2[m]][tot[t.E2[m]]] + t.V[t.E3[m]][tot[t.E3[m]] + t.P3[m]] - t.V[t.E3[m]][tot[t.E3[m]]] + t.L[sum + t.Sum[m]] + t.Bonus[m];
-        int Free() { int s = bonus; for (int i = 0; i < t.V.Length; i++) s += t.V[i][tot[i]]; return s; } // without the link of the total
+        long With(int m, long free) => free + t.V[t.E1[m]][tot[t.E1[m]] + t.P1[m]] - t.V[t.E1[m]][tot[t.E1[m]]] + t.V[t.E2[m]][tot[t.E2[m]] + t.P2[m]] - t.V[t.E2[m]][tot[t.E2[m]]] + t.V[t.E3[m]][tot[t.E3[m]] + t.P3[m]] - t.V[t.E3[m]][tot[t.E3[m]]] + t.L[sum + t.Sum[m]] + t.Bonus[m];
+        long Free() { long s = bonus; for (int i = 0; i < t.V.Length; i++) s += t.V[i][tot[i]]; return s; } // without the link of the total
         foreach (int m in c) Put(m, 1);
-        int best = Free() + t.L[sum];
+        long best = Free() + t.L[sum];
         for (bool up = true; up && !stop.IsCancellationRequested;)
         {
             up = false;
             for (int i = 0; i < k; i++)
             {
-                int old = c[i], take = old; Put(old, -1); int free = Free();
-                for (int m = 0; m < n; m++) if (!used[m] && m != blocked) { int v = With(m, free); if (v > best) { best = v; take = m; } }
+                int old = c[i], take = old; Put(old, -1); long free = Free();
+                for (int m = 0; m < n; m++) if (!used[m] && m != blocked) { long v = With(m, free); if (v > best) { best = v; take = m; } }
                 c[i] = take; Put(take, 1); if (take != old) up = true;
             }
             if (up) continue;
@@ -119,8 +125,8 @@ public static class Modules
                 for (int p = 0; p < n; p++)
                 {
                     if (used[p] || p == blocked) continue;
-                    Put(p, 1); int free = Free();
-                    for (int q = p + 1; q < n; q++) if (!used[q] && q != blocked) { int v = With(q, free); if (v > best) { best = v; x = p; y = q; } }
+                    Put(p, 1); long free = Free();
+                    for (int q = p + 1; q < n; q++) if (!used[q] && q != blocked) { long v = With(q, free); if (v > best) { best = v; x = p; y = q; } }
                     Put(p, -1);
                 }
                 c[i] = x; c[j] = y; Put(x, 1); Put(y, 1); if (x != a || y != b) up = true;
@@ -129,9 +135,9 @@ public static class Modules
         return best;
     }
 
-    static (int Value, int[] Set) Search(Table t, int[] seed, int blocked, int starts, CancellationToken stop)
+    static (long Value, int[] Set) Search(Table t, int[] seed, int blocked, int starts, CancellationToken stop)
     {
-        int k = Math.Min(Worn, t.N - (blocked >= 0 ? 1 : 0)); var best = (Value: int.MinValue, Set: Array.Empty<int>()); var gate = new object();
+        int k = Math.Min(Worn, t.N - (blocked >= 0 ? 1 : 0)); var best = (Value: long.MinValue, Set: Array.Empty<int>()); var gate = new object();
         // Half of the processor at most, and below the game.
         int lanes = Math.Clamp(Environment.ProcessorCount / 2, 1, 6), next = -1;
         var threads = Enumerable.Range(0, lanes).Select(_ => new Thread(() =>
@@ -140,7 +146,7 @@ public static class Modules
             {
                 var r = new Random(1000 + s); var c = s == 0 && seed != null ? seed.Where(m => m != blocked).ToList() : new List<int>();
                 while (c.Count < k) { int m = r.Next(t.N); if (m != blocked && !c.Contains(m)) c.Add(m); }
-                var a = c.ToArray(); int v = Climb(t, a, blocked, stop); Array.Sort(a);
+                var a = c.ToArray(); long v = Climb(t, a, blocked, stop); Array.Sort(a);
                 lock (gate) if (v > best.Value || v == best.Value && a.AsSpan().SequenceCompareTo(best.Set) < 0) best = (v, a);
             }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToList();
@@ -152,10 +158,10 @@ public static class Modules
     static ulong Shape(int[] totals, int n) { ulong h = 14695981039346656037; for (int i = 0; i < n; i++) { int l = LevelOf(totals[i]); h = (h ^ (ulong)(l >= 3 ? l : 0)) * 1099511628211; } return h; }
 
     /// <summary>The best sets around some already found: changes one or two modules of each one, the best first, and keeps the best of each kind.</summary>
-    static List<(int Value, int[] Set)> Around(Table t, IEnumerable<int[]> from, int want, CancellationToken stop)
+    static List<(long Value, int[] Set)> Around(Table t, IEnumerable<int[]> from, int want, CancellationToken stop)
     {
-        int effectsN = t.V.Length - 1; var kinds = new Dictionary<ulong, (int Value, int[] Set)>(); var gate = new object(); int floor = int.MinValue;
-        void Offer(int value, int[] set, int[] totals)
+        int effectsN = t.V.Length - 1; var kinds = new Dictionary<ulong, (long Value, int[] Set)>(); var gate = new object(); long floor = long.MinValue;
+        void Offer(long value, int[] set, int[] totals)
         {
             var key = Shape(totals, effectsN);
             lock (gate)
@@ -178,8 +184,8 @@ public static class Modules
                 {
                     var c = next[w]; int k = c.Length; var tot = Totals(c); int sum = c.Sum(m => t.Sum[m]), bonus = c.Sum(m => t.Bonus[m]); var used = new HashSet<int>(c);
                     void Put(int m, int sign) { tot[t.E1[m]] += sign * t.P1[m]; tot[t.E2[m]] += sign * t.P2[m]; tot[t.E3[m]] += sign * t.P3[m]; sum += sign * t.Sum[m]; bonus += sign * t.Bonus[m]; }
-                    int Free() { int s = bonus; for (int i = 0; i < t.V.Length; i++) s += t.V[i][tot[i]]; return s; }
-                    int With(int m, int free) => free + t.V[t.E1[m]][tot[t.E1[m]] + t.P1[m]] - t.V[t.E1[m]][tot[t.E1[m]]] + t.V[t.E2[m]][tot[t.E2[m]] + t.P2[m]] - t.V[t.E2[m]][tot[t.E2[m]]] + t.V[t.E3[m]][tot[t.E3[m]] + t.P3[m]] - t.V[t.E3[m]][tot[t.E3[m]]] + t.L[sum + t.Sum[m]] + t.Bonus[m];
+                    long Free() { long s = bonus; for (int i = 0; i < t.V.Length; i++) s += t.V[i][tot[i]]; return s; }
+                    long With(int m, long free) => free + t.V[t.E1[m]][tot[t.E1[m]] + t.P1[m]] - t.V[t.E1[m]][tot[t.E1[m]]] + t.V[t.E2[m]][tot[t.E2[m]] + t.P2[m]] - t.V[t.E2[m]][tot[t.E2[m]]] + t.V[t.E3[m]][tot[t.E3[m]] + t.P3[m]] - t.V[t.E3[m]][tot[t.E3[m]]] + t.L[sum + t.Sum[m]] + t.Bonus[m];
                     var set = (int[])c.Clone();
                     // Changing two covers changing one: the second may be the same one that was there.
                     for (int i = 0; i < k; i++) for (int j = i + 1; j < k; j++)
@@ -188,10 +194,10 @@ public static class Modules
                         for (int p = 0; p < t.N; p++)
                         {
                             if (used.Contains(p) && p != x && p != y) continue;
-                            Put(p, 1); int free = Free();
+                            Put(p, 1); long free = Free();
                             for (int q = p + 1; q < t.N; q++)
                             {
-                                int v = With(q, free); if (v <= Volatile.Read(ref floor) || used.Contains(q) && q != x && q != y) continue;
+                                long v = With(q, free); if (v <= Volatile.Read(ref floor) || used.Contains(q) && q != x && q != y) continue;
                                 Put(q, 1); set[i] = p; set[j] = q; Offer(v, set, tot); Put(q, -1);
                             }
                             Put(p, -1);
@@ -205,32 +211,36 @@ public static class Modules
         return kinds.Values.OrderByDescending(x => x.Value).Take(want).ToList();
     }
 
+    /// <summary>For ordering by the list: the level reached of each one that is tried, up to the one asked, from the first to the last.</summary>
+    public static string Reached(IEnumerable<Goal> goals, int[] totals) => string.Concat(goals.Where(g => g.Want == Want.Try).Select(g => Math.Min(LevelOf(totals[g.Effect]), g.Level)));
     /// <summary>Points missing of what is a must.</summary>
     public static int Short(IEnumerable<Goal> goals, int[] totals) => goals.Sum(g => g.Want == Want.Must ? Math.Max(0, Steps[g.Level - 1] - totals[g.Effect]) : g.Want == Want.Have && totals[g.Effect] == 0 ? 1 : 0);
     /// <summary>The sets that best meet the goals; each one reaches other levels than the rest. In order: what comes closest to what is a must, then by score or by points as they are shown, then the other of the two and then the one with fewer changes.</summary>
-    public static List<Result> Find(IReadOnlyList<Module> pool, IReadOnlyCollection<Goal> goals, IEnumerable<long> wornNow, CancellationToken stop = default, int starts = 256, int want = 300, bool byPoints = false)
+    public static List<Result> Find(IReadOnlyList<Module> pool, IReadOnlyCollection<Goal> goals, IEnumerable<long> wornNow, CancellationToken stop = default, int starts = 256, int want = 300, First by = First.Score)
     {
+        bool byPoints = by == First.Points, byList = by == First.List && goals.Any(g => g.Want == Want.Try); if (by == First.List && !byList) by = First.Score;
         var res = new List<Result>(); if (pool.Count == 0) return res;
-        var worn = wornNow.ToHashSet(); var t = Build(pool, goals, worn, byPoints);
+        var worn = wornNow.ToHashSet(); var t = Build(pool, goals, worn, by);
         var wear = Enumerable.Range(0, pool.Count).Where(i => worn.Contains(pool[i].Uuid)).Take(Worn).ToArray();
+        if (byList) wear = Search(Build(pool, goals, worn, First.Score), wear, -1, starts / 4, stop).Set; // a good place to start from
         var first = Search(t, wear, -1, starts, stop); var more = new List<int[]> { first.Set };
         if (pool.Count > Worn) foreach (int m in first.Set) more.Add(Search(t, first.Set, m, starts / 4, stop).Set);
         // The highest one that has what is a must, whatever is tried: it goes first, so it has to be there.
-        int[] top = null; if (goals.Any(g => g.Want == Want.Try)) more.Add(top = Search(Build(pool, goals.Where(g => g.Want != Want.Try).ToList(), worn, byPoints), first.Set, -1, starts, stop).Set);
+        int[] top = null; if (!byList && goals.Any(g => g.Want == Want.Try)) more.Add(top = Search(Build(pool, goals.Where(g => g.Want != Want.Try).ToList(), worn, by), first.Set, -1, starts, stop).Set);
         foreach (var (_, s) in Around(t, more, want, stop)) res.Add(Measure(s.Select(i => pool[i])));
         if (top != null && Measure(top.Select(i => pool[i])) is var high && !res.Any(r => r.Score == high.Score && r.Points == high.Points)) res.Add(high);
         // Those that have all that is a must; if none has it, only the closest ones.
         var full = res.Where(r => Short(goals, r.Totals) == 0).ToList(); if (full.Count > 0) res = full; else res = res.OrderBy(r => Short(goals, r.Totals)).Take(30).ToList();
-        return res.OrderBy(r => Short(goals, r.Totals)).ThenByDescending(r => Useful(goals, r.Totals) is var u && byPoints ? u.Points : u.Score).ThenByDescending(r => Useful(goals, r.Totals) is var u && byPoints ? u.Score : u.Points).ThenBy(r => Useful(goals, r.Totals).Left).ThenBy(r => r.Set.Count(m => !worn.Contains(m.Uuid))).Take(want).ToList();
+        return res.OrderBy(r => Short(goals, r.Totals)).ThenByDescending(r => byList ? Reached(goals, r.Totals) : "", StringComparer.Ordinal).ThenByDescending(r => Useful(goals, r.Totals) is var u && byPoints ? u.Points : u.Score).ThenByDescending(r => Useful(goals, r.Totals) is var u && byPoints ? u.Score : u.Points).ThenBy(r => Useful(goals, r.Totals).Left).ThenBy(r => r.Set.Count(m => !worn.Contains(m.Uuid))).Take(want).ToList();
     }
 
     /// <summary>Test: the best value trying every set. Only for small bags.</summary>
-    static int Every(Table t, Dictionary<ulong, int> kinds = null)
+    static long Every(Table t, Dictionary<ulong, long> kinds = null)
     {
-        int n = t.N, best = int.MinValue; var tot = new int[t.V.Length]; int sum = 0, bonus = 0;
+        int n = t.N; long best = long.MinValue; var tot = new int[t.V.Length]; int sum = 0, bonus = 0;
         void Go(int from, int left)
         {
-            if (left == 0) { int v = t.Value(tot, sum) + bonus; best = Math.Max(best, v); if (kinds != null) { var h = Shape(tot, t.V.Length - 1); if (!kinds.TryGetValue(h, out int had) || had < v) kinds[h] = v; } return; }
+            if (left == 0) { long v = t.Value(tot, sum) + bonus; best = Math.Max(best, v); if (kinds != null) { var h = Shape(tot, t.V.Length - 1); if (!kinds.TryGetValue(h, out long had) || had < v) kinds[h] = v; } return; }
             for (int m = from; m <= n - left; m++)
             {
                 tot[t.E1[m]] += t.P1[m]; tot[t.E2[m]] += t.P2[m]; tot[t.E3[m]] += t.P3[m]; sum += t.Sum[m]; bonus += t.Bonus[m];
@@ -260,8 +270,8 @@ public static class Modules
     public static void TestList(string file, string list, string output)
     {
         var (all, worn) = Load(file); var goals = list.Split(',').Select(x => x.Split(':')).Select(x => new Goal(Effects.First(e => e.Name == x[1]).Index, x[0] == "must" ? Want.Must : x[0] == "try" ? Want.Try : x[0] == "have" ? Want.Have : Want.Ignore, x.Length > 2 ? int.Parse(x[2]) : 1)).ToList(); var o = new List<string>();
-        foreach (bool by in new[] { false, true }) { var now = Find(all, goals, worn, byPoints: by);
-        foreach (var (name, l) in new[] { ("by whole", now.OrderByDescending(r => by ? r.Points : r.Score).ToList()), ("now", now) }) { o.Add($"{name}, points first {by}: {l.Count}"); foreach (var x in l.Take(6)) { var u = Useful(goals, x.Totals); o.Add($"  {x.Score}/{x.Points} useful {u.Score}/{u.Points} left {u.Left} | " + string.Join(", ", x.Totals.Select((p, i) => (p, i)).Where(z => z.p > 0).OrderByDescending(z => z.p).Select(z => $"{Effects[z.i].Name} Lv{LevelOf(z.p)} ({z.p})"))); } } }
+        foreach (var by in new[] { First.Score, First.Points, First.List }) { var clock = System.Diagnostics.Stopwatch.StartNew(); var now = Find(all, goals, worn, by: by); o.Add($"{clock.ElapsedMilliseconds} ms");
+        foreach (var (name, l) in new[] { ("by whole", now.OrderByDescending(r => by == First.Points ? r.Points : r.Score).ToList()), ("now", now) }) { o.Add($"{name}, first {by}: {l.Count}"); foreach (var x in l.Take(6)) { var u = Useful(goals, x.Totals); o.Add($"  {x.Score}/{x.Points} useful {u.Score}/{u.Points} left {u.Left} reached {Reached(goals, x.Totals)} | " + string.Join(", ", x.Totals.Select((p, i) => (p, i)).Where(z => z.p > 0).OrderByDescending(z => z.p).Select(z => $"{Effects[z.i].Name} Lv{LevelOf(z.p)} ({z.p})"))); } } }
         File.WriteAllLines(output, o);
     }
 
@@ -278,20 +288,20 @@ public static class Modules
             ["yours"] = new Goal[] { new(E("DMG Stack"), Want.Must, 6), new(E("Life Wave"), Want.Must, 6), new(E("Strength Boost"), Want.Try, 6), new(E("Elite Strike"), Want.Try, 6) },
             ["impossible"] = new Goal[] { new(E("Agility Boost"), Want.Must, 6), new(E("DMG Stack"), Want.Must, 6), new(E("Elite Strike"), Want.Must, 6), new(E("Life Wave"), Want.Must, 6) },
         };
-        foreach (bool byPoints in new[] { false, true }) foreach (var (kind, goals) in cases)
+        foreach (var by in new[] { First.Score, First.Points, First.List }) foreach (var (kind, goals) in cases)
         {
-            string name = (byPoints ? "points " : "score ") + kind;
+            bool byPoints = by == First.Points; string name = by.ToString().ToLowerInvariant() + " " + kind;
             int good = 0, tops = 0; const int bags = 8;
             for (int s = 0; s < bags; s++)
             {
-                var r = new Random(s); var bag = all.OrderBy(_ => r.Next()).Take(34).ToList(); var t = Build(bag, goals, worn.ToHashSet(), byPoints);
-                var kinds = new Dictionary<ulong, int>(); if (Search(t, null, -1, 64, default).Value == Every(t, kinds)) good++;
+                var r = new Random(s); var bag = all.OrderBy(_ => r.Next()).Take(34).ToList(); var t = Build(bag, goals, worn.ToHashSet(), by);
+                var kinds = new Dictionary<ulong, long>(); if (Search(t, null, -1, 64, default).Value == Every(t, kinds)) good++;
                 var list = Around(t, new[] { Search(t, null, -1, 64, default).Set }, 30, default).Select(x => x.Value).ToList(); var real = kinds.Values.OrderByDescending(v => v).Take(30).ToList(); tops += list.Zip(real).Count(x => x.First == x.Second);
             }
             o.Add($"{name}: {good}/{bags} small bags equal to trying every set; {tops}/{bags * 30} of the lists of 30");
             foreach (int starts in new[] { 64, 256 })
             {
-                var w = System.Diagnostics.Stopwatch.StartNew(); var res = Find(all, goals, worn, default, starts, 30, byPoints);
+                var w = System.Diagnostics.Stopwatch.StartNew(); var res = Find(all, goals, worn, default, starts, 30, by);
                 o.Add($"{name} starts {starts}: {w.ElapsedMilliseconds} ms, {res.Count} options, last {res[^1].Score} {res[^1].Points}, in order {res.Zip(res.Skip(1)).Count(x => Short(goals, x.First.Totals) < Short(goals, x.Second.Totals) || Short(goals, x.First.Totals) == Short(goals, x.Second.Totals) && (byPoints ? (x.First.Points, x.First.Score) : (x.First.Score, x.First.Points)).CompareTo(byPoints ? (x.Second.Points, x.Second.Score) : (x.Second.Score, x.Second.Points)) >= 0)}/{res.Count - 1}");
                 foreach (var x in res.Take(kind == "yours" ? 30 : 6)) o.Add($"  {x.Score} {x.Points} changes {x.Set.Count(m => !worn.Contains(m.Uuid))} met {string.Join("", goals.Select(g => Meets(g, x.Totals) ? "1" : "0"))} | {string.Join(", ", x.Totals.Select((p, i) => (p, i)).Where(z => z.p > 0).OrderByDescending(z => z.p).Select(z => Effects[z.i].Name + " " + z.p))}");
             }
@@ -299,8 +309,8 @@ public static class Modules
         // How many there are when asking for more.
         foreach (bool byPoints in new[] { false, true }) foreach (var (kind, goals) in cases) foreach (int want in new[] { 30, 300 })
         {
-            var w = System.Diagnostics.Stopwatch.StartNew(); var res = Find(all, goals, worn, default, 256, want, byPoints); long ms = w.ElapsedMilliseconds; int least = res.Min(r => Short(goals, r.Totals));
-            o.Add($"long {(byPoints ? "points" : "score")} {kind} {want}: {ms} ms, {res.Count} options, {res.Count(r => Short(goals, r.Totals) == least)} as close as the best to the must, first {res[0].Score}/{res[0].Points}, 30th {res[Math.Min(29, res.Count - 1)].Score}/{res[Math.Min(29, res.Count - 1)].Points}, last {res[^1].Score}/{res[^1].Points}; at least what is worn {res.Count(r => Short(goals, r.Totals) == least && (byPoints ? r.Points >= now.Points : r.Score >= now.Score))}; the highest without what is tried {string.Join("/", Find(all, goals.Where(g => g.Want != Want.Try).ToList(), worn, default, 256, 1, byPoints).Take(1).SelectMany(h => new[] { h.Score, h.Points }))}; first three try " + string.Join(" ; ", res.Take(3).Select(r => string.Join(",", goals.Where(g => g.Want == Want.Try).Select(g => LevelOf(r.Totals[g.Effect]))))));
+            var w = System.Diagnostics.Stopwatch.StartNew(); var res = Find(all, goals, worn, default, 256, want, byPoints ? First.Points : First.Score); long ms = w.ElapsedMilliseconds; int least = res.Min(r => Short(goals, r.Totals));
+            o.Add($"long {(byPoints ? "points" : "score")} {kind} {want}: {ms} ms, {res.Count} options, {res.Count(r => Short(goals, r.Totals) == least)} as close as the best to the must, first {res[0].Score}/{res[0].Points}, 30th {res[Math.Min(29, res.Count - 1)].Score}/{res[Math.Min(29, res.Count - 1)].Points}, last {res[^1].Score}/{res[^1].Points}; at least what is worn {res.Count(r => Short(goals, r.Totals) == least && (byPoints ? r.Points >= now.Points : r.Score >= now.Score))}; the highest without what is tried {string.Join("/", Find(all, goals.Where(g => g.Want != Want.Try).ToList(), worn, default, 256, 1, byPoints ? First.Points : First.Score).Take(1).SelectMany(h => new[] { h.Score, h.Points }))}; first three try " + string.Join(" ; ", res.Take(3).Select(r => string.Join(",", goals.Where(g => g.Want == Want.Try).Select(g => LevelOf(r.Totals[g.Effect]))))));
         }
         File.WriteAllLines(output, o);
     }

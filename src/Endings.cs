@@ -30,16 +30,16 @@ public partial class TrackPanel
             double to = Math.Max(0, c.Left - Math.Max(0, Time() - setAt) / 1000.0);
             return c with { Below = Tracking.Seconds(to), Fill = Math.Clamp(to / c.Total, .0001, 1), Warn = c.Warn || !c.Skill && c.Last > 0 && to <= c.Last };
         }
-        if (Style.Ending == Blinks || c.Skill || c.Dim || c.Left < 0) return c;
+        if (Style.Ending == Blinks && !Style.Rings || c.Skill || c.Dim || c.Left < 0 || c.Total <= 0 && Style.Rings) return c;
         double left = Math.Max(0, c.Left - Math.Max(0, Time() - setAt) / 1000.0);
-        return c with { Below = Tracking.Seconds(left), Fill = c.Total > 0 ? Math.Clamp(left / c.Total, .0001, 1) : 1, Warn = left <= (c.Last > 0 ? c.Last : LastSeconds(c.Total)) };
+        return c with { Below = Tracking.Seconds(left), Fill = c.Total > 0 ? Math.Clamp(left / c.Total, .0001, 1) : 1, Warn = Style.Ending == Blinks ? c.Warn || c.Last > 0 && left <= c.Last : left <= (c.Last > 0 ? c.Last : LastSeconds(c.Total)) };
     }
     /// <summary>Something that should be on the target and is not.</summary>
-    bool Lacks(Cell c) => !Style.Bars && Style.Ending != Blinks && !c.Skill && c.Dim && c.Warn;
+    bool Lacks(Cell c) => !Style.Bars && (Style.Ending != Blinks || Style.Rings) && !c.Skill && c.Dim && c.Warn;
     /// <summary>A bar whose time is running: a buff that ends or a skill that comes back.</summary>
     static bool Runs(Cell c) => c.Left > 0 && c.Total > 0;
     /// <summary>Something on it is moving: it is worth redrawing it many times a second.</summary>
-    public bool Lively => Style.Bars ? cells.Any(x => Runs(x) && x.Total <= 180) : Style.Ending != Blinks && cells.Any(x => Lacks(x) || Now(x) is var c && Fades(c) && (c.Warn || Style.Ending is Clock or Ring or Drain && c.Total is > 0 and <= 90));
+    public bool Lively => Style.Bars ? cells.Any(x => Runs(x) && x.Total <= 180) : Style.Rings ? cells.Any(x => Lacks(x) || !x.Skill && !x.Dim && Now(x) is var n && (n.Warn || Runs(n) && n.Total <= 90)) : Style.Ending != Blinks && cells.Any(x => Lacks(x) || Now(x) is var c && Fades(c) && (c.Warn || Style.Ending is Clock or Ring or Drain && c.Total is > 0 and <= 90));
     bool Fades(Cell c) => !Style.Bars && Style.Ending != Blinks && !c.Skill && !c.Dim && c.Below != "" && c.Fill > 0;
 
     static Color C(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
