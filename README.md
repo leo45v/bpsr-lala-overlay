@@ -40,6 +40,8 @@ The full instructions are in [README.txt](README.txt).
 It only reads a copy of the data that reaches the game over the network. It does not modify the game or send anything to it.
 It is an unofficial third-party tool; use it at your own discretion.
 
+Error reports are optional: the first time, the app asks if it may send one when the numbers of a fight do not add up. A report has what failed, the boss, what happened in the fight, its players (name, class and damage), the settings of the meter and how busy the PC was. You can read each one and change your answer in the app.
+
 ## Build
 
 ```

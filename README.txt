@@ -73,8 +73,15 @@ SI NO DETECTA EL JUEGO
 - Si usas VPN o reductor de ping, elige otra opción en "Red del juego".
 - Ciérralo y ábrelo como administrador.
 
-Solo lee los datos que llegan por la red: no modifica el juego ni envía
+Solo lee los datos que llegan por la red: no modifica el juego ni le envía
 nada. Es una herramienta de terceros, no oficial; úsala bajo tu criterio.
+
+INFORMES DE ERRORES
+La primera vez, la app pregunta si puede enviar un informe cuando los números
+de una pelea no cuadran. Si dices que no, no se envía ninguno. El informe lleva
+qué falló, el jefe, lo que pasó en la pelea, los jugadores (nombre, clase y
+daño), los ajustes del medidor y cómo estaba la PC. En «Informes enviados» ves
+cada uno y cambias tu respuesta cuando quieras.
 
 
 ------------------------------------------------------------------------
@@ -153,5 +160,12 @@ IF IT DOES NOT DETECT THE GAME
 - Close it and run it as administrator.
 
 It only reads data that arrives over the network: it does not modify the game
-or send anything. It is an unofficial third-party tool; use it at your own
+or send anything to it. It is an unofficial third-party tool; use it at your own
 discretion.
+
+ERROR REPORTS
+The first time, the app asks if it may send a report when the numbers of a fight
+do not add up. If you say no, none is sent. A report has what failed, the boss,
+what happened in the fight, the players (name, class and damage), the settings
+of the meter and how busy the PC was. "Reports sent" shows each one, and there
+you can change your answer whenever you want.

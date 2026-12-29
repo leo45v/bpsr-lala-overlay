@@ -111,7 +111,7 @@ public sealed partial class MeterDetail : Border
         who.Children.Add(line);
         string cls = App.Classes.FirstOrDefault(x => x.Id == d.Class).Name ?? "?";
         var sub = new TextBlock { FontSize = 11.5, Foreground = Hex(Styles.Soft) };
-        sub.Inlines.Add((d.Rank > 0 ? $"#{d.Rank} · " : "") + cls + (d.Level > 0 ? T($" · Nv. {d.Level}", $" · Lv. {d.Level}") + (d.SeasonLevel > 0 ? $" (+{d.SeasonLevel})" : "") : "") + (d.Power > 0 ? $" · {"Ability Score"} {d.Power:N0}" : "") + (d.Season > 0 ? $" · {"Oath Strength"} {d.Season:N0}" : ""));
+        sub.Inlines.Add((d.Rank > 0 ? $"#{d.Rank} · " : "") + cls + (d.Level > 0 ? T($" · Nv. {d.Level}", $" · Lv. {d.Level}") + (d.SeasonLevel > 0 ? $" (+{d.SeasonLevel})" : "") : "") + (d.Power > 0 ? $" · {"Ability Score"} {d.Power:N0}" : "") + (d.Season > 0 ? $" · {T("Fuerza de temporada", "Season Strength")} {d.Season:N0}" : ""));
         if (d.Deaths > 0 && d.Falls.Length == 0) sub.Inlines.Add(new System.Windows.Documents.Run($" · {T("MUERTES", "DEATHS")} {d.Deaths}") { Foreground = Hex("#EE6B6B"), FontWeight = FontWeights.Bold });
         who.Children.Add(sub); head.Children.Add(who);
         var x = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(5), Cursor = Cursors.Hand, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top, Child = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 10, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
@@ -331,7 +331,7 @@ public sealed partial class MeterDetail : Border
     {
         "Crit" => T("Crítico", "Crit"), "Haste" => T("Celeridad", "Haste"), "Luck" => T("Suerte", "Luck"), "Mastery" => T("Maestría", "Mastery"), "Versatility" => T("Versatilidad", "Versatility"),
         "Agility" => T("Agilidad", "Agility"), "Strength" => T("Fuerza", "Strength"), "Intellect" => T("Intelecto", "Intellect"), "Endurance" => T("Aguante", "Endurance"), "Armor" => T("Armadura", "Armor"),
-        "ATK" => T("ATQ", "ATK"), "MATK" => T("ATQ M", "MATK"), "Oath Strength" => T("Fuerza de juramento", "Oath Strength"), _ => n
+        "ATK" => T("ATQ", "ATK"), "MATK" => T("ATQ M", "MATK"), "Oath Strength" => T("Fuerza de temporada", "Season Strength") /* its name in the game changes each season */, _ => n
     };
     /// <summary>"Crit:5250:8000:0;Mastery:..." → "Crítico 5,250–8,000 · Maestría ...".</summary>
     static string Stats(string s) => string.Join("  ·  ", s.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(x =>
@@ -418,7 +418,7 @@ public sealed partial class MeterDetail : Border
             p.Children.Add(GearBoard(d)); p.Children.Add(Txt(T("Pasa el mouse por una pieza para ver sus básicos.", "Hover a piece to see its basic stats."), 10.5, Styles.Soft));
             return;
         }
-        var head = ListRow(Txt(T("Pieza", "Piece"), 10.5, Styles.Soft), Txt(T("Avanzados", "Advanced"), 10.5, Styles.Soft), Txt(T("Juramento", "Oath"), 10.5, Styles.Soft, al: TextAlignment.Right), Txt(T("Nivel", "Level"), 10.5, Styles.Soft, al: TextAlignment.Center), null);
+        var head = ListRow(Txt(T("Pieza", "Piece"), 10.5, Styles.Soft), Txt(T("Avanzados", "Advanced"), 10.5, Styles.Soft), Txt(T("Temporada", "Season"), 10.5, Styles.Soft, al: TextAlignment.Right), Txt(T("Nivel", "Level"), 10.5, Styles.Soft, al: TextAlignment.Center), null);
         head.Margin = new Thickness(0, 0, 0, 2); p.Children.Add(head);
         var list = new StackPanel(); 
         foreach (var g in d.Gear.OrderBy(g => g.Slot))
@@ -588,7 +588,7 @@ public sealed partial class MeterDetail : Border
                 st.Children.Add(line);
             }
             var oath = Parse(g.Basic).FirstOrDefault(x => x.Name == "Oath Strength");
-            if (oath.Name != null) st.Children.Add(Txt(T("Juramento ", "Oath ") + Value(oath.Lo, oath.Hi, false).Replace(" – ", "–"), 9.5, "#B9BDC7"));
+            if (oath.Name != null) st.Children.Add(Txt(T("Temporada ", "Season ") + Value(oath.Lo, oath.Hi, false).Replace(" – ", "–"), 9.5, "#B9BDC7"));
             sp.Children.Add(st);
         }
         card.Children.Add(sp);

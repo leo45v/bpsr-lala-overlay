@@ -496,6 +496,7 @@ public partial class App : Application
         if (Array.IndexOf(a, "--history-show") is >= 0 and var hs && hs + 1 < a.Length) histShow = a[hs + 1];
         if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
         if (a.Length > 3 && a[0] == "--test-list") { Modules.TestList(a[1], a[2].Replace('_', ' '), a[3]); return; }
+        if (a.Length > 1 && a[0] == "--test-reports") { TestReports(a[1]); return; }
         if (a.Length > 2 && a[0] == "--test-sharing") { Sharing.Test(a[1], a[2]); return; }
         if (a.Length > 2 && a[0] == "--test-modules") { Modules.Test(a[1], a[2]); return; }
         if (Array.IndexOf(a, "--modules-from") is >= 0 and var mo && mo + 1 < a.Length) World.ModulesFrom = a[mo + 1]; if (Array.IndexOf(a, "--modules-do") is >= 0 and var md && md + 1 < a.Length) modulesDo = a[md + 1]; // test pictures of the modules page
@@ -579,6 +580,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, e) =>
         {
             try { Directory.CreateDirectory(SettingsFolder); File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current}\n{e.Exception}\n\n"); } catch { }
+            Trouble.Fail(world, e.Exception);
             e.Handled = true; editorDragging = false;
         };
         arrow = new Overlay(needle, "Lala arrow (overlay)", () => { arrowMoved = true; SavePositions(); }, () => T("Flecha", "Arrow"));
@@ -654,6 +656,7 @@ public partial class App : Application
         clock.Tick += (_, _) => { bool idle = !moving && Panels.All(w => !w.IsVisible); if (idle && n % 3 != 0) { n++; return; } Pulse(n++); };
         clock.Start();
         Pulse(0);
+        if (!a.Contains("--photo")) StartReports();
         // Checks for a new version on startup and every ten minutes (a file of a few letters).
         var updateTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
         updateTimer.Tick += async (_, _) => { if (fresh != null || searching) return; var found = await Updater.Search(); if (fresh != null) return; fresh = found; if (fresh != null) { ShowUpdate(); if (!WasBlocked(fresh)) NotifyUpdate(); } };
@@ -806,6 +809,7 @@ public partial class App : Application
             (T("Apariencia", "Appearance"), "\uE790", BuildLook()),
             (T("Muñeco de entrenamiento", "Training dummy"), "\uE7C1", BuildDummy()),
             (T("Historial de combates", "Fight history"), "\uE81C", BuildHistory()),
+            (T("Informes enviados", "Reports sent"), "\uE724", BuildReports()),
         };
         var nav = new StackPanel { Margin = new Thickness(12, 16, 12, 16) };
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 18) };
@@ -823,7 +827,7 @@ public partial class App : Application
         {
             page = i; holder.Content = pages[i].Page; scroller.ScrollToTop();
             for (int k = 0; k < tabs.Count; k++) { tabs[k].Background = k == i ? Hex(Styles.AccentDark) : Brushes.Transparent; tabs[k].BorderBrush = k == i ? Hex(Styles.Accent) : Brushes.Transparent; }
-            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage); foodShown?.Invoke(i == FoodPage); modulesShown?.Invoke(i == ModulesPage); dummyShown?.Invoke(i == DummyPage); historyShown?.Invoke(i == HistoryPage);
+            editorShown?.Invoke(i == 1); statsShown?.Invoke(i == 3); trackShown?.Invoke(i == 4); meterShown?.Invoke(i == MeterPage); foodShown?.Invoke(i == FoodPage); modulesShown?.Invoke(i == ModulesPage); dummyShown?.Invoke(i == DummyPage); historyShown?.Invoke(i == HistoryPage); reportsShown?.Invoke(i == ReportsPage);
         }
         for (int i = 0; i < pages.Length; i++)
         {
@@ -867,7 +871,7 @@ public partial class App : Application
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition());
-        Grid.SetColumn(topBar, 1); root.Children.Add(topBar); Grid.SetRow(layers, 1);
+        Grid.SetColumn(topBar, 1); root.Children.Add(topBar); Grid.SetRow(layers, 1); AskOnOpening(root);
         var side = new Border { Background = Hex("#0B0C0E"), BorderBrush = Hex("#1F2024"), BorderThickness = new Thickness(0, 0, 1, 0), Child = nav, MinWidth = 200 };
         Grid.SetRowSpan(side, 2); root.Children.Add(side); Grid.SetColumn(layers, 1); root.Children.Add(layers);
         Open(Math.Clamp(page, 0, pages.Length - 1));
@@ -2027,7 +2031,7 @@ static class Replay
         m.Tracking = tracked != null; if (Array.IndexOf(a, "--people") is >= 0 and var pe && pe + 1 < a.Length) m.People = File.ReadAllText(a[pe + 1]);
         long memBefore = GC.GetTotalMemory(true);
         if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = saveTo != null; MeterHistory.FolderOverride = saveTo; World.SaveNow = true; m.MeterOn = true; App.TestExtras(Environment.GetCommandLineArgs()); m.MarkBoss = MeterLook.BossMarks; m.ChangeMeter(x => x.Audit = new()); }
-        double first = 0; var args = Environment.GetCommandLineArgs(); double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
+        double first = 0; var args = Environment.GetCommandLineArgs(); double failAt = Array.IndexOf(args, "--fail") is >= 0 and var fa && fa + 1 < args.Length ? double.Parse(args[fa + 1]) : 0; double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
         var fallen = args.Contains("--fallen") ? new StringWriter() : null; var fallenNow = new Dictionary<long, bool>(); var struckNow = new Dictionary<long, double>(); var fallenAt = new Dictionary<long, double>(); int struckLit = 0; // test: who goes gray in the meter and when
         var pace = args.Contains("--pace") ? new StringWriter() : null; double paceAt = 0; if (pace != null) World.GearLog = new();
         // test: --arrows <player> <file>: what the counter of the Phantom Arrows would say
@@ -2039,6 +2043,7 @@ static class Replay
         {
             m.Clock = () => t;
             if (first == 0) first = t;
+            if (failAt > 0 && t - first > failAt) { failAt = 0; try { new List<int>()[3].ToString(); } catch (Exception wrong) { Trouble.Fail(m, wrong); } } // test: --fail <second>, an error inside the app
             if (arrowsTo != null && t - arrowsAt >= .15)
             {
                 arrowsAt = t; m.MyBuffs(buffs); if (buffs.Where(x => x.Id == TrackPanel.ArrowsOut).Select(x => x.Stacks).DefaultIfEmpty(-1).Max() is >= 0 and var sent) arrowsLast = sent;

@@ -73,7 +73,8 @@ public partial class App
         meterClock.Tick += (_, _) =>
         {
             FollowCompare();
-            if (meterWin.IsVisible) { DrawMeter(false); return; }
+            if (meterWin.IsVisible) { meterSeen = true; DrawMeter(false); return; }
+            if (meterSeen) { meterSeen = false; world.ReadMeter(m => { m.Now?.Load.Away(); return 0; }); }
             // The meter is out of sight (another window in front, or hidden), but the detail is a window of its own: it goes on.
             if (detailOf != 0 && detailWin is { IsVisible: true } w && w.WindowState != WindowState.Minimized && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0) ShowDetail();
         };
@@ -109,7 +110,7 @@ public partial class App
 
     // The ping, every 5 s while the meter is on screen: the game's own; if it is not known, a plain echo to its server, like the ping command.
     /// <summary>Milliseconds between refreshes of the meter.</summary>
-    static int MeterEvery => light ? Math.Max(500, MeterLook.RefreshMs[MeterLook.Refresh]) : MeterLook.RefreshMs[MeterLook.Refresh];
+    internal static int MeterEvery => light ? Math.Max(500, MeterLook.RefreshMs[MeterLook.Refresh]) : MeterLook.RefreshMs[MeterLook.Refresh];
     int meterPing = -1; bool pinging;
     int meterFps = -1, fpsIdle;
     /// <summary>The game's frames per second, once a second while the meter is on screen. Half a minute without it and it stops being read.</summary>
@@ -159,13 +160,20 @@ public partial class App
         if (meterClock.Interval.TotalMilliseconds != MeterEvery) meterClock.Interval = TimeSpan.FromMilliseconds(MeterEvery);
     }
 
+    readonly ScreenCheck screenCheck = new(); bool meterSeen;
     void DrawMeter(bool now)
     {
         if (meterPanel == null || !meterWin.IsVisible && !now) return;
         var v = new MeterView { PastOpen = meterHistory, Ping = meterPing, Fps = meterFps };
-        try { world.ReadMeter(m => { world.ExactImagines(m); Fill(m, v); return 0; }); }
+        try { world.ReadMeter(m => { world.ExactImagines(m); Fill(m, v); if (picked == null && opened == null && m.Now is { } f)
+            {
+                long ms = Environment.TickCount64; bool was = f.Stuck != null; f.Stuck = screenCheck.Look(f, v.Total, meterWin.IsVisible ? meterPanel.Shown : -1, ms, f.Stuck);
+                if (!was && f.Stuck != null) { f.StuckAt = Math.Max(0, world.Now - f.Start); Trouble.Note(f, world.Now, T("Los números se quedan quietos en pantalla", "The numbers get stuck on screen")); }
+                if (!f.Ended) { if (meterWin.IsVisible) f.Load.Look(Math.Max(0, world.Now - f.Start), ms, meterFps); else f.Load.Away(); }
+            } return 0; }); }
         catch (Exception x)
         {
+            Trouble.Fail(world, x);
             // An error in one refresh must not leave the meter stuck: note it (once a minute at most), go back to the live fight and go on.
             if (Environment.TickCount64 - meterErrorAt > 60000) { meterErrorAt = Environment.TickCount64; try { File.AppendAllText(Path.Combine(SettingsFolder, "errores.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} v{Updater.Current} meter\n{x}\n\n"); } catch { } }
             picked = null; opened = null; return;
@@ -250,7 +258,7 @@ public partial class App
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
-            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)) { Weapon = fight.Saved == null && MeterLook.ShowWeapon ? WeaponOf(m, p.Uuid == -1 ? me : p.Uuid) : default });
+            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)) { Season = p.Season, Weapon = fight.Saved == null && MeterLook.ShowWeapon ? WeaponOf(m, p.Uuid == -1 ? me : p.Uuid) : default });
         }
     }
 
@@ -478,7 +486,7 @@ public partial class App
             if (m.Seen.TryGetValue(k.Uuid, out var seen) && seen.Count > 0)
                 imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - world.Now, 0, 300), i.Tier)).ToArray();
             var worn = GearOf(m, k.Uuid); long gs = worn.Length == 0 ? 0 : (long)worn.Average(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
-            v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs) { Weapon = WeaponOf(m, k.Uuid) });
+            v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs) { Season = k.Season, Weapon = WeaponOf(m, k.Uuid) });
         }
     }
 
@@ -668,7 +676,7 @@ public partial class App
                 break;
             case 1:
                 box.Children.Add(new TextBlock { Text = T("Usa las flechas para cambiar el orden. Si el medidor es angosto, las menos importantes se ocultan solas.", "Use the arrows to change the order. In a narrow meter, the least important ones hide on their own."), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) });
-                var columns = new Dictionary<string, (string, Func<bool>, Action<bool>)> { ["power"] = ("Ability Score", () => MeterLook.ShowPower, x => MeterLook.ShowPower = x), ["deaths"] = (T("Muertes", "Deaths"), () => MeterLook.ShowDeaths, x => MeterLook.ShowDeaths = x), ["crit"] = (T("Crítico", "Crit"), () => MeterLook.ShowCrit, x => MeterLook.ShowCrit = x), ["luck"] = (T("Suerte", "Lucky"), () => MeterLook.ShowLuck, x => MeterLook.ShowLuck = x), ["dps"] = ("DPS", () => MeterLook.ShowDps, x => MeterLook.ShowDps = x), ["hps"] = (T("Curación por segundo", "Healing per second"), () => MeterLook.ShowHps, x => MeterLook.ShowHps = x), ["share"] = (T("Porcentaje", "Share"), () => MeterLook.ShowShare, x => MeterLook.ShowShare = x), ["total"] = (T("Daño total", "Total damage"), () => MeterLook.ShowTotal, x => MeterLook.ShowTotal = x) };
+                var columns = new Dictionary<string, (string, Func<bool>, Action<bool>)> { ["power"] = ("Ability Score", () => MeterLook.ShowPower, x => MeterLook.ShowPower = x), ["season"] = (T("Fuerza de temporada", "Season Strength"), () => MeterLook.ShowSeason, x => MeterLook.ShowSeason = x), ["deaths"] = (T("Muertes", "Deaths"), () => MeterLook.ShowDeaths, x => MeterLook.ShowDeaths = x), ["crit"] = (T("Crítico", "Crit"), () => MeterLook.ShowCrit, x => MeterLook.ShowCrit = x), ["luck"] = (T("Suerte", "Lucky"), () => MeterLook.ShowLuck, x => MeterLook.ShowLuck = x), ["dps"] = ("DPS", () => MeterLook.ShowDps, x => MeterLook.ShowDps = x), ["hps"] = (T("Curación por segundo", "Healing per second"), () => MeterLook.ShowHps, x => MeterLook.ShowHps = x), ["share"] = (T("Porcentaje", "Share"), () => MeterLook.ShowShare, x => MeterLook.ShowShare = x), ["total"] = (T("Daño total", "Total damage"), () => MeterLook.ShowTotal, x => MeterLook.ShowTotal = x) };
                 for (int i = 0; i < MeterLook.Order.Count; i++)
                 {
                     int at = i; var (n, get, set) = columns[MeterLook.Order[i]];
@@ -925,6 +933,7 @@ public partial class App
         MeterLook.RaidLayout = 0;
         for (int s = 0; s < 4; s++) { MeterLook.Style = s; var p = new MeterPanel { View = MeterPanel.Sample() }; p.Refresh(); Save(p, $"medidor-{looks[s]}.png"); }
         MeterLook.Style = 0;
+        { double was = MeterLook.Widths[0]; foreach (double w in new[] { 300.0, 340, 380, 420, 480 }) { MeterLook.Widths[0] = w; var p = new MeterPanel { View = MeterPanel.Sample() }; p.Refresh(); Save(p, $"oath-{w:0}.png"); } MeterLook.Widths[0] = was; }
         // The top line at several widths, with everything that can be on it: nothing may land on anything else.
         {
             double was = MeterLook.Widths[0]; var grid = new WrapPanel { Width = 1330 };
@@ -959,7 +968,7 @@ public partial class App
         {
             var near = new MeterPanel { View = new MeterView { Nearby = true, Empty = false } };
             foreach (var (n, cl, pw, gs, t) in new[] { ("Aria", 1, 75848L, 349L, 5), ("Kai", 7, 71864L, 345L, 5), ("Nova", 1, 75477L, 347L, 4), ("Rin", 9, 35164L, 320L, 2) })
-                near.View.Rows.Add(new(1, n, cl, pw, 0, 0, 0, 0, gs, n == "Aria", false, "", new[] { ("resonance_skill/skill_aoyi_skill_icon_100.png", "Blaze Purge", 0.0, t), ("resonance_skill/skill_aoyi_skill_icon_018.png", "Blazing Axe", 0.0, 5) }) { Weapon = n switch { "Aria" => (380, false, 5), "Kai" => (360, true, 5), "Nova" => (340, false, 5), _ => (320, true, 4) } });
+                near.View.Rows.Add(new(1, n, cl, pw, 0, 0, 0, 0, gs, n == "Aria", false, "", new[] { ("resonance_skill/skill_aoyi_skill_icon_100.png", "Blaze Purge", 0.0, t), ("resonance_skill/skill_aoyi_skill_icon_018.png", "Blazing Axe", 0.0, 5) }) { Season = 4576, Weapon = n switch { "Aria" => (380, false, 5), "Kai" => (360, true, 5), "Nova" => (340, false, 5), _ => (320, true, 4) } });
             near.Refresh(); Save(near, "medidor-cerca.png");
         }
         for (int s = 0; s < 2; s++) { var lp = new LifePanel(); lp.Set(LifePanel.Sample(s == 1)); if (s == 0) { IconStore.Get(World.HarmOf(881613).Icon); System.Threading.Thread.Sleep(400); } Save(lp, $"vida-{s}.png"); }

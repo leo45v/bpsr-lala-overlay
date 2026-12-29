@@ -190,8 +190,8 @@ public sealed class Meter
         public readonly Dictionary<int, BossMark> Marks = new();
         /// <summary>For a dummy test cut out of a fight: the fight it comes from, the second it starts at and whose it is.</summary>
         public Fight Whole; public double WholeFrom; public Fighter WholeOf;
-        /// <summary>What happened and when, for the report (see <see cref="Trouble"/>); the boss's life at the first hit on it; why the fight was closed.</summary>
-        public readonly List<(double T, string What)> Notes = new(); public double FirstLife = -1; public string Closed = ""; public double HalfAt = double.NegativeInfinity;
+        /// <summary>What happened and when, for the report (see <see cref="Trouble"/>); the boss's life at the first hit on it, and its full life; whether the numbers got stuck on screen; why the fight was closed.</summary>
+        public readonly List<(double T, string What)> Notes = new(); public double FirstLife = -1; public long BossMax; public ScreenCheck.Stuck Stuck; public double StuckAt = double.NaN; /* how busy the PC was, what failed inside the app, and the data lost in each ten seconds */ public readonly PcLoad Load = new(); public readonly List<string> Errors = new(); public readonly Dictionary<int, (long Read, long Missed)> LostIn = new(); public string Closed = ""; public double HalfAt = double.NegativeInfinity;
         public long BossUuid; public bool Ended; public double EndsAt = double.MaxValue; public string Saved;
         /// <summary>Seconds of pauses (more than <see cref="Pause"/> without anyone's damage, like a boss phase): they do not count, so the DPS does not fall in them.</summary>
         public double Idle; readonly double[] idleBefore = new double[3];
@@ -462,7 +462,7 @@ public sealed class Meter
     {
         if (Now == null || Now.Ended) return;
         Now.Ended = true;
-        if (Now.Total(All) > 0) { Ended?.Invoke(Now); double at = Math.Max(Math.Max(Clock, asked), Now.Last); Trouble.Note(Now, at, T("Lala cierra la pelea: ", "Lala closes the fight: ") + (Now.Closed == "" ? T("cambio de lugar o de prueba", "change of place or of test") : Now.Closed)); if (World.SaveFights) Trouble.Save(Now.When, Trouble.Report(this, Now, before)); before = Trouble.Keep(Now, at); if (Now.BossUuid != 0) CountTry(Now.Scene ?? 0, MonsterName(Now.Targets[Now.BossUuid].Id), Now.BossKilled, Now.BossLife, DateTime.Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
+        if (Now.Total(All) > 0) { Ended?.Invoke(Now); double at = Math.Max(Math.Max(Clock, asked), Now.Last); Trouble.Note(Now, at, T("Lala cierra la pelea: ", "Lala closes the fight: ") + (Now.Closed == "" ? T("cambio de lugar o de prueba", "change of place or of test") : Now.Closed)); if (World.SaveFights) Trouble.Save(Now.When, Trouble.Report(this, Now, before)); Trouble.Post(this, Now, before); before = Trouble.Keep(Now, at); if (Now.BossUuid != 0) CountTry(Now.Scene ?? 0, MonsterName(Now.Targets[Now.BossUuid].Id), Now.BossKilled, Now.BossLife, DateTime.Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
         // The hits of other players take memory: kept only for the last fights.
         if (Past.Count > RecentFights) foreach (var p in Past[RecentFights].People.Values) if (!p.Own && p.Log.Count + p.Charged.Count + p.Landed.Count + p.Pressed.Count > 0) { p.Log.Clear(); p.Log.TrimExcess(); p.Charged.Clear(); p.Charged.TrimExcess(); p.Landed.Clear(); p.Landed.TrimExcess(); p.Pressed.Clear(); p.Pressed.TrimExcess(); p.Signs.Clear(); p.Signs.TrimExcess(); }
         Version++;
@@ -476,7 +476,7 @@ public sealed class Meter
     public void Received(long read, long missed, double t)
     {
         if (Now is not { Ended: false } f) return;
-        f.BytesRead += read; if (missed <= 0) return;
+        f.BytesRead += read; int ten = (int)(Math.Max(0, t - f.Start) / 10); var had = f.LostIn.GetValueOrDefault(ten); f.LostIn[ten] = (had.Read + read, had.Missed + Math.Max(0, missed)); if (missed <= 0) return;
         if (f.Gaps++ == 0) { f.MissedFrom = Math.Max(0, t - f.Start); Trouble.Note(f, t, T("Empiezan a faltar datos del juego", "Data of the game starts to be missing")); }
         f.BytesMissed += missed;
     }
@@ -680,7 +680,7 @@ public sealed class Meter
             // It had fallen, but it is back for another phase (what still ticks on it right after does not count).
             if (kind == 2 && !h.Killed && fight.BossKilled && t - fight.FellAt > 1.5 && (h.Target == fight.BossUuid || h.TargetId != 0 && fight.Targets[fight.BossUuid].Id == h.TargetId)) { fight.Fallen.Remove(fight.BossUuid); fight.Fallen.Remove(h.Target); fight.BossUuid = h.Target; fight.EndsAt = double.MaxValue; }
             if (kind == 2 && !fight.Fallen.Contains(h.Target) && (fight.BossUuid == 0 || fight.Targets[h.Target].Item3 > fight.Targets.GetValueOrDefault(fight.BossUuid).Item3)) fight.BossUuid = h.Target;
-            if (fight.FirstLife < 0 && fight.BossUuid != 0) { double left = Life(fight.BossUuid); fight.FirstLife = Math.Max(0, left); Trouble.Note(fight, t, T("Primer golpe al jefe: ", "First hit on the boss: ") + MonsterName(fight.Targets[fight.BossUuid].Id) + (left < 0 ? "" : $" ({left * 100:0.0} %)")); }
+            if (fight.FirstLife < 0 && fight.BossUuid != 0) { double left = Life(fight.BossUuid); fight.FirstLife = Math.Max(0, left); fight.BossMax = LifeOf?.Invoke(fight.BossUuid).Max ?? 0; Trouble.Note(fight, t, T("Primer golpe al jefe: ", "First hit on the boss: ") + MonsterName(fight.Targets[fight.BossUuid].Id) + (left < 0 ? "" : $" ({left * 100:0.0} %)")); }
             // A boss fell: with another one still alive (two bosses together) the fight goes on with that one; if not, what comes after is another fight.
             if (fell) { long next = OtherBoss(fight); if (next != 0) fight.BossUuid = next; else { if (fight.BossUuid == 0) fight.BossUuid = h.Target; fight.FellAt = t; fight.EndsAt = t + (unnamed.Contains(h.TargetId) ? PhasePause : 1.5); } } // one the table does not know may come back for another phase
             Version++; return;

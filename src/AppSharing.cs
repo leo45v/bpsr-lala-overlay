@@ -18,7 +18,7 @@ public partial class App
     static double ScreenH => SystemParameters.PrimaryScreenHeight;
 
     static TextBlock Words(string s, double size = 12.5, string color = null, bool bold = false) => new() { Text = s, FontSize = size, Foreground = Hex(color ?? Styles.Ink), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    static string ClassName(int c) => c == Tracking.General ? "General" : Classes.FirstOrDefault(x => x.Id == c).Name ?? "?";
+    internal static string ClassName(int c) => c == Tracking.General ? "General" : Classes.FirstOrDefault(x => x.Id == c).Name ?? "?";
     static string Many(int bars, int things) => (bars == 1 ? T("1 barra", "1 bar") : T($"{bars} barras", $"{bars} bars")) + " · " + T($"{things} buffs y skills", $"{things} buffs and skills");
 
     /// <summary>Opens the window to bring a code in, with the one just copied already read.</summary>

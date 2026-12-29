@@ -89,15 +89,15 @@ public sealed partial class MeterPanel
             v.Rows.Clear(); v.Rows.AddRange(l); v.Total = (long)all; v.Dps = all / sec; v.BossLife = Math.Max(0, 1 - all / 1.2e10); return v;
         }
         var w = new Overlay(p, "glide test", () => { }) { Left = System.Windows.SystemParameters.VirtualScreenLeft + System.Windows.SystemParameters.VirtualScreenWidth - 2, Top = System.Windows.SystemParameters.VirtualScreenTop + System.Windows.SystemParameters.VirtualScreenHeight - 2 };
-        var lines = new List<string>(); var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(every) }; int n = 0; TimeSpan cpu = default; long at = 0; int draws = 0, wrong = 0; double last = 0, behind = 0;
+        var check = new ScreenCheck(); ScreenCheck.Stuck stuck = null; var lines = new List<string>(); var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(every) }; int n = 0; TimeSpan cpu = default; long at = 0; int draws = 0, wrong = 0; double last = 0, behind = 0;
         clock.Tick += (_, _) =>
         {
-            p.View = Next(); double real = p.View.Total; p.Refresh(false); if (p.View.Total > real) wrong++; if (n > 0) behind = Math.Max(behind, real - p.View.Total);
+            var next = Next(); stuck = check.Look(clock, next.Total, p.Shown, Environment.TickCount64, stuck); p.View = next; double real = p.View.Total; p.Refresh(false); if (p.View.Total > real) wrong++; if (n > 0) behind = Math.Max(behind, real - p.View.Total);
             if (++n == 3000 / every) { cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime; at = Environment.TickCount64; draws = 0; }
             if (n == 15000 / every)
             {
                 double ms = (System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds, span = Environment.TickCount64 - at;
-                lines.Insert(0, $"read every {every} ms, draw every {draw} ms, glides {glides}, raid {raid}: {draws / span * 1000:0.0} drawings/s, {ms / span * 100:0.00} % of one core, {wrong} ahead of the reading, at most {behind / 2.6e7:0.00} s of damage behind"); System.IO.File.WriteAllLines(file, lines); app.Shutdown();
+                lines.Insert(0, $"read every {every} ms, draw every {draw} ms, glides {glides}, raid {raid}: {draws / span * 1000:0.0} drawings/s, {ms / span * 100:0.00} % of one core, {wrong} ahead of the reading, at most {behind / 2.6e7:0.00} s of damage behind, stuck: {(stuck == null ? "no" : $"{stuck.Seconds:0.0} s, {MeterLook.Short(stuck.Shown)} of {MeterLook.Short(stuck.Counted)}")}"); System.IO.File.WriteAllLines(file, lines); app.Shutdown();
             }
         };
         p.Drawn = () => { draws++; if (p.View.Total < last) wrong++; last = p.View.Total; lines.Add($"{Environment.TickCount64 - at}\t{MeterLook.Short(p.View.Dps)}\t{MeterLook.Short(p.View.Total)}\t{string.Join(' ', p.View.Rows.Take(3).Select(r => MeterLook.Short(r.Dps)))}"); };

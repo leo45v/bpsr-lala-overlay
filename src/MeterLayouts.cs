@@ -43,10 +43,10 @@ public sealed partial class MeterPanel
 
     static Color Strong(Color c, double alpha) => Color.FromArgb((byte)Math.Clamp(alpha * MeterLook.Bar, 0, 255), c.R, c.G, c.B);
 
-    static bool ColumnOn(string key, bool table) => key switch { "power" => MeterLook.ShowPower && !table, "deaths" => MeterLook.ShowDeaths, "dps" => MeterLook.ShowDps, "hps" => MeterLook.ShowHps, "crit" => MeterLook.ShowCrit || table, "luck" => MeterLook.ShowLuck || table, "share" => MeterLook.ShowShare, _ => MeterLook.ShowTotal };
-    static double ColumnWidth(string key) => key switch { "power" => 40, "deaths" => 28, "dps" => 52, "hps" => 44, "crit" => 38, "luck" => 44, "share" => 44, _ => 48 };
-    static string ColumnTitle(string key) => key switch { "deaths" => "\u2620", "dps" => "DPS", "hps" => "HPS", "crit" => T("Crít.", "Crit"), "luck" => T("Suerte", "Lucky"), "share" => "%", "power" => "AS", _ => T("Daño", "Damage") };
-    static readonly string[] LeastNeeded = { "power", "luck", "crit", "hps", "total", "deaths", "share" };
+    static bool ColumnOn(string key, bool table) => key switch { "power" => MeterLook.ShowPower && !table, "season" => MeterLook.ShowSeason && !table, "deaths" => MeterLook.ShowDeaths, "dps" => MeterLook.ShowDps, "hps" => MeterLook.ShowHps, "crit" => MeterLook.ShowCrit || table, "luck" => MeterLook.ShowLuck || table, "share" => MeterLook.ShowShare, _ => MeterLook.ShowTotal };
+    static double ColumnWidth(string key) => key switch { "power" => 40, "season" => 34, "deaths" => 28, "dps" => 52, "hps" => 44, "crit" => 38, "luck" => 44, "share" => 44, _ => 48 };
+    static string ColumnTitle(string key) => key switch { "deaths" => "\u2620", "dps" => "DPS", "hps" => "HPS", "crit" => T("Crít.", "Crit"), "luck" => T("Suerte", "Lucky"), "share" => "%", "power" => "AS", "season" => T("Temp.", "Season"), _ => T("Daño", "Damage") };
+    static readonly string[] LeastNeeded = { "power", "luck", "crit", "season", "hps", "total", "deaths", "share" };
     /// <summary>The columns that fit in <paramref name="room"/>, in the chosen order.</summary>
     static List<(string Key, double Width)> Columns(double room, double wide, bool table)
     {
@@ -54,12 +54,14 @@ public sealed partial class MeterPanel
         foreach (var k in LeastNeeded) { if (cols.Sum(c => c.Width) <= room) break; cols.RemoveAll(c => c.Key == k); }
         return cols;
     }
+    /// <summary>The Season Strength has its own color, so it is not taken for the ability score next to it.</summary>
+    const string SeasonColor = "#D9B871";
     static string Cell(string key, in MeterView.Row r, bool dash)
     {
         string none = dash ? "–" : "";
         return key switch
         {
-            "power" => r.Power > 0 ? MeterLook.Short(r.Power) : none, "deaths" => r.Deaths > 0 ? r.Deaths.ToString() : none, "dps" => MeterLook.Short(r.Dps), "hps" => r.Hps >= 1000 ? MeterLook.Short(r.Hps) : none,
+            "power" => r.Power > 0 ? MeterLook.Short(r.Power) : none, "season" => r.Season > 0 ? r.Season.ToString() : none, "deaths" => r.Deaths > 0 ? r.Deaths.ToString() : none, "dps" => MeterLook.Short(r.Dps), "hps" => r.Hps >= 1000 ? MeterLook.Short(r.Hps) : none,
             "crit" => r.Crit > 0 ? $"{r.Crit * 100:0}%" : none, "luck" => r.Luck > 0 ? $"{r.Luck * 100:0}%" : none, "share" => Percent(r.Share), _ => MeterLook.Short(r.Total),
         };
     }

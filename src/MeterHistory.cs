@@ -44,7 +44,7 @@ public static partial class MeterHistory
                 s.Append("P|").Append(Clean(p.Name)).Append('|').Append(p.Class).Append('|').Append(p.Power).Append('|').Append(p.Damage[0]).Append('|').Append(p.Damage[1]).Append('|').Append(p.Damage[2])
                  .Append('|').Append(p.Heal).Append('|').Append(p.Taken).Append('|').Append(p.Deaths).Append('|').Append(p.Hits).Append('|').Append(p.Crits).Append('|').Append(p.Lucky).Append('|').Append(p.Max)
                  .Append('|').Append(p.Active.ToString("0.0", Inv)).Append('|').Append(p.Uuid == me ? 1 : 0).Append('|').Append(p.Mate ? 1 : 0)
-                 .Append('|').Append(p.Group).Append('|').Append(p.TakenHits).Append('|').Append(p.TakenMax).Append('|').Append(p.TakenCrits).Append('|').Append(p.Blocks).Append('|').Append(p.Shield).Append('|').Append(p.Healed).Append('\n');
+                 .Append('|').Append(p.Group).Append('|').Append(p.TakenHits).Append('|').Append(p.TakenMax).Append('|').Append(p.TakenCrits).Append('|').Append(p.Blocks).Append('|').Append(p.Shield).Append('|').Append(p.Healed).Append('|').Append(p.Season).Append('\n');
                 Detail(more, p, nth, SaveHits(p, nth, secs)); nth++;
                 // Damage every 2 seconds, for the chart.
                 if (p.PerSecond.Count > 0)
@@ -129,6 +129,7 @@ public static partial class MeterHistory
                     p = new Meter.Fighter { Uuid = x[15] == "1" ? -1 : n++, Name = x[1], Class = (int)L(x[2]), Power = L(x[3]), Heal = L(x[7]), Taken = L(x[8]), Deaths = L(x[9]), Hits = L(x[10]), Crits = L(x[11]), Lucky = L(x[12]), Max = L(x[13]), Active = D(x[14]), Mate = x[16] == "1" };
                     p.Damage[0] = L(x[4]); p.Damage[1] = L(x[5]); p.Damage[2] = L(x[6]);
                     if (x.Length >= 24) { p.Group = (int)L(x[17]); p.TakenHits = L(x[18]); p.TakenMax = L(x[19]); p.TakenCrits = L(x[20]); p.Blocks = L(x[21]); p.Shield = L(x[22]); p.Healed = L(x[23]); }
+                    if (x.Length >= 25) p.Season = L(x[24]);
                     f.People[p.Uuid] = p; order.Add(p);
                 }
                 else if (x[0] == "Z" && x.Length > 1) ReadDetail(Unpack(x[1]), f, order);
@@ -173,6 +174,7 @@ public static partial class MeterHistory
             string reports = Path.Combine(Folder, "informes"); // the reports of those days go with them
             if (Directory.Exists(reports)) foreach (var file in Directory.GetFiles(reports, "????-??-??_*.txt"))
                 if (days == 0 || DateTime.TryParseExact(Path.GetFileName(file)[..10], "yyyy-MM-dd", Inv, DateTimeStyles.None, out var r) && r < limit) File.Delete(file);
+            Outbox.Forget(days);
         }
         catch { }
         return gone;
