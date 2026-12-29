@@ -19,6 +19,8 @@ public static partial class MeterHistory
     public record Entry(string File, long Offset, DateTime When, double Seconds, string Boss, long Total, double Dps, string Top)
     {
         public bool Raid; public int Scene, Killed = -1, Deaths, Players; public double Life = -1; public long MyDamage; public string MyName = "";
+        /// <summary>The share of the data that was missing (0: complete), since when and how many times.</summary>
+        public double Missing, MissedFrom; public int Gaps;
     }
 
     static string Clean(string s) => (s ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ');
@@ -35,7 +37,7 @@ public static partial class MeterHistory
             var s = new StringBuilder();
             s.Append("F|").Append(Format).Append('|').Append(f.When.ToString("s", Inv)).Append('|').Append(secs.ToString("0.0", Inv)).Append('|').Append(Clean(boss)).Append('|').Append(total)
              .Append('|').Append(f.Seconds(Meter.BossesAndElites, f.Last).ToString("0.0", Inv)).Append('|').Append(f.Seconds(Meter.Bosses, f.Last).ToString("0.0", Inv))
-             .Append('|').Append(f.Scene ?? 0).Append('|').Append(f.BossUuid == 0 ? -1 : f.BossKilled ? 1 : 0).Append('|').Append(f.BossLife.ToString("0.####", Inv)).Append('|').Append(f.Raid ? 1 : 0).Append('\n');
+             .Append('|').Append(f.Scene ?? 0).Append('|').Append(f.BossUuid == 0 ? -1 : f.BossKilled ? 1 : 0).Append('|').Append(f.BossLife.ToString("0.####", Inv)).Append('|').Append(f.Raid ? 1 : 0).Append('|').Append(f.Incomplete ? f.Missing.ToString("0.####", Inv) : "0").Append('|').Append(f.MissedFrom.ToString("0.0", Inv)).Append('|').Append(f.Gaps).Append('\n');
             var more = new StringBuilder(); int nth = 0; // the rest, compressed in one line at the end
             foreach (var p in f.People.Values.Where(p => p.Damage[0] > 0 || p.Heal > 0 || p.Taken > 0).OrderByDescending(p => p.Damage[0]))
             {
@@ -87,6 +89,7 @@ public static partial class MeterHistory
                         {
                             open = new(file, here, w, secs, p[4], tot, tot / Math.Max(1, secs), "");
                             if (p.Length > 10) { open.Scene = int.TryParse(p[8], out int sc) ? sc : 0; open.Killed = int.TryParse(p[9], out int k) ? k : -1; open.Life = double.TryParse(p[10], NumberStyles.Float, Inv, out double lf) ? lf : -1; open.Raid = p.Length > 11 && p[11] == "1"; }
+                            if (p.Length > 14) { open.Missing = double.TryParse(p[12], NumberStyles.Float, Inv, out double ms) ? ms : 0; open.MissedFrom = double.TryParse(p[13], NumberStyles.Float, Inv, out double mf) ? mf : 0; open.Gaps = int.TryParse(p[14], out int mg) ? mg : 0; }
                         }
                     }
                     else if (p[0] == "P" && open != null && p.Length > 1)
@@ -115,7 +118,7 @@ public static partial class MeterHistory
             var head = r.ReadLine()?.Split('|'); if (head == null || head[0] != "F" || head[1] != Format) return null;
             double D(string s) => double.TryParse(s, NumberStyles.Float, Inv, out double v) ? v : 0;
             long L(string s) => long.TryParse(s, out long v) ? v : 0;
-            var f = new Meter.Fight { Start = 0, Last = D(head[3]), Ended = true, When = e.When, Step = 2, BossLife = e.Life, Scene = e.Scene == 0 ? null : e.Scene, Raid = e.Raid }; var order = new List<Meter.Fighter>();
+            var f = new Meter.Fight { Start = 0, Last = D(head[3]), Ended = true, When = e.When, Step = 2, BossLife = e.Life, Scene = e.Scene == 0 ? null : e.Scene, Raid = e.Raid, SavedMissing = e.Missing, MissedFrom = e.MissedFrom, Gaps = e.Gaps }; var order = new List<Meter.Fighter>();
             if (head.Length > 7) { f.From[1] = 0; f.To[1] = D(head[6]); f.From[2] = 0; f.To[2] = D(head[7]); }
             Meter.Fighter p = null; long n = 1;
             for (string l; (l = r.ReadLine()) != null && l != "";)
@@ -167,6 +170,9 @@ public static partial class MeterHistory
             var limit = DateTime.Today.AddDays(-days);
             foreach (var file in Directory.GetFiles(Folder, "????-??-??.txt"))
                 if (days == 0 || DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyy-MM-dd", Inv, DateTimeStyles.None, out var d) && d < limit) { File.Delete(file); gone++; }
+            string reports = Path.Combine(Folder, "informes"); // the reports of those days go with them
+            if (Directory.Exists(reports)) foreach (var file in Directory.GetFiles(reports, "????-??-??_*.txt"))
+                if (days == 0 || DateTime.TryParseExact(Path.GetFileName(file)[..10], "yyyy-MM-dd", Inv, DateTimeStyles.None, out var r) && r < limit) File.Delete(file);
         }
         catch { }
         return gone;

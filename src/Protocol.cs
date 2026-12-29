@@ -49,7 +49,10 @@ public ref struct Pb
 /// <summary>Reassembles one direction of a TCP connection and delivers the game's complete messages.</summary>
 public class StreamBuffer
 {
-    uint nextSeq; bool synced;
+    uint nextSeq; bool synced, had;
+    /// <summary>Bytes given on as messages, bytes that never were (lost, or useless without what was lost), and how many times it happened.</summary>
+    public long Read, Missed; public int Gaps;
+    void Miss(long bytes) { if (bytes > 0) { Missed += bytes; Gaps++; } }
     readonly Dictionary<uint, byte[]> queue = new();
     byte[] buf = new byte[1 << 16];
     int n;
@@ -69,9 +72,14 @@ public class StreamBuffer
 
     public void Feed(uint seq, bool syn, ReadOnlySpan<byte> d, Action<byte[]> onMessage)
     {
-        if (syn) { nextSeq = seq + 1; synced = true; n = 0; queue.Clear(); return; }
+        if (syn) { nextSeq = seq + 1; synced = had = true; n = 0; queue.Clear(); return; }
         if (d.Length == 0) return;
-        if (!synced) { if (d.Length < 6 || !IsValid(d)) return; nextSeq = seq; synced = true; }
+        if (!synced)
+        {
+            if (d.Length < 6 || !IsValid(d)) return;
+            if (had && (int)(seq - nextSeq) is > 0 and < 1 << 26 and var hole) Miss(hole); // what went by until it could be followed again
+            nextSeq = seq; synced = had = true;
+        }
         int diff = (int)(seq - nextSeq);
         if (diff < 0) { if (diff + d.Length <= 0) return; d = d[-diff..]; seq = nextSeq; }
         if (seq == nextSeq) { Push(d); nextSeq += (uint)d.Length; }
@@ -85,10 +93,10 @@ public class StreamBuffer
         while (n - p >= 6)
         {
             var r = buf.AsSpan(p, n - p);
-            if (!IsValid(r)) { synced = false; queue.Clear(); p = n; break; }
+            if (!IsValid(r)) { Miss(n - p); synced = false; queue.Clear(); p = n; break; }
             int l = (int)BinaryPrimitives.ReadUInt32BigEndian(r);
             if (r.Length < l) break;
-            onMessage(r[..l].ToArray()); p += l;
+            Read += l; onMessage(r[..l].ToArray()); p += l;
         }
         if (p > 0) { Buffer.BlockCopy(buf, p, buf, 0, n - p); n -= p; }
     }
@@ -109,12 +117,12 @@ public class StreamBuffer
 
     void Resync() // a packet was lost: continue at the next message start
     {
-        n = 0;
+        int half = n; n = 0; // the message it was in the middle of goes too
         var order = queue.Keys.OrderBy(k => (int)(k - nextSeq)).ToList();
         int i = order.FindIndex(k => queue[k].Length >= 6 && IsValid(queue[k]));
-        if (i < 0) { queue.Clear(); synced = false; return; }
+        if (i < 0) { Miss(half); queue.Clear(); synced = false; return; }
         for (int j = 0; j < i; j++) queue.Remove(order[j]);
-        nextSeq = order[i];
+        Miss(half + (int)(order[i] - nextSeq)); nextSeq = order[i];
     }
 }
 

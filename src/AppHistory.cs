@@ -234,6 +234,7 @@ public partial class App
         foreach (var w in new[] { 0.0, 110, 90, 110, 110 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
         var left = new StackPanel();
         var test = TestIn(e); left.Children.Add(Txt(FightName(e) + (e.Boss != "" && pull > 0 ? $"  ·  pull {pull}" : ""), 13, bold: e.Boss != "" || test.Name != ""));
+        if (e.Missing > 0) { var line = new StackPanel { Orientation = Orientation.Horizontal }; var name = left.Children[0]; left.Children.Clear(); line.Children.Add(name); var c = Chip(T($"Faltan datos: {Percent(e.Missing)}", $"Data missing: {Percent(e.Missing)}"), MissingColor); c.Margin = new Thickness(8, 0, 0, 0); line.Children.Add(c); left.Children.Add(line); }
         left.Children.Add(Txt((test.Kind != "" ? test.Kind + "  ·  " : "") + e.When.ToString("HH:mm") + (r != null ? "  ·  " + r.Place + (r.Difficulty != "" ? " " + r.Difficulty : "") : ""), 11, Styles.Soft));
         g.Children.Add(left);
         var (o, oc) = Outcome(e);

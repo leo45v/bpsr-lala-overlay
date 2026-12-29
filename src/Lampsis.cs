@@ -299,7 +299,7 @@ public partial class World
         bars = bars.OrderBy(b => b.Label.StartsWith("¡VAS") || b.Label.StartsWith("YOU ARE") || b.Label.StartsWith("¡NADIE") || b.Label.StartsWith("NOBODY") || b.Label.StartsWith("¡ESPADAS") || b.Label.StartsWith("SWORDS ON") ? -1 : b.IconKind == IconKind.Orbs && b.Pinned ? 3.8 : b.Label.StartsWith("Light Accumulation") && b.Tone == Tone.Own ? 3.5 : b.Remaining).ToList();
         // The map closes in with the figures, so the center can be seen well.
         double side = close_in is { } edge ? Math.Clamp(Math.Min(edge + 3, 14), Math.Min(42, Math.Sqrt(p.X * p.X + p.Z * p.Z) + 3), 42) : Math.Clamp(Math.Max(Math.Abs(p.X), Math.Abs(p.Z)) + 6, 26, 42);
-        if (orbs.Count > 0) side = Math.Clamp(Math.Sqrt(p.X * p.X + p.Z * p.Z) + 4, 8, side); // close up on the orbs while they go off
+        if (orbs.Count > 0) side = Math.Clamp(Math.Sqrt(p.X * p.X + p.Z * p.Z) + 4, 8, Math.Max(8, side)); // close up on the orbs while they go off
         return new(n.Id == 103400 ? "Lampsis (Hard)" : "Lampsis", 0, 0, (p.X, p.Z), ms, goal, null, side, Bars: bars, Zones: zones, Lanes: lanes, AtRisk: risk, Party: Fallen().Concat(PartyOf(p)).Concat(wheel).ToList());
     }
 
@@ -351,7 +351,7 @@ public partial class World
 
     const int StrikeMissed = -3395174;
     static string Unknown => T("Daño sin identificar", "Unidentified damage");
-    static string CauseOf(int skill) => BoyceCause(skill) ?? DungeonCause(skill) ?? DragonCause(skill) ?? IgoreusCause(skill) ?? skill switch
+    string CauseOf(int skill) => BoyceCause(skill) ?? DungeonCause(skill) ?? DragonCause(skill) ?? IgoreusCause(skill) ?? (nightSeen ? NightCause(skill) : null) ?? skill switch
     {
         829623 => T("Pulso a todos (adds vivos)", "Raid pulse (adds alive)"),
         10350029 => T("Charco grande", "Large puddle"), 10350034 => T("Lluvia de zonas", "Rain of areas"), 10350005 or 10350019 => T("Zona chica del suelo", "Small ground area"),

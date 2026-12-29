@@ -23,6 +23,7 @@ public partial class World
     }
 
     /// <summary>Runs <paramref name="look"/> on the meter while nothing else can change it.</summary>
+    public void Received(long read, long missed) { lock (gate) meter?.Received(read, missed, Clock()); }
     public T ReadMeter<T>(Func<Meter, T> look) { lock (gate) { if (meter == null) return default; ReadTalents(); meter.Tick(Clock()); return look(meter); } }
     public void ChangeMeter(Action<Meter> change) { lock (gate) if (meter != null) change(meter); }
     public double Now => Clock();

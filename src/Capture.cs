@@ -35,6 +35,8 @@ public record Network(string Id, string Label)
         return r;
     }
 
+    /// <summary>The model of the network card with this address.</summary>
+    public static string ModelOf(uint ip) => ActiveAdapters().Where(n => Ip4(n) == ip).Select(n => n.Description).FirstOrDefault() ?? "";
     public static uint AddressOf(string id) => id == LocalSide ? 0x7F000001u : ActiveAdapters().Where(n => n.Id == id).Select(Ip4).FirstOrDefault();
 }
 
@@ -106,7 +108,7 @@ public class Capture
         public override int GetHashCode() => A.GetHashCode() * 397 ^ B.GetHashCode();
     }
 
-    class State { public StreamBuffer StreamBuffer; public List<(uint seq, bool syn, byte[] d)> Pending = new(); public int Bytes, LastSeen; }
+    class State { public StreamBuffer StreamBuffer; public List<(uint seq, bool syn, byte[] d)> Pending = new(); public int Bytes, LastSeen; public bool Incoming; public long Read, Missed; }
 
     readonly World world;
     readonly object gate = new();
@@ -191,21 +193,44 @@ public class Capture
     void LetGo(State e)
     {
         e.StreamBuffer = new StreamBuffer();
-        foreach (var (s, syn, d) in e.Pending) Forward(e.StreamBuffer, s, syn, d);
+        foreach (var (s, syn, d) in e.Pending) Forward(e, s, syn, d);
         e.Pending = null;
     }
 
-    void Forward(StreamBuffer f, uint seq, bool syn, ReadOnlySpan<byte> d) => f.Feed(seq, syn, d, m =>
+    void Forward(State e, uint seq, bool syn, ReadOnlySpan<byte> d)
     {
-        try { Protocol.OpenSource(m, world.HandleMessage); } catch { } // an unreadable message does not stop the capture
-    });
+        var f = e.StreamBuffer;
+        f.Feed(seq, syn, d, m =>
+        {
+            try { Protocol.OpenSource(m, (method, x) => { if (method is not (Protocol.Movement or Protocol.LoadingEnds)) e.Incoming = true; world.HandleMessage(method, x); }); } catch { } // an unreadable message does not stop the capture
+        });
+        if (!e.Incoming) return; // only what the server sends: that is where the damage comes
+        long read = f.Read - e.Read, missed = f.Missed - e.Missed; if (read == 0 && missed == 0) return;
+        e.Read = f.Read; e.Missed = f.Missed; allRead += read; if (missed > 0) { allMissed += missed; allGaps++; if (missed > worstGap) worstGap = missed; }
+        world.Received(read, missed);
+    }
+
+    // ---- how the reading goes, for the report of missing data ----
+    static long allRead, allMissed, allGaps, worstGap, packets, bigPackets, biggest, noLength, cutShort, sayLess, driverLost, driverSeen; static string adapterName = "";
+    /// <summary>What was read and what was not since the app was opened, and how: plain lines, no addresses.</summary>
+    public static string Health() => string.Join("\n",
+        T("Red", "Network") + ": " + (adapterName == "" ? "?" : adapterName) + " · " + (HasNpcap ? "Npcap" : T("sin Npcap", "without Npcap")) + " · Windows " + Environment.OSVersion.Version.Build,
+        T("Leído", "Read") + $": {allRead / 1048576.0:0.0} MB · " + T("perdido", "lost") + $": {allMissed / 1048576.0:0.0} MB · " + T("cortes", "gaps") + $": {allGaps} · " + T("el mayor", "the worst") + $": {worstGap / 1024.0:0} KB",
+        T("Paquetes", "Packets") + $": {packets} · " + T("grandes", "big") + $": {bigPackets} · " + T("el mayor", "the largest") + $": {biggest} B",
+        T("Descartados por Npcap", "Dropped by Npcap") + $": {driverLost} / {driverSeen}",
+        T("Paquetes raros", "Odd packets") + $": {noLength} / {cutShort} / {sayLess}");
+    static void Weigh(int real, int said)
+    {
+        packets++; if (real > 1500) bigPackets++; if (real > biggest) biggest = real;
+        if (said == 0) noLength++; else if (said > real) cutShort++; else if (said < real && real > 1600) sayLess++; // small ones carry filler: normal
+    }
 
     /// <summary>One packet; at: when it passed, in seconds.</summary>
     public void Ip(ReadOnlySpan<byte> ip, double at)
     {
         if (ip.Length < 40 || ip[0] >> 4 != 4 || ip[9] != 6) return;
         int h = (ip[0] & 15) * 4, length = BinaryPrimitives.ReadUInt16BigEndian(ip[2..]);
-        if (length > 0 && length < ip.Length) ip = ip[..length];
+        int real = ip.Length; if (length > 0 && length < ip.Length) ip = ip[..length];
         if (ip.Length < h + 20) return;
         var tcp = ip[h..];
         int o = (tcp[12] >> 4) * 4;
@@ -225,7 +250,8 @@ public class Capture
                 uint s = BinaryPrimitives.ReadUInt32BigEndian(ip[12..]), t = BinaryPrimitives.ReadUInt32BigEndian(ip[16..]);
                 ServerIp = !Private(s) ? s : !Private(t) ? t : 0;
                 if (d.Length == 6 && BinaryPrimitives.ReadUInt32BigEndian(d) == 6 && BinaryPrimitives.ReadUInt16BigEndian(d[4..]) == 4) Echo(k, at);
-                Forward(e.StreamBuffer, seq, syn, d);
+                if (e.Incoming) Weigh(real, length);
+                Forward(e, seq, syn, d);
             }
             else if (syn || (e.Pending.Count > 0 && e.Bytes < 4 << 20)) // new connection: kept until we know whether it belongs to the game
             {
@@ -243,6 +269,12 @@ public class Capture
         void Execute(Action a) { try { a(); } catch (Exception e) { if (v != round) return; Error = e.Message; Thread.Sleep(3000); lock (opened) if (v == round) opened.Remove(ip); } }
     }
 
+    static string AdapterName(uint ip)
+    {
+        if (ip >> 24 == 127) return T("interna (proxy o reductor de ping)", "internal (proxy or ping reducer)");
+        try { return Network.ModelOf(ip); } catch { return ""; }
+    }
+
     void ReadRawSocket(uint ip, int v)
     {
         var address = new IPAddress(new[] { (byte)(ip >> 24), (byte)(ip >> 16), (byte)(ip >> 8), (byte)ip });
@@ -250,7 +282,7 @@ public class Capture
         s.Bind(new IPEndPoint(address, 0));
         s.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.HeaderIncluded, true);
         s.IOControl(IOControlCode.ReceiveAll, new byte[] { 1, 0, 0, 0 }, new byte[4]);
-        Error = null;
+        Error = null; adapterName = AdapterName(ip);
         var b = new byte[65536];
         while (!finish && v == round)
         {
@@ -275,6 +307,7 @@ public class Capture
     [DllImport("wpcap.dll")] static extern void pcap_freealldevs(IntPtr list);
     [DllImport("wpcap.dll")] static extern void pcap_close(IntPtr h);
 
+    [DllImport("wpcap.dll")] static extern int pcap_stats(IntPtr h, byte[] s);
     static byte[] C(string s) => Encoding.ASCII.GetBytes(s + "\0");
 
     static string FindAdapter(uint ip)
@@ -310,12 +343,17 @@ public class Capture
             const string f = "ip and tcp and not src portrange 0-1000 and (tcp[tcpflags] & tcp-syn != 0 or (ip[2:2] - ((ip[0]&0xf)<<2) - ((tcp[12]&0xf0)>>2)) != 0)";
             if (pcap_compile(h, prog, C(f), 1, 0xFFFFFFFF) != 0 || pcap_setfilter(h, prog) != 0) throw new Exception(Marshal.PtrToStringAnsi(pcap_geterr(h)));
             int skip = pcap_datalink(h) switch { 0 => 4, 1 => 14, 12 or 101 => 0, _ => throw new Exception(T("Tipo de red no compatible", "Unsupported network type")) };
-            Error = null;
+            Error = null; adapterName = AdapterName(ip); var counted = new byte[64]; long countAt = 0; uint lostWas = 0, seenWas = 0;
             var b = new byte[262144];
             while (!finish && v == round)
             {
                 int r = pcap_next_ex(h, out var header, out var data);
                 if (r < 0) throw new Exception(T("Se cortó la lectura de la red", "Network reading was interrupted"));
+                if (Environment.TickCount64 - countAt > 2000)
+                {
+                    countAt = Environment.TickCount64;
+                    if (pcap_stats(h, counted) == 0) { uint seen = BitConverter.ToUInt32(counted, 0), lost = BitConverter.ToUInt32(counted, 4); driverSeen += unchecked(seen - seenWas); driverLost += unchecked(lost - lostWas); seenWas = seen; lostWas = lost; }
+                }
                 if (r == 0) continue;
                 int n = Math.Min(Marshal.ReadInt32(header, 8), b.Length);
                 Marshal.Copy(data, b, 0, n);

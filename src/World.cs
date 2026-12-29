@@ -261,7 +261,7 @@ public partial class World
     public bool Tracking
     {
         get => tracking;
-        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); sigils.Clear(); foreach (var e in entities.Values) { e.Timing = null; e.Mine = null; } targetOf = 0; } } }
+        set { lock (gate) { tracking = value; if (!value) { cooldowns.Clear(); sigils.Clear(); ForgetMoon(); foreach (var e in entities.Values) { e.Timing = null; e.Mine = null; } targetOf = 0; } } }
     }
     public const int FlatCooldown = 11750;
     int buffsVersion;
@@ -377,7 +377,7 @@ public partial class World
             else if (id == 220) { int c = (int)Pb.Varint(v); if (IsPlayer(e.Uuid)) e.Form = c is >= 14 and <= 16 ? c : 0; if (Meter.IsClass(c) || !IsPlayer(e.Uuid)) { e.ClassId = c; e.ClassSaid = c > 0; } } // transformed, it says the one of the transformation: they keep their own
             else if (id == 50) { double q = Pb.Varint(v) / 100.0; if (Math.Abs(q) < 1000) { e.Facing = q; e.FacedAt = Clock(); } }
             else if (id == 11) e.State = (int)Pb.Varint(v);
-            else if (id == 50002) e.SigilRoom = (int)Pb.Varint(v); // how many Thunder Sigils fit
+            else if (id == 50002) { e.SigilRoom = (int)Pb.Varint(v); if (tracking && e.Uuid == me) NoteSeals(v); } // how many Thunder Sigils fit
             else if (id == 121) e.Remodel = (int)Pb.Varint(v);
             else if (id == 11440) e.Season = (long)Pb.Varint(v);
             else if (id == 10000) e.Level = (long)Pb.Varint(v);
@@ -413,8 +413,8 @@ public partial class World
         if (IsPlayer(u)) { if (e.ClassId > 0) classes[u] = e.ClassId; if (e.Label != "") names[u] = e.Label; else e.Label = names.GetValueOrDefault(u, ClassNames.GetValueOrDefault(e.ClassId, "")); }
         if (IsNappo(e.Id)) lost = null;
         if (e.Id == Boss.Id) boss = new();
-        if (e.Id == PolarNight || IsLampsis(e.Id) || e.Id == BoyceId) ResetRaid();
-        if (e.Id == Boss3) foreach (var x in entities.Values) x.SinCount = 0; // a new attempt
+        if (e.Id == PolarNight || IsLampsis(e.Id) || e.Id == BoyceId || e.Id == NightSun) ResetRaid();
+        if (e.Id is Boss3 or NightSun) { nightSeen = e.Id == NightSun; foreach (var x in entities.Values) x.SinCount = 0; } else TellNight(e.Id); // a new attempt
         if (e.Using != 0) OnRaidSkill(u, e);
         if (e.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, e);
         if (meter != null && IsPlayer(u) && (e.Gear != null || e.SkillList != null)) SeePlayer(u, e);
@@ -444,8 +444,9 @@ public partial class World
         if (id != 0 && meter != null && Given.Counts(id) && IsPlayer(e.Uuid)) meter.Came(e.Uuid, id, Clock());
         if (id != 0 && IsPlayer(e.Uuid)) NoteFood(e, instance, id, created, duration);
         if (Talents.Counts(id) && IsPlayer(e.Uuid)) { NoteNode(e, id); if (id == Sigils.LongFactor) longUlt[e.Uuid] = true; }
+        if (tracking && id != 0 && e.Uuid == me) NoteMoon(e, instance, id);
         if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { if (IsPlayer(e.Uuid)) NoteSigils(e, id, stacks); (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
-        if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
+        if (id == NsTaken) TookOrb(e); if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
 
     void OnOwnUpdate(ReadOnlySpan<byte> d)
@@ -490,7 +491,7 @@ public partial class World
             }
             if (self.Id == Boss.Id && self.Using != 0) boss.OnSkill(self.Using, Clock());
             if (self.Using != 0) OnRaidSkill(u, self);
-            if (self.Using != 0 && tracking && IsPlayer(u)) NoteSigilUse(u, self.Using);
+            if (self.Using != 0 && tracking && IsPlayer(u)) { NoteSigilUse(u, self.Using); if (u == me) NoteMoonUse(self.Using); }
             if (self.Using != 0 && meter != null && IsPlayer(u)) UsedSkill(u, self);
             if (meter != null && IsPlayer(u) && (self.Gear != null || self.SkillList != null)) SeePlayer(u, self);
             if (own == 1 && self.Using == SearchSkill) searchedAt = Clock();
@@ -596,6 +597,7 @@ public partial class World
             if (p is { ClassId: > 0 }) classId = p.ClassId;
             bool hasMe = p is { HasPosition: true };
             if (LookPolarNight(p, hasMe) is { } polarNight) return polarNight;
+            if (LookNightSun(p, hasMe) is { } nightSun) return nightSun;
             if (LookBoss3(p, hasMe) is { } boss3) return boss3;
             if (LookLampsis(p, hasMe) is { } lampsis) return lampsis;
             if (IsRaid(scene)) return null;

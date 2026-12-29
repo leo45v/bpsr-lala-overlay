@@ -40,7 +40,7 @@ public partial class TrackPanel
     static bool Runs(Cell c) => c.Left > 0 && c.Total > 0;
     /// <summary>Something on it is moving: it is worth redrawing it many times a second.</summary>
     public bool Lively => Style.Bars ? cells.Any(x => Runs(x) && x.Total <= 180) : Style.Rings ? cells.Any(x => Lacks(x) || !x.Skill && !x.Dim && Now(x) is var n && (n.Warn || Runs(n) && n.Total <= 90)) : Style.Ending != Blinks && cells.Any(x => Lacks(x) || Now(x) is var c && Fades(c) && (c.Warn || Style.Ending is Clock or Ring or Drain && c.Total is > 0 and <= 90));
-    bool Fades(Cell c) => !Style.Bars && Style.Ending != Blinks && !c.Skill && !c.Dim && c.Below != "" && c.Fill > 0;
+    bool Fades(Cell c) => !Style.Bars && Style.Ending != Blinks && !c.Skill && !c.Dim && c.Main == null && c.Below != "" && c.Fill > 0;
 
     static Color C(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
     static readonly Color Hot = C(255, 72, 60), Mild = C(255, 196, 60), Fresh = C(94, 230, 150);

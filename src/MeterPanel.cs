@@ -127,6 +127,8 @@ public sealed class MeterView
     static Geometry Frozen(string path) { var g = Geometry.Parse(path); g.Freeze(); return g; }
     /// <summary>A raid team (more than one group): it has its own arrangement and shows everybody.</summary>
     public bool Raid;
+    /// <summary>The share of the game's data that did not reach the app in this fight (0: all of it did, or almost).</summary>
+    public double Missing;
     /// <summary>Seconds to kill the boss at the recent pace and to its enrage (-1: not known), and its life when the enrage comes (-1: not known).</summary>
     public double BossKill = -1, BossEnrage = -1, BossLifeAtEnrage = -1, BossEnrageTotal;
     /// <summary>The boss is in its enrage right now: its life glows.</summary>
@@ -162,7 +164,7 @@ public sealed class MeterView
     public int Stamp()
     {
         var h = new HashCode(); void Of<TX>(TX x) => h.Add(x);
-        Of(Raid); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
+        Of(Raid); Of(Missing); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
         Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(Fps); Of(ShowHistory); Of(PastOpen); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
         foreach (var x in Marks) Of(x); foreach (var x in Dodge) Of(x); foreach (var x in Recap) Of(x); foreach (var x in History) Of(x);
         foreach (var r in Rows) { Of(r with { Imagines = null }); if (r.Imagines != null) foreach (var i in r.Imagines) Of(i); }
@@ -178,7 +180,7 @@ public sealed class MeterView
 public sealed partial class MeterPanel : FrameworkElement
 {
     public MeterView View = new();
-    public Action<long> RowClicked; public Action<int> FightClicked; public Action HistoryClicked, LockClicked, ResetClicked, SettingsClicked, Drag;
+    public Action<long> RowClicked; public Action<int> FightClicked; public Action MissingClicked, HistoryClicked, LockClicked, ResetClicked, SettingsClicked, Drag;
     double W => MeterLook.Widths[View.Nearby ? List : Layout];
     const double Head = 46, BossH = 22, Foot = 22;
     static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
@@ -238,10 +240,28 @@ public sealed partial class MeterPanel : FrameworkElement
         double h = HeadH + (MeterLook.ShowBoss && !(Layout == BarsOnly && !View.Nearby) && View.Boss != "" && !View.ShowHistory && !View.Card ? BossH + DoingH : 0);
         if (View.Test != null && !View.ShowHistory) h += TestH;
         if (View.Card) return h - 26 + 64 + (View.MyName != "" ? 54 : 0);
-        h += RecapHeight;
+        h += RecapHeight + MissingH;
         h += (View.ShowHistory ? Math.Max(1, RowsShown) * 34 : RowsHeight()) + 4;
         if (MeterLook.ShowFooter && !Slim && !View.ShowHistory) h += Foot;
         return h;
+    }
+
+    double MissingH => View.Missing > 0 && !View.ShowHistory && !View.Card && !View.Nearby ? 26 : 0;
+    /// <summary>Part of the data never arrived: the numbers are too low. Locked, the clicks go to the game, so there is no button.</summary>
+    double DrawMissing(DrawingContext d, double y)
+    {
+        if (MissingH == 0) return y;
+        var r = new Rect(8, y, W - 16, 22); var dark = B("#1A1300"); d.DrawRoundedRectangle(B(App.MissingColor), null, r, 4, 4);
+        double end = r.Right - 8;
+        if (!MeterLook.Locked)
+        {
+            var t = Text(T("Ver", "See"), 11, dark, Bold); var b = new Rect(r.Right - t.Width - 19, r.Y + 3, t.Width + 16, 16);
+            d.DrawRoundedRectangle(null, new Pen(dark, 1), b, 4, 4); d.DrawText(t, new Point(b.X + 8, b.Y + (16 - t.Height) / 2)); end = b.X - 6;
+            spots.Add((r, () => MissingClicked?.Invoke()));
+        }
+        Put(d, "\uE7BA", 12, dark, r.X + 7, r.Y, r.Height, Glyphs);
+        Put(d, T("Faltan datos: ", "Data missing: ") + App.Percent(View.Missing), 12, dark, r.X + 25, r.Y, r.Height, Bold, max: Math.Max(30, end - r.X - 25));
+        return y + 26;
     }
 
     double TestH => View.Tests.Count > 1 ? 26 + 19 * View.Tests.Count : 40;
@@ -399,6 +419,7 @@ public sealed partial class MeterPanel : FrameworkElement
         if (View.Card) { Card(d, y - 26, accent); return; } // no fight numbers on the card: it starts right under the top line
         if (View.ShowHistory) { History(d, y, accent); return; }
 
+        y = DrawMissing(d, y);
         // The boss and how much life it has.
         if (MeterLook.ShowBoss && View.Boss != "" && !(Layout == BarsOnly && !View.Nearby))
         {

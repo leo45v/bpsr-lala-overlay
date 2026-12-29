@@ -28,7 +28,7 @@ public partial class World
 
     double orbsCrashIn = OrbsCrash;
     double fightStart = double.MinValue;
-    void ResetRaid() { raidCasts.Clear(); holes.Clear(); fightStart = double.MinValue; }
+    void ResetRaid() { raidCasts.Clear(); holes.Clear(); copyTurned.Clear(); nightStep = -1; fightStart = double.MinValue; }
 
     // What each player took lately from anything that is not another player, to tell afterwards what killed them.
     readonly List<(double T, long Who, int Skill, long Amount)> wounds = new();
@@ -55,8 +55,10 @@ public partial class World
 
     void OnRaidSkill(long u, Entity e)
     {
-        if (e.Id == 0 && e.Using / 100 == Boss3) e.Id = Boss3; // its attacks are 10350xxx: known even if it appeared before we started
+        TellNight(e.Using);
+        if (e.Id == 0 && e.Using / 100 == Boss3) e.Id = nightSeen ? NightSun : Boss3; // its attacks are 10350xxx: known even if it appeared before we started
         if (e.Using == HoleSkill && e.HasPosition) holes[u] = (e.X, e.Z, Clock());
+        else if (e.Id == NightSun || Copies.ContainsKey(e.Id)) OnNightSkill(u, e);
         else if (e.Id == BoyceId) { if (e.Using == BoyceOpens) { raidCasts.Clear(); fightStart = Clock(); } raidCasts[e.Using] = Clock(); }
         else if (IsBoyceTrash(e.Id) || IsBarrenTrash(e.Id) || IsDragonTrash(e.Id)) OnTrashSkill(u, e);
         else if (e.Id is Wirda or Denvel or Igoreus) raidCasts[e.Using] = Clock();
@@ -97,7 +99,7 @@ public partial class World
         }
         string left = adds.Count > 0 ? T(" · adds vivos: ", " · adds alive: ") + adds.Count : "";
         if (pulse) bars.Add(new(T("¡PULSO a todos!", "PULSE on everyone!") + left, 0, 1, Tone.Danger, T("Maten los 3 adds YA y curen", "Kill the 3 adds NOW and heal"), true, IconKind.Hit, 1));
-        else if (adds.Count > 0) bars.Add(new(T("Adds: quedan ", "Adds: left ") + adds.Count, 0, 1, Tone.Alert, T("Al empezar, pulso a todos hasta que mueran", "From the pull, a raid pulse until they die"), true, IconKind.Hit, adds.Count / 3.0));
+        else if (adds.Count > 0 && boss?.Combat == true) bars.Add(new(T("Adds: quedan ", "Adds: left ") + adds.Count, 0, 1, Tone.Alert, null, false, IconKind.Hit, adds.Count / 3.0));
         // Marks on this player, as measured: 4 s before ten small areas rain around them; 5 s that leave an area at their feet.
         double Held(int buff) => p.Buffs.ContainsValue(buff) && p.Applied.TryGetValue(buff, out double at) ? t - at : -1;
         if (p.State != Dead)
@@ -106,6 +108,13 @@ public partial class World
             if (Math.Max(Held(AreaMark1), Held(AreaMark2)) is var c && c >= 0 && c < 5) bars.Add(new(T("Marca: deja una zona a tus pies", "Mark: leaves an area at your feet"), 5 - c, 5, Tone.Own, T("No la sueltes en el grupo", "Do not drop it on the group"), true, IconKind.Hit));
             if (Held(ShortMark) is var d && d >= 0 && d < 3) bars.Add(new(T("Te marcó el jefe", "Marked by the boss"), 3 - d, 3, Tone.Own, null, true, IconKind.Hit));
         }
+        if (inside && p.State != Dead) bars.Insert(0, new(T("¡Estás en un charco!", "You are in a puddle!"), 0, 1, Tone.Danger, T("Sal del círculo rojo", "Leave the red circle"), true, IconKind.Hit, 1));
+        double side = 38; // the arena is about 35 m around the center
+        return new("Lampsis: Midnight Sun", 0, 0, hasMe ? (p.X, p.Z) : null, ms, null, null, side, Bars: bars, Zones: zones, Party: SinRows(p, t));
+    }
+
+    List<PartyRow> SinRows(Entity p, double t)
+    {
         // Sin: stacks that never go away, and the 120 s punishment.
         var party = Fallen();
         foreach (var e in Teammates(p).Prepend(p))
@@ -116,9 +125,7 @@ public partial class World
             string name = e == p ? T("Tú", "You") : string.IsNullOrEmpty(e.Label) ? "?" : e.Label;
             party.Add(new(name, "Sin " + n + (pun > 0 ? T(" · castigo", " · punishment") : ""), IconKind.Dark, n >= 3 ? Tone.Danger : n == 2 ? Tone.Alert : Tone.Own, pun > 0 ? pun : null, pun > 0 ? pun / PunishmentTime : n / 3.0, e == p));
         }
-        if (inside && p.State != Dead) bars.Insert(0, new(T("¡Estás en un charco!", "You are in a puddle!"), 0, 1, Tone.Danger, T("Sal del círculo rojo", "Leave the red circle"), true, IconKind.Hit, 1));
-        double side = 38; // the arena is about 35 m around the center
-        return new("Lampsis: Midnight Sun", 0, 0, hasMe ? (p.X, p.Z) : null, ms, null, null, side, Bars: bars, Zones: zones, Party: party);
+        return party;
     }
 
     View LookPolarNight(Entity p, bool hasMe)

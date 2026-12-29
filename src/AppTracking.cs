@@ -150,6 +150,7 @@ public partial class App
                 if (it.IsSkill ? b.Tracks == 1 : b.Tracks == 0) continue;
                 bool first = alerted.Add((it.Kind, it.Id));
                 if (it.Id == Sigils.LastId && !it.IsSkill) { cells.Add(Sigils.LastCell(it, world.MySigils(), b.Bars)); continue; }
+                if (MoonBars.Ours(it.Id) && !it.IsSkill) { if (MoonBars.Cell(it, world.MyMoon(buffNow), b) is { } mc) cells.Add(mc); continue; }
                 if (it.Id == Sigils.Id && !it.IsSkill)
                 {
                     var ss = world.MySigils(); double back = world.TryCooldown(Sigils.Ult, out var uc) || world.TryCooldown(Sigils.PlainUlt, out uc) ? Tracking.Cooldown(uc, 1, now, cdReduction, cdBoost, 0).Left : 0;
@@ -524,7 +525,7 @@ public partial class App
             void Own() { back.Visibility = it.Alias != "" ? Visibility.Visible : Visibility.Collapsed; tip.Visibility = it.Alias != "" ? Visibility.Collapsed : Visibility.Visible; if (itemLabel != null) { itemLabel.Text = it.Shown; itemLabel.ToolTip = it.Alias != "" ? it.Name : null; } } Own();
             Named(called, () => it.Shown, v => { it.Alias = v == it.Name ? "" : v; Own(); previewBar?.Set(TrackPanel.Sample(bar), true); }, true);
             words.Children.Add(naming);
-            words.Children.Add(new TextBlock { Text = it.Id == Sigils.LastId ? T("Se queda hasta la siguiente ulti", "It stays until the next ultimate") : it.Id == Sigils.Id ? T("Thunder Sigils gastados en los últimos 10 s (20 s con el factor X2). Abajo: cuándo vencen las siguientes → cuántas quedan 3 s después si paras", "Thunder Sigils spent in the last 10 s (20 s with the factor X2). Below: when the next ones run out → how many are left 3 s later if you stop") : it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
+            words.Children.Add(new TextBlock { Text = MoonBars.Ours(it.Id) ? MoonBars.Help(it.Id) : it.Id == Sigils.LastId ? T("Se queda hasta la siguiente ulti", "It stays until the next ultimate") : it.Id == Sigils.Id ? T("Thunder Sigils gastados en los últimos 10 s (20 s con el factor X2). Abajo: cuándo vencen las siguientes → cuántas quedan 3 s después si paras", "Thunder Sigils spent in the last 10 s (20 s with the factor X2). Below: when the next ones run out → how many are left 3 s later if you stop") : it.IsSkill ? (it.Charges > 1 ? T($"Skill · hasta {it.Charges} cargas · {it.Id}", $"Skill · up to {it.Charges} charges · {it.Id}") : $"Skill · {it.Id}") : $"Buff · {it.Id}", FontSize = 11, Foreground = Hex(Styles.Soft) });
             g.Children.Add(words);
             // Red on the bar and words in the middle are apart: one does not need the other.
             var seconds = new[] { 0, 1, 2, 3, 4, 5, 8, 10 };
@@ -568,7 +569,7 @@ public partial class App
             var order = new StackPanel { Orientation = Orientation.Horizontal };
             order.Children.Add(SmallIcon("\uE76B", T("Antes", "Earlier"), () => { if (k > 0) { (bar.Items[k], bar.Items[k - 1]) = (bar.Items[k - 1], bar.Items[k]); editItem = k - 1; Saved(); } }));
             order.Children.Add(SmallIcon("\uE76C", T("Después", "Later"), () => { if (k < bar.Items.Count - 1) { (bar.Items[k], bar.Items[k + 1]) = (bar.Items[k + 1], bar.Items[k]); editItem = k + 1; Saved(); } }));
-            var whole = new StackPanel(); whole.Children.Add(Spread(g, order)); if (it.Id == Sigils.LastId) red.Visibility = m.Visibility = Visibility.Collapsed; whole.Children.Add(red); if (extra != null) whole.Children.Add(extra); whole.Children.Add(m);
+            var whole = new StackPanel(); whole.Children.Add(Spread(g, order)); if (it.Id == Sigils.LastId || MoonBars.Ours(it.Id) && it.Id != MoonBars.Blades) red.Visibility = m.Visibility = Visibility.Collapsed; else if (MoonBars.Ours(it.Id)) m.Visibility = Visibility.Collapsed; whole.Children.Add(red); if (extra != null) whole.Children.Add(extra); whole.Children.Add(m);
             if (!showTrackAlerts && (it.OnGain || it.SaysLoss || it.OnReady || it.SayBefore)) whole.Children.Add(new TextBlock { Text = T("Los textos del centro están apagados: se encienden abajo a la derecha.", "Words in the middle are off: turn them on at the bottom right."), FontSize = 11, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 6, 0, 0) });
             var pick = Card(whole, new Thickness(12, 10, 10, 12)); pick.Margin = new Thickness(0, 2, 0, 0); pick.BorderBrush = Hex(Styles.Accent);
             page.Children.Add(pick);
@@ -609,7 +610,7 @@ public partial class App
         return row;
     }
 
-    static bool Matches(Catalog.Entry e, string q) => q == "" || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Id.ToString() == q || Sigils.Ours(e.Id) && Sigils.Found(q);
+    static bool Matches(Catalog.Entry e, string q) => q == "" || e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || e.Id.ToString() == q || Sigils.Ours(e.Id) && Sigils.Found(q) || MoonBars.Ours(e.Id) && MoonBars.Found(q);
 
     /// <summary>A search and, as chips with their icon, the skills and buffs to add for the chosen class; a chip already on the bar comes off with a click.</summary>
     UIElement AddArea(Tracking.Bar bar, Action again)
@@ -655,7 +656,7 @@ public partial class App
                 }
                 else
                 {
-                    var found = bf.Where(e => Matches(e, q)).OrderBy(e => !Sigils.Ours(e.Id)).ThenBy(e => e.Icon == "").ThenBy(e => e.Name.Length).Take(30).ToList();
+                    var found = bf.Where(e => Matches(e, q)).OrderBy(e => !(Sigils.Ours(e.Id) || MoonBars.Ours(e.Id))).ThenBy(e => e.Icon == "").ThenBy(e => e.Name.Length).Take(30).ToList();
                     if (found.Count == 0 && q.Length >= 4 && int.TryParse(q, out int any) && any > 0) found.Add(Named(any)); // an id the game's data has no name for
                     groups.Add((T("Buffs", "Buffs"), found));
                 }

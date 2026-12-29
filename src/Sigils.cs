@@ -150,7 +150,7 @@ public partial class World
         {
             if (r.Field != 2) continue; long by = 0; int skill = 0, part = 0; var q = new Pb(r.Payload);
             while (q.Next()) if (q.Field == 11) by = q.Num; else if (q.Field == 12) skill = (int)q.Num; else if (q.Field == 15) part = (int)q.Num;
-            if (skill != Sigils.Ult || part is not (8 or 11) || !sigils.TryGetValue(by, out var t)) continue;
+            if (skill == Moon.Divine && by == me && by != 0) NoteMoonHit(); if (skill != Sigils.Ult || part is not (8 or 11) || !sigils.TryGetValue(by, out var t)) continue;
             if (part == 8 && t.Blows == 0) t.Blows = 1;
             if (part == 11 && t.Blows < 2) { t.Blows = 2; if (!longUlt.GetValueOrDefault(by)) { longUlt[by] = true; t.Recount(20); } }
         }

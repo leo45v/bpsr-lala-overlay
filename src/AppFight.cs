@@ -99,9 +99,11 @@ public partial class App
             return b;
         }
         if (people.Count(p => p.Damage[0] > 0) > 1) { var vs = MakeButton(T("Comparar jugadores", "Compare players"), (_, _) => CompareFight(f, people.Any(p => p.Uuid == -1 && p.Damage[0] > 0) ? -1 : people[0].Uuid, e.Boss)); vs.Margin = new Thickness(0); share.Children.Add(vs); }
+        string trouble = Trouble.Load(e.When); if (trouble != null && !Trouble.IsOdd(trouble)) share.Children.Add(MakeButton(T("Informe", "Report"), (_, _) => ShowTrouble(trouble)));
         share.Children.Add(Copy(T("Copiar imagen", "Copy picture"), T("Para pegarla en Discord", "To paste it in Discord"), () => Clipboard.SetImage(SharePicture(e, f, people, where, pull))));
         share.Children.Add(Copy(T("Copiar texto", "Copy text"), T("Para pegarlo en el chat", "To paste it in the chat"), () => Clipboard.SetText(ShareText(e, people))));
         page.Children.Add(Spread(names, share));
+        if (Trouble.IsOdd(trouble)) page.Children.Add(TroubleLine(trouble)); else if (f.Incomplete) page.Children.Add(MissingLine(f, e.Boss));
         page.Children.Add(new Border { Height = 12 });
         double secs = Math.Max(1, e.Seconds); long heal = people.Sum(p => p.Heal), taken = f.People.Values.Sum(p => p.Taken), deaths = f.People.Values.Sum(p => p.Deaths);
         page.Children.Add(Tiles((T("DURACIÓN", "DURATION"), MeterLook.Clock(e.Seconds), null), (T("DPS DEL GRUPO", "GROUP DPS"), MeterLook.Short(e.Total / secs), null), (T("CURACIÓN /S", "HEALING /S"), MeterLook.Short(heal / secs), null),
@@ -495,7 +497,7 @@ public partial class App
     static string ShareText(MeterHistory.Entry e, List<Meter.Fighter> people)
     {
         double secs = Math.Max(1, e.Seconds); long total = Math.Max(1, people.Sum(p => p.Damage[0]));
-        return $"{(e.Boss == "" ? T("Combate", "Fight") : e.Boss)} · {MeterLook.Clock(e.Seconds)} · {MeterLook.Short(e.Total / secs)} DPS" + (Outcome(e).Text is var o && o is not ("" or "?") ? " · " + o : "") + "\n" +
+        return $"{(e.Boss == "" ? T("Combate", "Fight") : e.Boss)} · {MeterLook.Clock(e.Seconds)} · {MeterLook.Short(e.Total / secs)} DPS" + (Outcome(e).Text is var o && o is not ("" or "?") ? " · " + o : "") + (e.Missing > 0 ? T($" · faltan datos: {Percent(e.Missing)}", $" · data missing: {Percent(e.Missing)}") : "") + "\n" +
             string.Join("\n", people.Where(p => p.Damage[0] > 0).Take(20).Select((p, i) => $"{i + 1}. {p.Name} {MeterLook.Short(p.Damage[0] / secs)} ({100.0 * p.Damage[0] / total:0.0}%)"));
     }
 
@@ -506,6 +508,7 @@ public partial class App
         var s = new StackPanel { Width = 720 };
         var title = new StackPanel { Orientation = Orientation.Horizontal }; title.Children.Add(Txt((e.Boss == "" ? T("Combate", "Fight") : e.Boss) + (pull > 0 ? $"  ·  pull {pull}" : ""), 22, bold: true));
         var (o, oc) = Outcome(e); if (o is not ("" or "?")) { var c = Chip(o, oc); c.Margin = new Thickness(10, 4, 0, 0); title.Children.Add(c); }
+        if (e.Missing > 0) { var c = Chip(T($"Faltan datos: {Percent(e.Missing)}", $"Data missing: {Percent(e.Missing)}"), MissingColor); c.Margin = new Thickness(6, 4, 0, 0); title.Children.Add(c); }
         s.Children.Add(Spread(title, Txt("Lala Overlay", 12.5, Styles.Accent, true))); s.Children.Add(Txt(where, 12, Styles.Soft));
         var nums = new UniformGrid { Columns = 4, Margin = new Thickness(0, 12, 0, 12) };
         foreach (var (n, v) in new[] { (T("DURACIÓN", "DURATION"), MeterLook.Clock(e.Seconds)), (T("DPS DEL GRUPO", "GROUP DPS"), MeterLook.Short(e.Total / secs)), (T("DAÑO TOTAL", "TOTAL DAMAGE"), MeterLook.Short(e.Total)), (T("MUERTES", "DEATHS"), f.People.Values.Sum(p => p.Deaths).ToString()) }) { var q = new StackPanel(); q.Children.Add(Txt(n, 10, Styles.Soft, true)); q.Children.Add(Txt(v, 18, null, true)); nums.Children.Add(new Border { Child = q, Background = Hex("#1C1D21"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 7, 12, 8), Margin = new Thickness(0, 0, 6, 0) }); }

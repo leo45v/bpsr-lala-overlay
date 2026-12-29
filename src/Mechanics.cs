@@ -44,6 +44,19 @@ public static class Mechanics
                 new("midnight.marks", "Marcas del jefe", "Boss marks", "Cuando el jefe te marca: zonas que caen cerca de ti o a tus pies.", "When the boss marks you: areas that fall around you or at your feet.", new[] { "¡Te marcó", "Marked!", "Marca: deja", "Mark: leaves", "Te marcó el jefe", "Marked by the boss" }),
                 new("midnight.sin", "Sin y castigo", "Sin and punishment", "Las cargas de Sin de cada uno y cuánto le queda al castigo.", "Everyone's Sin stacks and how long the punishment lasts.", Array.Empty<string>(), new[] { IconKind.Dark }),
             }),
+            new("nightsun", "Midnight Sun: Nightmare", "Midnight Sun: Nightmare", r => r == World.NightRoom, new Mech[]
+            {
+                new("nightsun.copies", "Clones", "Copies", "Cuándo hacer parry a cada clon y cuánto falta para que explote.", "When to parry each copy and how long until it blows up.", new[] { "Clones:", "Copies:", "Clon: haz", "Copy: parry", "Explota el clon", "Copy blows", "El clon está", "The copy is" }),
+                new("nightsun.shared", "Stacks", "Stacks", "Los dos stacks, cada uno para un grupo distinto.", "The two stacks, each for a different group.", new[] { "Stack", "Vienen 2 stacks", "Two stacks" }),
+                new("nightsun.orbs", "Orbes", "Orbs", "Cuál toca, si hay alguien en su punto y el golpe final.", "Which one is next, whether someone is on it, and the final hit.", new[] { "Orbe", "Orb", "Sky Awakening" }),
+                new("nightsun.front", "Corte de frente y conos", "Cleave and cones", "Lo que golpea hacia delante y si te llega.", "What hits in front, and whether it reaches you.", new[] { "Corte de frente", "Frontal cleave", "Conos", "Cones" }),
+                new("nightsun.tank", "Golpe al tank", "Tank strike", "El golpe fuerte al tank y cuánto queda de Frágil.", "The heavy hit on the tank and how long Fragile lasts.", new[] { "Golpe al tank", "Tank strike", "Frágil", "Fragile" }),
+                new("nightsun.marks", "Marcas en ti", "Marks on you", "Cuando te marca a ti: zonas, clones y meteoritos.", "When it marks you: areas, copies and meteors.", new[] { "Marca: sale", "Mark: a copy", "Te marcó el jefe", "Marked by the boss", "Meteoritos", "Meteors" }),
+                new("nightsun.ground", "Zonas del suelo", "Ground areas", "Avisa si estás dentro de una.", "Tells you when you stand in one.", new[] { "¡Estás en", "You are in a" }),
+                new("nightsun.adds", "Adds y pulso", "Adds and pulse", "Los 3 adds: mientras vivan, un golpe a todos cada segundo.", "The 3 adds: while they live, everyone is hit each second.", new[] { "Adds:", "¡PULSO", "PULSE" }),
+                new("nightsun.all", "Daño a todos", "Hits everyone", "Los golpes que nadie evita.", "The hits nobody avoids.", new[] { "Daño a todos", "Hits everyone", "Aturde", "Stuns" }),
+                new("nightsun.sin", "Sin y castigo", "Sin and punishment", "Las cargas de Sin de cada uno y cuánto le queda al castigo.", "Everyone's Sin stacks and how long the punishment lasts.", Array.Empty<string>(), new[] { IconKind.Dark }),
+            }),
         }),
         new("Jefe · Boyce", "Boss · Boyce", new Boss[]
         {

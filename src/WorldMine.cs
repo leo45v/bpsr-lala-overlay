@@ -15,8 +15,8 @@ public partial class World
         // Each time a piece is raised its attributes come from another part of the tables: from an id, to an id, times raised. No id is in two of them.
         static readonly (int From, int To, int Times)[] Plain = { (3496, 3513, 1), (3514, 3522, 2), (4131, 4136, 1), (4137, 4139, 2), (4773, 4778, 1), (4779, 4781, 2) };
         static readonly (int From, int To, int Times)[] OfSchool = { (291, 304, 1), (321, 336, 2), (353, 368, 3), (369, 384, 1), (401, 416, 2), (433, 448, 3), (577, 592, 3), (593, 656, 1), (657, 688, 2), (691, 692, 1), (693, 694, 2), (695, 696, 3), (701, 702, 1), (703, 704, 2), (705, 708, 3), (745, 762, 1), (763, 780, 2), (781, 798, 3), (835, 852, 1), (853, 870, 2), (871, 888, 3), (1825, 1860, 1), (1915, 1950, 1), (1951, 1986, 2), (2317, 2320, 1), (2321, 2322, 2), (2323, 2326, 1), (2327, 2328, 2), (2383, 2400, 1), (2401, 2418, 2), (2419, 2436, 3), (2491, 2508, 1), (2509, 2526, 2), (2527, 2544, 3), (3715, 3750, 1), (3805, 3840, 1), (3841, 3876, 2) };
-        /// <summary>Times raised: what the game says, or what its attributes tell (a build saved by an older version has only those).</summary>
-        public int Raised => Breaks > 0 ? Breaks : Attrs.Where(a => a.Kind < 2).Select(a => (a.School ? OfSchool : Plain).FirstOrDefault(r => a.Id >= r.From && a.Id <= r.To).Times).DefaultIfEmpty(0).Max();
+        /// <summary>Times raised: what the game says (nothing: never) or, only in a build saved by an older version (-1), what its attributes tell. Not otherwise: a weapon that drops at the top level has the same ones as another raised up to it.</summary>
+        public int Raised => Breaks >= 0 ? Breaks : Attrs.Where(a => a.Kind < 2).Select(a => (a.School ? OfSchool : Plain).FirstOrDefault(r => a.Id >= r.From && a.Id <= r.To).Times).DefaultIfEmpty(0).Max();
         /// <summary>How many times at least a weapon was raised, from how it looks: this season it changes the first and the second time, last season the third. The third time looks like the second.</summary>
         public static int BreaksSeen(int look) => look / 100000 != 73 && look / 100000 != 74 ? 0 : (look % 1000) switch { 141 => 1, 142 => 2, 62 => 3, _ => 0 };
         /// <summary>A weapon that can still be raised: of other players the game only says which one it is.</summary>
@@ -64,7 +64,7 @@ public partial class World
                 else if (x[0] == "G" && x.Length >= 3) { wornLook = int.Parse(x[1]); wornNow = x[2].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(g => g.Split(':')).Select(g => (int.Parse(g[0]), int.Parse(g[1]))).ToArray(); }
                 else if (x[0] == "P" && x.Length >= 9)
                 {
-                    var p = new MyPiece { Slot = int.Parse(x[1]), Config = int.Parse(x[2]), Refine = int.Parse(x[3]), Perfection = int.Parse(x[4]), MaxPerfection = int.Parse(x[5]), Sigil = int.Parse(x[6]), SigilLevel = int.Parse(x[7]), Breaks = x.Length > 9 && int.TryParse(x[9], out int up) ? up : 0 };
+                    var p = new MyPiece { Slot = int.Parse(x[1]), Config = int.Parse(x[2]), Refine = int.Parse(x[3]), Perfection = int.Parse(x[4]), MaxPerfection = int.Parse(x[5]), Sigil = int.Parse(x[6]), SigilLevel = int.Parse(x[7]), Breaks = x.Length > 9 && int.TryParse(x[9], out int up) ? up : -1 };
                     foreach (var a in x[8].Split(',', StringSplitOptions.RemoveEmptyEntries)) { var q = a.Split(':'); p.Attrs.Add((int.Parse(q[0]), int.Parse(q[1]), int.Parse(q[2]), q[3] == "1")); }
                     pieces.Add(p);
                 }

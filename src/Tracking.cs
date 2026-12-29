@@ -109,8 +109,8 @@ public static class Tracking
         }
         catch { }
         foreach (var it in Profiles.Values.SelectMany(p => p.Presets).SelectMany(p => p.Bars).SelectMany(b => b.Items))
-            if (it.Id == Sigils.Id) it.Name = Sigils.Name; else if (it.Id == Sigils.LastId) it.Name = Sigils.LastName; // in the language of now
-            else if (!it.IsSkill && (Catalog.Clearer.TryGetValue(it.Id, out var better) || Catalog.Wind.TryGetValue(it.Id, out better))) { it.Name = better.Name; if (better.Icon != "") it.Icon = better.Icon; }
+            if (it.Id == Sigils.Id) it.Name = Sigils.Name; else if (it.Id == Sigils.LastId) it.Name = Sigils.LastName; else if (MoonBars.Ours(it.Id)) it.Name = MoonBars.Name(it.Id); // in the language of now
+            else if (!it.IsSkill && (Catalog.Clearer.TryGetValue(it.Id, out var better) || Catalog.Wind.TryGetValue(it.Id, out better) || Catalog.Storm.TryGetValue(it.Id, out better))) { it.Name = better.Name; if (better.Icon != "") it.Icon = better.Icon; }
         foreach (var prof in Profiles.Values) { if (prof.Presets.Count == 0) prof.Presets.Add(new()); foreach (var pr in prof.Presets) if (pr.Bars.Count == 0) pr.Bars.Add(new()); }
     }
     /// <summary>One line of a bar: R starts one; the others say more of the last.</summary>
@@ -243,6 +243,13 @@ public sealed class Catalog
         [3210181] = ("Wind Thunder Combo", ""),
     };
 
+    /// <summary>The same for Stormblade Moonstrike: the two imagines carry their own picture, and not the one that several buffs share.</summary>
+    internal static readonly Dictionary<int, (string Name, string Icon)> Storm = new()
+    {
+        [2110173] = ("Tonatiuh", "resonance_skill/skill_aoyi_skill_icon_087.png"), [2110095] = ("Muku Chief", "resonance_skill/skill_aoyi_skill_icon_005.png"),
+        [3210251] = ("Tonatiuh's Power", ""), [2401271] = ("Doubled Divine Sickle", ""), [43201] = ("Stormflash", "stormblade/skill/weapon_tdl-01_kx08_1310086718716380591.png"),
+    };
+
     public static Catalog Read()
     {
         var c = new Catalog();
@@ -264,7 +271,7 @@ public sealed class Catalog
                 case "K": (c.Suggested.TryGetValue(N(1), out var k) ? k : c.Suggested[N(1)] = new()).Add(N(2)); break;
             }
         }
-        foreach (var (id, (name, icon)) in Clearer.Concat(Wind))
+        foreach (var (id, (name, icon)) in Clearer.Concat(Wind).Concat(Storm))
         {
             int at = c.Buffs.FindIndex(b => b.Id == id);
             if (at < 0) c.Buffs.Add(new('B', id, name, icon, 0, 0, 0)); else c.Buffs[at] = c.Buffs[at] with { Name = name, Icon = icon != "" ? icon : c.Buffs[at].Icon };
@@ -279,6 +286,8 @@ public sealed class Catalog
         if (!c.Suggested.TryGetValue(4, out var wind)) c.Suggested[4] = wind = new();
         wind.RemoveAll(x => Wind.ContainsKey(x) || x == 510072); wind.InsertRange(0, Wind.Keys); // 510072 is a mark of the game, never on a player
         if (c.Suggested.TryGetValue(1, out var storm) && !storm.Contains(2200251)) storm.Insert(0, 2200251); // Thunder Curse, on the enemy
+        foreach (int id in MoonBars.Ids) { c.Buffs.Add(new('B', id, MoonBars.Name(id), MoonBars.Icon(id), 0, 0, 0)); c.BuffNames[id] = MoonBars.Name(id); c.BuffIcons[id] = MoonBars.Icon(id); }
+        if (storm != null) storm.InsertRange(0, MoonBars.Ids);
         if (storm != null && !storm.Contains(Sigils.Id)) storm.InsertRange(0, new[] { Sigils.Id, Sigils.LastId });
         return c;
     }
@@ -499,7 +508,7 @@ public partial class TrackPanel : FrameworkElement
             return l;
         }
         if (b.Items.Count == 0) return new() { new("", "Buff", "3", "12", .6, false, false, false, false), new("", "Skill", "", "7", .4, false, true, false, true), new("", "Skill", "", "", 0, false, false, true, true) };
-        return b.Items.Take(18).Select((x, i) => x.Id == Sigils.LastId ? Sigils.LastCell(x, new(0, false, 10, 0, 86), b.Bars) : x.Id == Sigils.Id && !x.IsSkill ? Sigils.Cell(x, Sigils.Example(0), x.ShowsUlt ? 25 : 0, false, b.Bars) : x.Id == TrackPanel.ArrowsBack ? TrackPanel.Arrows(x, 8, 4, 10) : x.IsSkill
+        return b.Items.Take(18).Select((x, i) => MoonBars.Ours(x.Id) && !x.IsSkill ? MoonBars.Cell(x, MoonBars.Example, b) : x.Id == Sigils.LastId ? Sigils.LastCell(x, new(0, false, 10, 0, 86), b.Bars) : x.Id == Sigils.Id && !x.IsSkill ? Sigils.Cell(x, Sigils.Example(0), x.ShowsUlt ? 25 : 0, false, b.Bars) : x.Id == TrackPanel.ArrowsBack ? TrackPanel.Arrows(x, 8, 4, 10) : x.IsSkill
             ? new Cell(x.Icon, x.Shown, x.Charges > 1 ? "1" : "", i % 3 == 1 ? $"{5 + i}" : "", i % 3 == 1 ? .5 : 0, false, i % 3 == 1, i % 3 != 1, true)
             : new Cell(x.Icon, x.Shown, i == 0 ? "2" : "", x.WarnBefore > 0 && i % 2 == 1 ? "4.2" : $"{12 + i * 7}", .3 + .6 * ((i * 37 % 10) / 10.0), x.WarnBefore > 0 && i % 2 == 1, false, false, false, Left: b.Rings ? 1 : -1)).Select((c, i) => TrackPanel.Toned(c, b.Items[i], b)).ToList();
     }

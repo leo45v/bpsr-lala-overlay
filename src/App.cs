@@ -139,6 +139,7 @@ public class MapCanvas : FrameworkElement
                         double beat = .5 + .5 * Math.Sin(Environment.TickCount64 / 110.0);
                         d.DrawEllipse(SoftPink, PinkEdge, p, 18 + 4 * beat, 18 + 4 * beat);
                         Icons.Draw(d, m.Flagged ? IconKind.Figure : IconKind.Decoy, p.X - 13, p.Y - 13, 26);
+                        if (m.Caption.Length is 1 or 2 && char.IsAsciiDigit(m.Caption[0])) Caption(d, m.Caption, p.X, p.Y - 14, 21, WhiteInk); // the seconds it has left
                         break;
                     }
                     if (m.Flagged) d.DrawEllipse(tone, Outline, p, m.Caption == "" ? 5 : 8, m.Caption == "" ? 5 : 8); else d.DrawRoundedRectangle(tone, Outline, new Rect(p.X - 7, p.Y - 7, 14, 14), 2, 2);
@@ -2031,6 +2032,9 @@ static class Replay
         var pace = args.Contains("--pace") ? new StringWriter() : null; double paceAt = 0; if (pace != null) World.GearLog = new();
         // test: --arrows <player> <file>: what the counter of the Phantom Arrows would say
         string arrowsTo = null, arrowsSaid = null; double arrowsAt = 0; int arrowsLast = 0; if (Array.IndexOf(args, "--arrows") is >= 0 and var ar && ar + 2 < args.Length) { World.Pretend = long.Parse(args[ar + 1]); arrowsTo = args[ar + 2]; }
+        // test: --window 1050,1070 draws only between those seconds of the recording, twice a second at most, and names each picture by its second
+        var window = Array.IndexOf(args, "--window") is >= 0 and var wi && wi + 1 < args.Length ? args[wi + 1].Split(',').Select(double.Parse).ToArray() : null; double drawnAt = 0;
+        bool Draws(double t) => window == null || t - t0 >= window[0] && t - t0 <= window[1];
         void Observe(double t)
         {
             m.Clock = () => t;
@@ -2049,10 +2053,12 @@ static class Replay
                 trackSecond = (int)(t - t0); m.MyBuffs(buffs); var on = buffs.Select(b => b.Id).ToHashSet(); var st = m.MyStats.Values;
                 double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
                 if (args.Contains("--food")) track.WriteLine($"{trackSecond} food " + string.Join(" / ", m.FoodNow(false).Select(p => $"{p.Seen} {(p.Food.Id == 0 ? "-" : Food.Of(p.Food.Id).Short + " " + FoodPanel.Left(p.Food, t))} ; {(p.Serum.Id == 0 ? "-" : Food.Of(p.Serum.Id).Short + " " + FoodPanel.Left(p.Serum, t))}")));
+                { var mb = new Dictionary<int, (int, double, double)>(); foreach (var q in buffs) mb[q.Id] = (Math.Max(q.Stacks, mb.GetValueOrDefault(q.Id).Item1), q.Ends, q.Total); track.WriteLine(FormattableString.Invariant($"{t:0.000} moon {m.MyMoon(mb)}")); }
                 track.WriteLine($"{trackSecond} sigils {m.SigilsNow()}"); { var near = new List<(string Who, int Class, Sigils.Now Now)>(); m.PartySigils(near); if (near.Count > 0) track.WriteLine($"{trackSecond} party " + string.Join(" ", near.Select(x => $"{x.Who}:{x.Now.Text}/{x.Now.Window}s")) + " | near " + string.Join(",", m.PlayersNear().Select(x => x.Name))); }
                 track.WriteLine($"{trackSecond} | spec {m.MySpec} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));
                 string Cd(int id) { if (!m.TryCooldown(id, out var cd)) return id + ":-"; var r = Tracking.Cooldown(cd, Tracking.ChargesNow(id, 2, on.Contains, cd), t, red, boost, 0); return $"{id}:{r.Ready}/{r.Left:0.0}/{r.Each:0.0}[d{cd.Duration} p{cd.Passed} k{cd.Kind}]"; }
             }
+            if (meterOnly && tracked == null) { if (t0 == 0) t0 = t; return; } // only the numbers are looked at
             if (m.Look() is { } f && f.Turn() is { } gi) turns.WriteLine($"{t - t0:0.00};{f.Room};{gi:0.0};{f.DistanceLeft:0.0};{f.Facing:0};{f.Search};{f.Climb:0.0};{f.Cooldown:0.0};{f.Step}");
             k++;
             if (t0 == 0) t0 = t;
@@ -2067,14 +2073,14 @@ static class Replay
                 foreach (var (q, f0) in new[] { (smallPanel, "small"), (bigPanel, "large") })
                 {
                     q.Set(q.PickMine(v.Bars), t);
-                    if (a.Length < 3 || File.Exists(Path.Combine(a[2], $"{f0}{Math.Floor(t - t0):0}.png"))) continue;
+                    if (a.Length < 3 || !Draws(t) || File.Exists(Path.Combine(a[2], $"{f0}{Math.Floor(t - t0):0}.png"))) continue;
                     q.Measure(new Size(q.Width, q.Height)); q.Arrange(new Rect(0, 0, q.Width, q.Height)); q.UpdateLayout();
                     var rb = new RenderTargetBitmap((int)(q.Width * 1.5), (int)(q.Height * 1.5), 144, 144, PixelFormats.Pbgra32); rb.Render(q);
                     var eb = new PngBitmapEncoder(); eb.Frames.Add(BitmapFrame.Create(rb));
                     using var ob = File.Create(Path.Combine(a[2], $"{f0}{Math.Floor(t - t0):0}.png")); eb.Save(ob);
                 }
             }
-            if (a.Length > 2 && v?.Party is { Count: > 0 } mates && (int)((t - t0) / 1) is var second && second != partySecond)
+            if (a.Length > 2 && Draws(t) && v?.Party is { Count: > 0 } mates && (int)((t - t0) / 1) is var second && second != partySecond)
             {
                 partySecond = second; parties.WriteLine($"{t - t0:0.0} " + string.Join(" | ", mates.Select(r => (r.Tank ? "TANK " : "") + r.Name + " " + r.What + (r.Left is { } left ? $" {left:0}" : ""))));
                 var pp = new PartyPanel(); pp.Set(mates); pp.Measure(new Size(pp.Width, pp.Height)); pp.Arrange(new Rect(0, 0, pp.Width, pp.Height)); pp.UpdateLayout();
@@ -2083,12 +2089,21 @@ static class Replay
             }
             if (x == previous) return;
             previous = x; s.WriteLine($"{t - t0:0.00} scene {m.Scene} {x}");
-            if (v == null || a.Length < 3) return;
+            if (v == null || a.Length < 3 || !Draws(t) || window != null && t - drawnAt < .5) return;
+            drawnAt = t;
+            if (window != null && Array.IndexOf(a, "--panels") >= 0) // the two panels of timers, as they are shown over the game
+                foreach (bool about in new[] { false, true })
+                {
+                    var tp = new TimerPanel(about); var some = tp.PickMine(Mechanics.Filter(v.Room, v.Bars) ?? new()); if (some.Count == 0) continue; tp.Set(some, t);
+                    tp.Measure(new Size(tp.Width, tp.Height)); tp.Arrange(new Rect(0, 0, tp.Width, tp.Height)); tp.UpdateLayout();
+                    var tr = new RenderTargetBitmap((int)(tp.Width * 1.5), (int)(tp.Height * 1.5), 144, 144, PixelFormats.Pbgra32); tr.Render(tp);
+                    var te = new PngBitmapEncoder(); te.Frames.Add(BitmapFrame.Create(tr)); using var to = File.Create(Path.Combine(a[2], FormattableString.Invariant($"{(about ? "now" : "coming")}{t - t0:0.0}.png"))); te.Save(to);
+                }
             var l = new MapCanvas(); l.Set(v, false);
             l.Measure(new Size(300, 300)); l.Arrange(new Rect(0, 0, 300, 300)); l.UpdateLayout();
             var r = new RenderTargetBitmap(450, 450, 144, 144, PixelFormats.Pbgra32); r.Render(l);
             var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(r));
-            using var o = File.Create(Path.Combine(a[2], $"nappo{n++}.png")); e.Save(o);
+            using var o = File.Create(Path.Combine(a[2], window != null ? FormattableString.Invariant($"map{t - t0:0.0}.png") : $"nappo{n++}.png")); e.Save(o);
         }
         c.PlayBack(a[1], Observe); Observe(t0);
         if (meterOnly)

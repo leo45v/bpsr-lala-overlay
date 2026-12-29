@@ -28,6 +28,8 @@ public sealed partial class MeterPanel
     {
         long t = Environment.TickCount64;
         if (!CanGlide) { StopGlide(); glideReady = false; return; }
+        // Up to where the numbers should be by now, even if nothing was drawn since the last reading: when it is read more often than it is drawn (a raid, a busy PC) they would never leave the place where they were.
+        if (glideReady) Advance(Math.Min(1, (t - glideAt) / glideFor));
         var head = new Mark(View.Dps, 0, 0, View.Total);
         // The first reading, another fight (the damage goes down) or a long time without one: straight to the numbers.
         bool jump = !glideReady || View.Total < headGoal.Total || t - readAt > 3000 || glideFight != View.Fight;
@@ -39,7 +41,13 @@ public sealed partial class MeterPanel
         glideAt = t; Place(jump ? 1 : 0);
         if (jump) { StopGlide(); return; }
         if (glideClock == null) { glideClock = new DispatcherTimer(DispatcherPriority.Render); glideClock.Tick += (_, _) => Glide(); }
-        glideClock.Interval = TimeSpan.FromMilliseconds(GlideEvery); glideClock.Start();
+        // Setting the interval starts the wait again: only when it changes, or with quick readings its turn would never come.
+        if (glideClock.Interval.TotalMilliseconds != GlideEvery) glideClock.Interval = TimeSpan.FromMilliseconds(GlideEvery); if (!glideClock.IsEnabled) glideClock.Start();
+    }
+    void Advance(double k)
+    {
+        foreach (var (u, g) in goal) seen[u] = k >= 1 ? g : Mix(from[u], g, k);
+        headSeen = k >= 1 ? headGoal : Mix(headFrom, headGoal, k); lifeSeen = k >= 1 || lifeGoal < 0 ? lifeGoal : Mix(lifeFrom, lifeGoal, k);
     }
     void StopGlide() => glideClock?.Stop();
     void Glide()
@@ -81,15 +89,15 @@ public sealed partial class MeterPanel
             v.Rows.Clear(); v.Rows.AddRange(l); v.Total = (long)all; v.Dps = all / sec; v.BossLife = Math.Max(0, 1 - all / 1.2e10); return v;
         }
         var w = new Overlay(p, "glide test", () => { }) { Left = System.Windows.SystemParameters.VirtualScreenLeft + System.Windows.SystemParameters.VirtualScreenWidth - 2, Top = System.Windows.SystemParameters.VirtualScreenTop + System.Windows.SystemParameters.VirtualScreenHeight - 2 };
-        var lines = new List<string>(); var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(every) }; int n = 0; TimeSpan cpu = default; long at = 0; int draws = 0, wrong = 0; double last = 0;
+        var lines = new List<string>(); var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(every) }; int n = 0; TimeSpan cpu = default; long at = 0; int draws = 0, wrong = 0; double last = 0, behind = 0;
         clock.Tick += (_, _) =>
         {
-            p.View = Next(); double real = p.View.Total; p.Refresh(false); if (p.View.Total > real) wrong++;
+            p.View = Next(); double real = p.View.Total; p.Refresh(false); if (p.View.Total > real) wrong++; if (n > 0) behind = Math.Max(behind, real - p.View.Total);
             if (++n == 3000 / every) { cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime; at = Environment.TickCount64; draws = 0; }
             if (n == 15000 / every)
             {
                 double ms = (System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds, span = Environment.TickCount64 - at;
-                lines.Insert(0, $"read every {every} ms, draw every {draw} ms, glides {glides}, raid {raid}: {draws / span * 1000:0.0} drawings/s, {ms / span * 100:0.00} % of one core, {wrong} ahead of the reading"); System.IO.File.WriteAllLines(file, lines); app.Shutdown();
+                lines.Insert(0, $"read every {every} ms, draw every {draw} ms, glides {glides}, raid {raid}: {draws / span * 1000:0.0} drawings/s, {ms / span * 100:0.00} % of one core, {wrong} ahead of the reading, at most {behind / 2.6e7:0.00} s of damage behind"); System.IO.File.WriteAllLines(file, lines); app.Shutdown();
             }
         };
         p.Drawn = () => { draws++; if (p.View.Total < last) wrong++; last = p.View.Total; lines.Add($"{Environment.TickCount64 - at}\t{MeterLook.Short(p.View.Dps)}\t{MeterLook.Short(p.View.Total)}\t{string.Join(' ', p.View.Rows.Take(3).Select(r => MeterLook.Short(r.Dps)))}"); };

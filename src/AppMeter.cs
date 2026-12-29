@@ -30,7 +30,7 @@ public partial class App
         {
             meterClock?.Stop(); meterClock = null;
             foreach (var w in MeterWindows) w.Close();
-            detailWin?.Close(); compareWin?.Close(); foreach (var x in extras.ToArray()) x.Win.Close();
+            detailWin?.Close(); compareWin?.Close(); missingWin?.Close(); foreach (var x in extras.ToArray()) x.Win.Close();
             meterWin = null; pastWin = null; pastPanel = null; detailWin = null; meterPanel = null; meterDetail = null; opened = null; picked = null; meterHistory = false;
             GC.Collect(2, GCCollectionMode.Forced, true, true);
         }
@@ -54,6 +54,7 @@ public partial class App
             if (meterDetail != null) { meterDetail.Tab = 0; meterDetail.OpenSkill = id; meterDetail.Set(meterDetail.Last); }
         };
         meterPanel.Glides = true;
+        meterPanel.MissingClicked = () => { var (f, boss) = world.ReadMeter(m => (opened ?? picked ?? m.Now) is { } x ? (x, x.Saved ?? (x.BossUuid != 0 ? m.MonsterName(x.Targets[x.BossUuid].Id) : "")) : (null, "")); ShowMissing(f, boss); };
         meterPanel.HistoryClicked = () => { meterHistory = !meterHistory; if (meterHistory) ListSaved(); DrawMeter(true); };
         meterPanel.FightClicked = i => { if (i >= FromDisk) { OpenSaved(i - FromDisk); return; } picked = i < 0 ? null : world.ReadMeter(m => i < m.Past.Count ? m.Past[i] : null); opened = null; detailOf = 0; ShowDetail(); DrawMeter(true); }; // the list stays open, to go from one fight to another
         meterPanel.LockClicked = () => { MeterLook.Locked = !MeterLook.Locked; MeterLook.Save(); meterWin.Clickable = !MeterLook.Locked; meterPanel.NoticeUntil = Environment.TickCount64 + 2500; DrawMeter(true); };
@@ -214,7 +215,7 @@ public partial class App
         if ((picked != null || opened != null) && m.Now != null && !m.Now.Ended && m.Now != fight) v.LiveDps = m.Now.Total(Meter.All) / m.Now.Seconds(Meter.All, now);
         v.Fight = opened != null ? -2 : picked != null ? Math.Max(0, m.Past.IndexOf(picked)) : -1;
         v.Raid = fight.Ended ? fight.Raid : v.Raid; if (v.Raid && !fight.People.Values.Any(p => p.Uuid != me && p.Uuid != -1)) v.Raid = false;
-        v.Empty = false; v.Live = !fight.Ended;
+        v.Empty = false; v.Live = !fight.Ended; v.Missing = fight.Incomplete ? Math.Round(fight.Missing, 2) : 0;
         // After a fight, it stays for the time chosen; then the card of the session (or nothing).
         if (picked == null && opened == null && fight.Ended && now - fight.Last > MeterLook.KeepSeconds[MeterLook.Keep]) { if (MeterLook.KeepPlayers) Nearby(m, v); else { v.Card = true; Profile(m, v); } return; }
         v.Old = fight.Ended && picked == null && opened == null;
@@ -871,6 +872,15 @@ public partial class App
         var fall = w.ReadMeter(m => m.Past.SelectMany(f => f.People.Values).SelectMany(q => q.Falls).Where(x => x.Blows.Count(b => !b.Heal) > 2).Select(x => DeathNotice(m, x, double.MaxValue)).FirstOrDefault());
         if (fall != null) { var card = new NoticePanel(); card.Add(fall); SavePhoto(card, Path.Combine(folder, "real-muerte.png")); }
         var p = new MeterPanel { View = v }; p.Refresh(); SavePhoto(p, Path.Combine(folder, "real-medidor.png"));
+        w.ReadMeter(m =>
+        {
+            var f = m.Past.OrderByDescending(x => x.Total(0)).FirstOrDefault(); if (f == null) return 0; string boss = f.BossUuid != 0 ? m.MonsterName(f.Targets[f.BossUuid].Id) : "";
+            File.WriteAllText(Path.Combine(folder, "faltan.txt"), string.Join("\n", m.Past.Select(x => FormattableString.Invariant($"{x.Missing * 100:0.00} % · read {x.BytesRead} missed {x.BytesMissed} gaps {x.Gaps} from {x.MissedFrom:0.0} · total {x.Total(0)}"))) + "\n\n" + MissingReport(f, boss));
+            SavePhoto(MissingView(f, boss, () => { }), Path.Combine(folder, "faltan-ventana.png")); if (f.Incomplete) SavePhoto(new Border { Width = 900, Child = MissingLine(f, boss) }, Path.Combine(folder, "faltan-historial.png"));
+            return 0;
+        });
+        if (MeterHistory.FolderOverride != null && Directory.Exists(Path.Combine(MeterHistory.Folder, "informes"))) foreach (string file in Directory.GetFiles(Path.Combine(MeterHistory.Folder, "informes"), "*.txt")) SavePhoto(TroubleView(File.ReadAllText(file), () => { }), Path.ChangeExtension(file, ".png"));
+        if (v.Missing > 0) { MeterLook.Locked = true; var lk = new MeterPanel { View = v }; lk.Refresh(); SavePhoto(lk, Path.Combine(folder, "faltan-bloqueado.png")); MeterLook.Locked = false; }
         for (int i = 1; i < 6; i++) { var q = new MeterPanel { View = v, Force = i }; q.Refresh(); SavePhoto(q, Path.Combine(folder, $"real-forma-{i}.png")); }
         if (v.Rows.Count > 0) for (int t = 0; t < 8; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills.Any(k => k.Id == Sigils.Ult) ? Sigils.Ult : top.Skills[0].Id : 0 }; if (Environment.GetCommandLineArgs().Contains("--tall")) { d.ListHeight = 1300; if (t == 2) d.OnlyHits(Sigils.Ult); } d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
         // Your own build, as in the gear window: list with the helmet open, and the board.
