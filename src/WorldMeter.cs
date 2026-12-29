@@ -176,10 +176,10 @@ public partial class World
         if (f.Name == "") f.Name = names.GetValueOrDefault(u, "");
         if (f.Class == 0) f.Class = KnownClass(u);
         // What they already had on when the fight began: the game does not say it again.
-        if (!f.Seeded && f.Class is (1 or 3) && e != null && meter?.Now is { Ended: false } fight)
+        if (!f.Seeded && f.Class is (1 or 3 or 13) && e != null && meter?.Now is { Ended: false } fight)
         {
             f.Seeded = true; float at = (float)Math.Max(0, Clock() - fight.Start);
-            foreach (var b in e.Buffs) if ((Moon.Counts(b.Value) || Formless.Counts(b.Value) || b.Value is Conditions.Burst or Conditions.Charge) && !f.Signs.Any(s => s.Buff == b.Value)) f.Signs.Add(new(at, b.Value, (short)Math.Clamp(Math.Max(1, e.Stacks.GetValueOrDefault(b.Key)), 1, 999)));
+            foreach (var b in e.Buffs) if ((Moon.Counts(b.Value) || Formless.Counts(b.Value) || Dissonance.Counts(b.Value) && b.Value != Dissonance.Waves || b.Value is Conditions.Burst or Conditions.Charge) && !f.Signs.Any(s => s.Buff == b.Value)) f.Signs.Add(new(at, b.Value, (short)Math.Clamp(Math.Max(1, e.Stacks.GetValueOrDefault(b.Key)), 1, 999)));
         }
         if (team.GroupOf(u) is > 0 and var g) f.Group = g;
         if (team.Has(u)) f.Mate = true;

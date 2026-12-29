@@ -448,6 +448,7 @@ public partial class App
         if (p.Class == 1 && p.Signs.Count > 0 && p.Pressed.Any(x => x.Skill == Sigils.Ult)) { var spent = Copy(p.Signs); d.Ults = () => Sigils.Casts(spent(), pressed(), log(), d.Talents?.Buffs?.Contains(Sigils.LongFactor) == true ? 20 : 10); }
         if (p.Class == 1 && d.Conditions == null && p.Signs.Count > 0 && p.Log.Count > 0) { var signs = Copy(p.Signs); d.Conditions = () => Moon.Is(pressed()) ? Moon.Sum(signs(), pressed(), log(), d.Seconds) : null; }
         if (p.Class == 3 && p.Signs.Count > 0 && p.Log.Count > 0) { var signs = Copy(p.Signs); d.Conditions = () => Formless.Is(pressed()) ? Formless.Sum(signs(), pressed(), log(), d.Seconds, d.Talents) : null; }
+        if (p.Class == 13 && p.Signs.Count > 0 && p.Log.Count > 0) { var signs = Copy(p.Signs); d.Conditions = () => Dissonance.Sum(signs(), log(), d.Seconds); }
         if (p.Log.Count > 0) d.Echo = () => Echoes.Sum(log(), pressed());
         if (test && !testMine) u = testOf; // what is known of them: imagines and gear
         var seenBy = m.Seen.GetValueOrDefault(u);
@@ -864,7 +865,7 @@ public partial class App
     public static void MeterReplayPhoto(World w, string folder)
     {
         var app = (App)Current ?? new App(); Styles.Apply(app); app.world = w;
-        w.ChangeMeter(m => { int best = 0; for (int i = 0; i < m.Past.Count; i++) if (m.Past[i].Total(0) > m.Past[best].Total(0)) best = i; if (Environment.GetCommandLineArgs().Contains("--with-ult") && m.Past.FindIndex(f => f.People.Values.Any(q => q.Pressed.Any(x => x.Skill == Sigils.Ult))) is >= 0 and var wu) best = wu; app.picked = m.Past.Count > 0 && !Environment.GetCommandLineArgs().Contains("--live") ? m.Past[best] : null; });
+        w.ChangeMeter(m => { int best = 0; for (int i = 0; i < m.Past.Count; i++) if (m.Past[i].Total(0) > m.Past[best].Total(0)) best = i; if (Environment.GetCommandLineArgs().Contains("--second") && m.Past.Count > 1) best = Enumerable.Range(0, m.Past.Count).OrderByDescending(i => m.Past[i].Total(0)).ElementAt(1); if (Environment.GetCommandLineArgs().Contains("--with-ult") && m.Past.FindIndex(f => f.People.Values.Any(q => q.Pressed.Any(x => x.Skill == Sigils.Ult))) is >= 0 and var wu) best = wu; app.picked = m.Past.Count > 0 && !Environment.GetCommandLineArgs().Contains("--live") ? m.Past[best] : null; });
         if (Environment.GetCommandLineArgs().Contains("--ults"))
         {
             // Each ultimate of the recording, and the same from the fights as they were saved.
@@ -872,6 +873,13 @@ public partial class App
             w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ults.txt"), m.Past.Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<Meter.Fight>() : MeterHistory.List().Select(MeterHistory.Load).Where(f => f != null)).SelectMany(f => f.People.Where(q => q.Value.Pressed.Any(x => x.Skill == Sigils.Ult)).Select(q => $"{f.Start:0} {q.Key} {Ults(m, f, q.Key)}"))); return 0; });
         }
         { var ar = Environment.GetCommandLineArgs(); if (Array.IndexOf(ar, "--width") is >= 0 and var wi && wi + 1 < ar.Length) MeterLook.Widths[0] = double.Parse(ar[wi + 1]); if (ar.Contains("--no-gear")) w.ReadMeter(m => { if (m.Persons.TryGetValue(w.Me, out var own)) { own.Gear = Array.Empty<(int, int)>(); own.WeaponLook = 0; } return 0; }); if (ar.Contains("--no-gear")) w.ReloadMine(); } var v = new MeterView(); w.ReadMeter(m => { app.Fill(m, v); return 0; });
+        if (Environment.GetCommandLineArgs().Contains("--lost")) MeterDetail.LostOpen = true;
+        if (Environment.GetCommandLineArgs().Contains("--waves"))
+        {
+            // What a Dissonance did in each fight of the recording, and the same from the fights as they were saved.
+            string Waves(Meter m, Meter.Fight f, long u) => app.Details(m, u, f)?.Conditions?.Invoke() is not { Waves: { } k } c ? "-" : $"{k.Shots.Length} {k.Shots.Sum(x => x.Had)} {k.Shots.Sum(x => x.Damage)} beat {k.Shots.Count(x => x.By == Dissonance.Beat)} song {k.Shots.Count(x => x.By == Dissonance.Rhapsody)} | " + string.Join(" ", k.Stages.Select(x => $"{x.At:0.0}:{x.Damage}:{x.Waves:0.0}")) + $" out {k.Outside} | " + string.Join(" ", c.Needs.Select(n => $"{n.Met}/{n.Of}:{n.Damage}")) + " | " + string.Join(" ", c.Ups.Select(x => $"{x.Buff}:{x.Share:0.000}"));
+            w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ondas.txt"), m.Past.Select(f => ("now  ", f)).Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<(string, Meter.Fight)>() : MeterHistory.List().Select(MeterHistory.Load).Where(f => f != null).Select(f => ("saved", f))).SelectMany(q => q.Item2.People.Where(o => o.Value.Class == 13).Select(o => $"{q.Item1} {q.Item2.Total(0)} {Waves(m, q.Item2, o.Key)}")).OrderBy(x => x[6..])); return 0; });
+        }
         // Ask for the icons first (they load in the background) and give them a moment.
         DetailData top = v.Rows.Count > 0 ? w.ReadMeter(m => app.Details(m, v.Rows[0].Uuid)) : null;
         foreach (var r in v.Rows) foreach (var im in r.Imagines ?? Array.Empty<(string, string, double, int)>()) IconStore.Get(im.Item1);

@@ -522,7 +522,7 @@ public partial class App : Application
         if (a.Length > 2 && a[0] == "--preview-skyward") { PreviewSkyward(a[1], a[2]); return; }
         bool photo = a.Length > 1 && a[0] == "--photo";
         using var mx = TakeTurn(photo ? "LalaOverlayPhoto" : "LalaOverlayBPSR", out bool only);
-        if (!only && !a.Contains("--no-npcap")) { ShowRunning(); return; }
+        if (!only && !photo && !a.Contains("--beside")) { ShowRunning(); return; } // --beside: test, next to the one that is open
         new App().Execute(a);
     }
 
@@ -620,6 +620,7 @@ public partial class App : Application
         capture.Selected = savedNetwork;
         capture.Begin(a.Contains("--no-npcap"));
         if (a.Contains("--photo")) English = a.Contains("--english");
+        Tracking.NameOwn(); // the language is known only now
 
         if (a.Contains("--dummy-compare")) dummyCompare = true; // test pictures of the dummy page
         if (Array.IndexOf(a, "--meter-tab") is >= 0 and var mt && mt + 1 < a.Length && int.TryParse(a[mt + 1], out int mn)) { meterTab = mn; previewRaid = a.Contains("--raid"); } // test pictures of the meter's settings
@@ -784,7 +785,7 @@ public partial class App : Application
         var languageLabel = new TextBlock { Text = "Idioma / Language", FontSize = 12, Foreground = Hex("#9A9EA6"), Margin = new Thickness(0, 4, 0, 4) };
         var languageBox = new ComboBox { FontSize = 13, Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 8), ItemsSource = new[] { "Español", "English" }, SelectedIndex = English ? 1 : 0 };
         System.Windows.Automation.AutomationProperties.SetName(languageBox, "Idioma / Language");
-        languageBox.SelectionChanged += (_, _) => { bool en = languageBox.SelectedIndex == 1; if (en == English) return; English = en; SaveTimers(); Dispatcher.BeginInvoke(() => { panel.Content = BuildBody(); ApplyWindowScale(); panel.Title = AppTitle; Pulse(0); }); };
+        languageBox.SelectionChanged += (_, _) => { bool en = languageBox.SelectedIndex == 1; if (en == English) return; English = en; Tracking.NameOwn(); Tracking.Save(); SaveTimers(); Dispatcher.BeginInvoke(() => { panel.Content = BuildBody(); ApplyWindowScale(); panel.Title = AppTitle; Pulse(0); }); };
         updateText = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Hex("#5BE08A"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
         updateButton = MakeButton(T("Actualizar", "Update"), (_, _) => ApplyUpdate()); updateButton.HorizontalAlignment = HorizontalAlignment.Left;
         var updateBox = new StackPanel { Margin = new Thickness(0, 0, 0, 8) }; updateBox.Children.Add(updateText); updateBox.Children.Add(updateButton);
@@ -1821,7 +1822,7 @@ public partial class App : Application
 
     void RestartAsAdmin()
     {
-        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath, "--no-npcap") { UseShellExecute = true, Verb = "runas" }); Quit(); }
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath, $"--no-npcap --after {Environment.ProcessId}") { UseShellExecute = true, Verb = "runas" }); Quit(); }
         catch { } // the user said no
     }
 

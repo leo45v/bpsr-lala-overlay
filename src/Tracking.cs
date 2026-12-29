@@ -108,10 +108,16 @@ public static class Tracking
             }
         }
         catch { }
+        NameOwn();
+        foreach (var prof in Profiles.Values) { if (prof.Presets.Count == 0) prof.Presets.Add(new()); foreach (var pr in prof.Presets) if (pr.Bars.Count == 0) pr.Bars.Add(new()); }
+    }
+    /// <summary>The names that this program gives, in the language of now; the ones written by the person stay.</summary>
+    public static void NameOwn()
+    {
+        foreach (var pr in Profiles.Values.SelectMany(p => p.Presets)) { pr.Name = Language.Saved(pr.Name); foreach (var b in pr.Bars) { b.Name = Language.Saved(b.Name); foreach (var i in b.Items) i.Alias = Language.Saved(i.Alias); } }
         foreach (var it in Profiles.Values.SelectMany(p => p.Presets).SelectMany(p => p.Bars).SelectMany(b => b.Items))
             if (it.Id == Sigils.Id) it.Name = Sigils.Name; else if (it.Id == Sigils.LastId) it.Name = Sigils.LastName; else if (MoonBars.Ours(it.Id)) it.Name = MoonBars.Name(it.Id); // in the language of now
-            else if (!it.IsSkill && (Catalog.Clearer.TryGetValue(it.Id, out var better) || Catalog.Wind.TryGetValue(it.Id, out better) || Catalog.Storm.TryGetValue(it.Id, out better))) { it.Name = better.Name; if (better.Icon != "") it.Icon = better.Icon; }
-        foreach (var prof in Profiles.Values) { if (prof.Presets.Count == 0) prof.Presets.Add(new()); foreach (var pr in prof.Presets) if (pr.Bars.Count == 0) pr.Bars.Add(new()); }
+            else if (!it.IsSkill && (Catalog.Clearer.TryGetValue(it.Id, out var better) || Catalog.Wind.TryGetValue(it.Id, out better) || Catalog.Storm.TryGetValue(it.Id, out better) || Catalog.Beat.TryGetValue(it.Id, out better))) { it.Name = better.Name; if (better.Icon != "") it.Icon = better.Icon; }
     }
     /// <summary>One line of a bar: R starts one; the others say more of the last.</summary>
     internal static void ReadBar(string l, List<Bar> bars, ref Bar bar)
@@ -250,6 +256,12 @@ public sealed class Catalog
         [3210251] = ("Tonatiuh's Power", ""), [2401271] = ("Doubled Divine Sickle", ""), [43201] = ("Stormflash", "stormblade/skill/weapon_tdl-01_kx08_1310086718716380591.png"),
     };
 
+    /// <summary>The same for Beat Performer.</summary>
+    internal static readonly Dictionary<int, (string Name, string Icon)> Beat = new()
+    {
+        [2207131] = ("Sound Waves", ""), [2207281] = ("Center Stage", ""), [55313] = ("Harmonic Anthem", ""), [2110174] = ("Twin Star Duel", ""),
+    };
+
     public static Catalog Read()
     {
         var c = new Catalog();
@@ -271,7 +283,7 @@ public sealed class Catalog
                 case "K": (c.Suggested.TryGetValue(N(1), out var k) ? k : c.Suggested[N(1)] = new()).Add(N(2)); break;
             }
         }
-        foreach (var (id, (name, icon)) in Clearer.Concat(Wind).Concat(Storm))
+        foreach (var (id, (name, icon)) in Clearer.Concat(Wind).Concat(Storm).Concat(Beat))
         {
             int at = c.Buffs.FindIndex(b => b.Id == id);
             if (at < 0) c.Buffs.Add(new('B', id, name, icon, 0, 0, 0)); else c.Buffs[at] = c.Buffs[at] with { Name = name, Icon = icon != "" ? icon : c.Buffs[at].Icon };

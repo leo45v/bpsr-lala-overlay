@@ -71,7 +71,7 @@ public static class Sharing
             foreach (var b in bars) Clean(b, names, sw, sh);
             bars.RemoveAll(b => b.Items.Count == 0); if (bars.Count > MaxBars) bars.RemoveRange(MaxBars, bars.Count - MaxBars);
             if (bars.Count == 0) { why = bad; return null; }
-            return new(cls, spec, Short(h[4], T("Importado", "Imported")), h[3] == "1", bars);
+            return new(cls, spec, Language.Saved(Short(h[4], T("Importado", "Imported"))), h[3] == "1", bars);
         }
         catch { why = bad; return null; }
     }
@@ -84,12 +84,12 @@ public static class Sharing
     static void Clean(Tracking.Bar b, Catalog names, double sw, double sh)
     {
         double Fine(double v, double lo, double hi, double none) => double.IsFinite(v) ? Math.Clamp(v, lo, hi) : none;
-        b.Name = Short(b.Name, "Buffs"); b.Only = ""; b.Tracks = Math.Clamp(b.Tracks, 0, 3); b.Size = Fine(b.Size, 20, 80, 40); b.Spacing = Fine(b.Spacing, 0, 24, 4); b.Opacity = Fine(b.Opacity, .2, 1, 1); b.Zoom = Fine(b.Zoom, .5, 2.5, 1);
+        b.Name = Language.Saved(Short(b.Name, "Buffs")); b.Only = ""; b.Tracks = Math.Clamp(b.Tracks, 0, 3); b.Size = Fine(b.Size, 20, 80, 40); b.Spacing = Fine(b.Spacing, 0, 24, 4); b.Opacity = Fine(b.Opacity, .2, 1, 1); b.Zoom = Fine(b.Zoom, .5, 2.5, 1);
         if (double.IsFinite(b.Left) && double.IsFinite(b.Top)) { b.Left = Math.Clamp(Math.Round(b.Left / 10000 * sw), 0, sw - 80); b.Top = Math.Clamp(Math.Round(b.Top / 10000 * sh), 0, sh - 60); } else b.Left = b.Top = double.NaN;
         b.Items = b.Items.Where(i => i.Id > 0).DistinctBy(i => (i.Kind, i.Id)).Take(MaxItems).ToList();
         foreach (var i in b.Items)
         {
-            i.Name = Known(names, i.Kind, i.Id, out var n, out var icon) ? n : Short(i.Name, $"{i.Id}"); i.Icon = icon; if (i.Alias != "") i.Alias = Short(i.Alias, "");
+            i.Name = Known(names, i.Kind, i.Id, out var n, out var icon) ? n : Short(i.Name, $"{i.Id}"); i.Icon = icon; if (i.Alias != "") i.Alias = Language.Saved(Short(i.Alias, ""));
             i.Charges = Math.Clamp(i.Charges, 1, 999); i.WarnBefore = Math.Clamp(i.WarnBefore, i.Id == Sigils.Id ? -1 : 0, 60);
         }
     }
@@ -158,6 +158,9 @@ public static class Sharing
     {
         var s = new StringBuilder(); int wrong = 0; void Ok(string what, bool ok) { s.AppendLine((ok ? "ok    " : "WRONG ") + what); if (!ok) wrong++; }
         var names = Catalog.Read(); Tracking.Load(File.ReadAllLines(settings)); Ok("the file is written as it was", Tracking.All().SequenceEqual(File.ReadAllLines(settings))); File.WriteAllText(output + ".code", Write(Tracking.LastClass, Tracking.ProfileOf(Tracking.LastClass).Now, null, names, 1920, 1080)); File.WriteAllText(output + ".one", Write(Tracking.LastClass, Tracking.ProfileOf(Tracking.LastClass).Now, Tracking.ProfileOf(Tracking.LastClass).Now.Bars[0], names, 1920, 1080)); string Say(IEnumerable<Tracking.Bar> l) => string.Join("\n", l.SelectMany(Tracking.Lines));
+        { // the other language and back: the names of this program change, and nothing is lost
+            var one = Tracking.All(); Language.English = !Language.English; Tracking.NameOwn(); File.WriteAllLines(output + ".other", Tracking.All()); Language.English = !Language.English; Tracking.NameOwn(); Ok("other language and back", Tracking.All().SequenceEqual(one)); File.WriteAllLines(output + ".this", one);
+        }
         foreach (var (cls, prof) in Tracking.Profiles.ToList())
             foreach (var pr in prof.Presets.Where(p => p.Bars.Any(b => b.Items.Count > 0)))
             {

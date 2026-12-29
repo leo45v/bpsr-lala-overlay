@@ -93,7 +93,8 @@ public sealed class Meter
         public long Both;
         public long Uuid; public string Name = ""; public int Class; public long Power, Season; public bool Mate;
         public readonly long[] Damage = new long[3];
-        public long Heal, Hits, Crits, Lucky, LuckyDamage, Misses, Max, Kills;
+        public long Heal, Hits, Crits, Lucky, LuckyDamage, Misses, Max, Kills; /// <summary>The soundwaves a Dissonance has now.</summary>
+        internal int Waves;
         /// <summary>They are dead right now.</summary>
         public bool Down;
         /// <summary>When they last fell, were last seen up and last landed a hit of their own (not what still ticks).</summary>
@@ -408,7 +409,7 @@ public sealed class Meter
     public string SkillName(int id, bool buff) => buff ? BuffNames.GetValueOrDefault(id) ?? SkillNames.GetValueOrDefault(id).Name ?? EventSkill(id) ?? $"#{id}" : SkillNames.GetValueOrDefault(id).Name ?? BuffNames.GetValueOrDefault(id) ?? EventSkill(id) ?? $"#{id}";
     /// <summary>Skill → the imagine it belongs to (negative: a passive of the imagine, damage only).</summary>
     public readonly Dictionary<int, int> ImagineOf = new();
-    public string SkillIcon(int id) => SkillNames.GetValueOrDefault(id).Icon ?? "";
+    public string SkillIcon(int id) => SkillNames.GetValueOrDefault(id).Icon is { Length: > 0 } icon ? icon : Dissonance.Icon(id);
     public int KindOf(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Kind : 0;
     public string MonsterName(int monster) => Monsters.TryGetValue(monster, out var m) ? m.Name : EventBosses.TryGetValue(bySkill.GetValueOrDefault(monster, monster), out var own) ? own : unnamed.Contains(monster) ? Language.T("Jefe", "Boss") : "";
     /// <summary>The bosses of the Subjugation event, which the tables do not have yet, with the names the game shows. They pause between phases, so they are treated as the ones the table does not know.</summary>
@@ -584,14 +585,21 @@ public sealed class Meter
     public void Sign(long who, int buff, int stacks, double t)
     {
         bool sigils = buff is Conditions.Spent or Conditions.Whole && stacks > 0;
-        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class is not (1 or 3) || p.Signs.Count >= MostHitsOthers) { if (sigils && (Now == null || Now.Ended || Now.People.GetValueOrDefault(who)?.Class != 1)) Lately(null); return; }
+        if (Now == null || Now.Ended || !Now.People.TryGetValue(who, out var p) || p.Class is not (1 or 3 or 13) || p.Signs.Count >= MostHitsOthers) { if (sigils && (Now == null || Now.Ended || Now.People.GetValueOrDefault(who)?.Class != 1)) Lately(null); return; }
         void Lately(object fight) { early.RemoveAll(x => t - x.At > 21 || x.At > t); early.Add((who, t, buff == Conditions.Whole ? Sigils.Holds : stacks, fight)); }
         if (sigils) Lately(Now);
         float at = (float)(t - Now.Start);
         // What was spent before the first blow (the skill that opens the fight does it a moment before) counts for the ultimate too.
         TakeEarly(who, p, t);
+        // The soundwaves change several times a second: only when they fill up, and how many there were when they were spent.
+        if (buff == Dissonance.Waves)
+        {
+            if (p.Class != 13) return; int had = p.Waves; p.Waves = stacks;
+            if (stacks >= Dissonance.Top && had < Dissonance.Top) p.Signs.Add(new(at, buff, (short)stacks)); else if (stacks == 0 && had > 0) p.Signs.Add(new(at, Dissonance.Spent, (short)Math.Min(had, 999)));
+            return;
+        }
         int i = p.Signs.FindLastIndex(s => s.Buff == buff);
-        if (i >= 0 && buff == Conditions.Curse && at - p.Signs[i].At < .5f || i >= 0 && buff is Cuts.Surge or Conditions.Combo or Conditions.Charge or Conditions.Burst or Moon.Twice or Moon.Power or Moon.Wrath or Moon.Muku or Moon.StormUp or Moon.ChaosReady or Moon.Mark or Moon.Seeds or Moon.Thunder && p.Signs[i].Stacks == stacks || i >= 0 && Formless.Renews(buff) && p.Signs[i].Stacks == stacks) return;
+        if (i >= 0 && buff == Conditions.Curse && at - p.Signs[i].At < .5f || i >= 0 && buff is Cuts.Surge or Conditions.Combo or Conditions.Charge or Conditions.Burst or Moon.Twice or Moon.Power or Moon.Wrath or Moon.Muku or Moon.StormUp or Moon.ChaosReady or Moon.Mark or Moon.Seeds or Moon.Thunder && p.Signs[i].Stacks == stacks || i >= 0 && (Formless.Renews(buff) || Dissonance.Counts(buff)) && p.Signs[i].Stacks == stacks) return;
         p.Signs.Add(new(at, buff, (short)Math.Clamp(stacks, 0, 999)));
     }
 

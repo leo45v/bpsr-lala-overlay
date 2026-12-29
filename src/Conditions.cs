@@ -13,7 +13,7 @@ public static class Conditions
     /// <summary>Spent: comes with each of those skills, with as many stacks as sigils it spent (none: it had none). Whole: comes with a Thunder Cut that had all of them.</summary>
     public const int Spent = 42201, Whole = 50042, Turn = 3050541, Charge = 3005901, Burst = 3005902, Combo = 3210181, Curse = 2200251, ComboTop = 5;
     static readonly int[] Imagine = { 2110138, 2110103 };
-    public static bool Counts(int buff) => buff is Cuts.Surge or Spent or Whole or Turn or Charge or Burst or Combo or Curse || Moon.Counts(buff) || Formless.Counts(buff) || Array.IndexOf(Imagine, buff) >= 0;
+    public static bool Counts(int buff) => buff is Cuts.Surge or Spent or Whole or Turn or Charge or Burst or Combo or Curse || Moon.Counts(buff) || Formless.Counts(buff) || Dissonance.Counts(buff) || Array.IndexOf(Imagine, buff) >= 0;
     /// <summary>The skills whose damage goes up by 25% with each sigil, and what they hit with.</summary>
     static readonly (int Skill, int[] Hits, string Name)[] Eaters = { (Cuts.Phantom, new[] { Cuts.Phantom, Cuts.PhantomEnd }, "Phantom Slash"), (Cuts.Draco, new[] { Cuts.Draco }, "Dracoflash"), (1718, new[] { 1718 }, "Raijin Dash"), (1717, new[] { 1717 }, "Flash Strike") };
 
@@ -23,7 +23,7 @@ public static class Conditions
     public sealed record Need(string Name, string What, int Met, int Of, long Damage, (float At, string What, string Why)[] Failed);
     /// <summary>A buff that comes and goes. Share: how much of the fight it was on; Of: -1 when only that is known.</summary>
     public sealed record Up(int Buff, string Name, double Share, int Times, string Note, bool Bad);
-    public sealed record Summary(Need[] Needs, Up[] Ups) { public long Damage => Needs.Sum(n => n.Damage); public Moon.Sickle[] Sickles; public Formless.Use[] Uses; public string Note; }
+    public sealed record Summary(Need[] Needs, Up[] Ups) { public long Damage => Needs.Sum(n => n.Damage); public Moon.Sickle[] Sickles; public Formless.Use[] Uses; public Dissonance.Kept Waves; public string Note; }
 
     /// <summary>Null: this fight did not keep it.</summary>
     public static Summary Sum(Sign[] signs, (float At, int Skill)[] pressed, Func<int[], long> damage, double seconds)

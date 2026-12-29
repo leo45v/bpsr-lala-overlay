@@ -38,7 +38,7 @@ public static class Charges
     /// <summary>Whether a buff is one of those counters.</summary>
     public static bool Counts(int buff) { foreach (var r in All) if (buff == r.Counter || r.Ready != 0 && buff == r.Ready) return true; return false; }
     /// <summary>The classes there is something to say about: their hits are kept for other players too.</summary>
-    public static bool Knows(int cls) => cls is 1 or 3 or 4;
+    public static bool Knows(int cls) => cls is 1 or 3 or 4 or 13;
     /// <summary>The change a buff means, or null: called with each change of a player's counters.</summary>
     public static (byte Rule, byte Up)? Read(int buff, int was, int now)
     {

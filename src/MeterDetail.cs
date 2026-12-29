@@ -839,10 +839,10 @@ public sealed partial class MeterDetail : Border
             return new(p.Rule.Twice[0], StageName(d, p.Rule.Twice[0]), all - p.Missing, all, own, added, null, p.Halves.Select(h => { var s = p.BySkill.GetValueOrDefault(h.Skill); return new Gone(h.Skill, 2L * h.Uses, h.Missing, s.Hits > 0 ? (long)((double)h.Missing * (s.Own + s.Added) / s.Hits) : 0, h.When); }).ToList(), Conditions: d.Conditions?.Invoke() is { Uses: not null } met ? met : null);
         }
         if (d.Echo?.Invoke() is { } e) { long all = e.Parts.Sum(x => (long)x.Should); return new(e.Rule.Echo, Named(d, e.Rule.Echo), all - e.Missing, all, e.Lost, 0, null, e.Parts.Select(x => new Gone(x.Skill, x.Should, x.Missing, x.Lost, x.When)).ToList(), e); }
-        return CutLoss(d);
+        return CutLoss(d) ?? WaveLoss(d);
     }
     /// <summary>A skill's name without what goes in brackets.</summary>
-    internal static string Named(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*\((Talent|Leap|Crash Down)\)$", "");
+    internal static string Named(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*(\((Talent|Leap|Crash Down)\)|- Scorching Impact)$", "");
     static string StageName(DetailData d, int id) => System.Text.RegularExpressions.Regex.Replace(d.Names?.SkillName(id, false) ?? "#" + id, @"\s*-\s*Stage \d+$", "");
 
     /// <summary>The damage lost with the hits that reached nobody, and the DPS there would be with them.</summary>
