@@ -2032,7 +2032,7 @@ static class Replay
         m.Tracking = tracked != null; if (Array.IndexOf(a, "--people") is >= 0 and var pe && pe + 1 < a.Length) m.People = File.ReadAllText(a[pe + 1]);
         long memBefore = GC.GetTotalMemory(true);
         if (meterOnly) { World.MeterClearsOnZone = false; World.SaveFights = saveTo != null; MeterHistory.FolderOverride = saveTo; World.SaveNow = true; m.MeterOn = true; App.TestExtras(Environment.GetCommandLineArgs()); m.MarkBoss = MeterLook.BossMarks; m.ChangeMeter(x => x.Audit = new()); }
-        double first = 0; var args = Environment.GetCommandLineArgs(); double failAt = Array.IndexOf(args, "--fail") is >= 0 and var fa && fa + 1 < args.Length ? double.Parse(args[fa + 1]) : 0; double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
+        double first = 0; var args = Environment.GetCommandLineArgs(); double reenterAt = Array.IndexOf(args, "--reenter") is >= 0 and var re && re + 1 < args.Length ? double.Parse(args[re + 1], System.Globalization.CultureInfo.InvariantCulture) : 0; if (reenterAt > 0) World.Entering = new(); if (Array.IndexOf(args, "--drop-hits") is >= 0 and var dh && dh + 2 < args.Length) World.DropHits = (double.Parse(args[dh + 1]), double.Parse(args[dh + 2])); double failAt = Array.IndexOf(args, "--fail") is >= 0 and var fa && fa + 1 < args.Length ? double.Parse(args[fa + 1]) : 0; double liveAt = Array.IndexOf(args, "--live") is >= 0 and var li && li + 1 < args.Length && double.TryParse(args[li + 1], out double la) ? la : 0;
         var fallen = args.Contains("--fallen") ? new StringWriter() : null; var fallenNow = new Dictionary<long, bool>(); var struckNow = new Dictionary<long, double>(); var fallenAt = new Dictionary<long, double>(); int struckLit = 0; // test: who goes gray in the meter and when
         var pace = args.Contains("--pace") ? new StringWriter() : null; double paceAt = 0; if (pace != null) World.GearLog = new();
         // test: --arrows <player> <file>: what the counter of the Phantom Arrows would say
@@ -2043,7 +2043,7 @@ static class Replay
         void Observe(double t)
         {
             m.Clock = () => t;
-            if (first == 0) first = t;
+            if (first == 0) { first = t; if (World.DropHits is { } off) World.DropHits = (t + off.From, t + off.To); }
             if (failAt > 0 && t - first > failAt) { failAt = 0; try { new List<int>()[3].ToString(); } catch (Exception wrong) { Trouble.Fail(m, wrong); } } // test: --fail <second>, an error inside the app
             if (arrowsTo != null && t - arrowsAt >= .15)
             {
@@ -2052,13 +2052,14 @@ static class Replay
                 if (say != arrowsSaid) { arrowsSaid = say; File.AppendAllText(arrowsTo, FormattableString.Invariant($"{t - first:0.0} {say} {back:0.0}\n")); }
             }
             if (pace != null) m.ReadMeter(x => { if (x.Now is { Ended: false } pf && pf.Total(Meter.All) > 0 && t - paceAt >= .2) { paceAt = t; pace.WriteLine(FormattableString.Invariant($"{pf.Start:0.00};{t - pf.Start:0.00};{t - pf.Last:0.00};{pf.Seconds(Meter.All, t):0.00};{pf.Total(Meter.All)};{pf.Idle:0.00};{pf.People.Count}")); } return 0; }); // test: the live clock of the fight, five times a second
+            if (reenterAt > 0 && t - first > reenterAt) { reenterAt = 0; foreach (var (method, data) in World.Entering.ToList()) m.HandleMessage(method, data); } // test: --reenter <second>, as when the connection drops
             if (fallen != null) m.ReadMeter(x => { if (x.Now is { } nf) foreach (var p in nf.People.Values) { bool on = m.IsFallen(nf, p); if (p.StruckAt > struckNow.GetValueOrDefault(p.Uuid)) { struckNow[p.Uuid] = p.StruckAt; if (on && fallenNow.GetValueOrDefault(p.Uuid)) fallen.WriteLine($"{t - first:0.0} HIT WHILE GRAY {p.Name} {p.Uuid} | since {t - fallenAt.GetValueOrDefault(p.Uuid):0.0}"); else struckLit++; } if (fallenNow.GetValueOrDefault(p.Uuid) == on) continue; fallenNow[p.Uuid] = on; fallenAt[p.Uuid] = t; fallen.WriteLine($"{t - first:0.0} {(on ? "GRAY " : "color")} {p.Name} {p.Uuid} | {m.StateOf(p.Uuid)} | down {p.Down} deaths {p.Deaths} ended {nf.Ended}"); } return 0; });
             if (liveAt > 0 && t - first > liveAt) { App.MeterReplayPhoto(m, meterOut); Environment.Exit(0); } // test: the meter in the middle of a fight
             if (tracked != null && t0 != 0 && (int)(t - t0) != trackSecond)
             {
                 trackSecond = (int)(t - t0); m.MyBuffs(buffs); var on = buffs.Select(b => b.Id).ToHashSet(); var st = m.MyStats.Values;
                 double red = st.GetValueOrDefault(11760) / 10000.0, boost = st.GetValueOrDefault(11960) / 10000.0;
-                if (args.Contains("--food")) track.WriteLine($"{trackSecond} food " + string.Join(" / ", m.FoodNow(false).Select(p => $"{p.Seen} {(p.Food.Id == 0 ? "-" : Food.Of(p.Food.Id).Short + " " + FoodPanel.Left(p.Food, t))} ; {(p.Serum.Id == 0 ? "-" : Food.Of(p.Serum.Id).Short + " " + FoodPanel.Left(p.Serum, t))}")));
+                if (args.Contains("--food")) track.WriteLine($"{trackSecond} food " + string.Join(" / ", m.FoodNow(false).Select(p => $"{p.Seen}{(p.FoodKnown ? "+F" : "")}{(p.SerumKnown ? "+S" : "")} {(p.Food.Id == 0 ? "-" : Food.Of(p.Food.Id).Short + " " + FoodPanel.Left(p.Food, t))} ; {(p.Serum.Id == 0 ? "-" : Food.Of(p.Serum.Id).Short + " " + FoodPanel.Left(p.Serum, t))}")));
                 { var mb = new Dictionary<int, (int, double, double)>(); foreach (var q in buffs) mb[q.Id] = (Math.Max(q.Stacks, mb.GetValueOrDefault(q.Id).Item1), q.Ends, q.Total); track.WriteLine(FormattableString.Invariant($"{t:0.000} moon {m.MyMoon(mb)}")); }
                 track.WriteLine($"{trackSecond} sigils {m.SigilsNow()}"); { var near = new List<(string Who, int Class, Sigils.Now Now)>(); m.PartySigils(near); if (near.Count > 0) track.WriteLine($"{trackSecond} party " + string.Join(" ", near.Select(x => $"{x.Who}:{x.Now.Text}/{x.Now.Window}s")) + " | near " + string.Join(",", m.PlayersNear().Select(x => x.Name))); }
                 track.WriteLine($"{trackSecond} | spec {m.MySpec} | buffs " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) + (m.TargetBuffs(buffs) ? " | enemy " + string.Join(" ", buffs.Select(b => $"{b.Id}x{b.Stacks}" + (b.Ends > 0 ? $"({b.Ends - t:0.0})" : ""))) : "") + " | cd " + string.Join(" ", tracked.Select(id => Cd(id))));

@@ -23,7 +23,7 @@ public partial class App
 
     sealed class HistRun
     {
-        public int Scene; public string Place = "", Difficulty = ""; public bool Dungeon; public DateTime From, To;
+        public int Scene, Master; public string Place = "", Difficulty = ""; public bool Dungeon; public DateTime From, To;
         public readonly List<MeterHistory.Entry> Fights = new();
         public double Seconds => Math.Max(1, (To - From).TotalSeconds);
         public long MyDamage => Fights.Sum(f => f.MyDamage);
@@ -43,7 +43,10 @@ public partial class App
         return host;
     }
 
-    (string Name, string Difficulty, bool Dungeon) Place(int scene) =>
+    // The game's table has one place for every Master level, and calls it «Master 1»: the level is the one saved with the fight, or none if it was not saved.
+    (string Name, string Difficulty, bool Dungeon) Place(int scene, int master = 0) { var p = PlaceOf(scene); return p.Difficulty == "Master 1" ? (p.Name, master > 0 ? $"Master {master}" : "Master", p.Dungeon) : p; }
+    static int SameMaster(IEnumerable<MeterHistory.Entry> of) { var l = of.Select(e => e.Master).Distinct().Take(2).ToList(); return l.Count == 1 ? l[0] : 0; }
+    (string Name, string Difficulty, bool Dungeon) PlaceOf(int scene) =>
         scene == 0 ? (T("Lugar desconocido", "Unknown place"), "", false) : histNames.Scenes.TryGetValue(scene, out var s) ? s : (T($"Lugar {scene}", $"Place {scene}"), "", false);
 
     /// <summary>Fights one after the other in the same place, with less than 15 minutes between them, are one run.</summary>
@@ -52,10 +55,10 @@ public partial class App
         var runs = new List<HistRun>(); HistRun run = null;
         foreach (var e in all.OrderBy(x => x.When))
         {
-            if (run == null || run.Scene != e.Scene || (e.When - run.To).TotalMinutes > 15)
+            if (run == null || run.Scene != e.Scene || run.Master != e.Master || (e.When - run.To).TotalMinutes > 15)
             {
-                var p = Place(e.Scene);
-                run = new HistRun { Scene = e.Scene, Place = p.Name, Difficulty = p.Difficulty, Dungeon = p.Dungeon, From = e.When, To = e.When };
+                var p = Place(e.Scene, e.Master);
+                run = new HistRun { Scene = e.Scene, Master = e.Master, Place = p.Name, Difficulty = p.Difficulty, Dungeon = p.Dungeon, From = e.When, To = e.When };
                 runs.Add(run);
             }
             run.Fights.Add(e);

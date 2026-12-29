@@ -64,14 +64,14 @@ public partial class App
     /// <summary>The live list: your team, or whoever is around when you are alone.</summary>
     internal static UIElement FoodList(List<World.Eater> l, double now)
     {
-        var box = new StackPanel(); var seen = l.Where(p => p.Seen).ToList();
+        var box = new StackPanel(); int known = l.Count(p => p.FoodKnown || p.SerumKnown);
         string Named(World.Eater p) => p.Name == "" ? "?" : p.Name;
-        box.Children.Add(FoodSays(seen.Where(p => p.Food.Id == 0).Select(Named).ToList(), seen.Where(p => p.Serum.Id == 0).Select(Named).ToList(), seen.Count));
+        box.Children.Add(FoodSays(l.Where(p => p.FoodKnown && p.Food.Id == 0).Select(Named).ToList(), l.Where(p => p.SerumKnown && p.Serum.Id == 0).Select(Named).ToList(), known));
         box.Children.Add(FoodHead());
         foreach (var p in l)
         {
-            UIElement Cell(World.Eaten e, string icon, string none) => e.Id == 0 ? p.Seen ? FoodCell(icon, none, FoodPanel.Bad, "") : FoodCell(icon, p.Near ? T("No se sabe todavía", "Not known yet") : T("No se sabe: está lejos", "Not known: far away"), Styles.Soft, "") : FoodCell(icon, T("Quedan ", "") + FoodPanel.Left(e, now) + T("", " left"), FoodPanel.ColorOf(e, now), Food.Of(e.Id).Gives);
-            box.Children.Add(FoodRow(p.Class, p.Name, p.Me, Cell(p.Food, Food.FoodIcon, T("Sin comida", "No food")), Cell(p.Serum, Food.SerumIcon, T("Sin serum", "No serum"))));
+            UIElement Cell(World.Eaten e, bool sure, string icon, string none) => e.Id == 0 ? sure ? FoodCell(icon, none, FoodPanel.Bad, "") : FoodCell(icon, p.Near ? T("No se sabe todavía", "Not known yet") : T("No se sabe: está lejos", "Not known: far away"), Styles.Soft, "") : FoodCell(icon, T("Quedan ", "") + FoodPanel.Left(e, now) + T("", " left"), FoodPanel.ColorOf(e, now), Food.Of(e.Id).Gives);
+            box.Children.Add(FoodRow(p.Class, p.Name, p.Me, Cell(p.Food, p.FoodKnown, Food.FoodIcon, T("Sin comida", "No food")), Cell(p.Serum, p.SerumKnown, Food.SerumIcon, T("Sin serum", "No serum"))));
             if (p.Extra.Id != 0) box.Children.Add(FoodExtra(Food.Of(p.Extra.Id).Gives + T(", quedan ", ", ") + FoodPanel.Left(p.Extra, now) + T("", " left")));
         }
         return box;

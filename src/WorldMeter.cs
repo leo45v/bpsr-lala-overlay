@@ -11,7 +11,7 @@ public partial class World
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; foreach (var (pu, pp) in f.People) if (m.Talents.TryGetValue(pu, out var had) && LalaOverlay.Talents.Of(had.Spec)?.Class == pp.Class) pp.Talents = had; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, LeftBy = WhoseBlow, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; foreach (var (pu, pp) in f.People) if (m.Talents.TryGetValue(pu, out var had) && LalaOverlay.Talents.Of(had.Spec)?.Class == pp.Class) pp.Talents = had; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
     }
 
     /// <summary>The life a boss was left with. After a wipe it is back to full (or gone) by the time the fight is closed, so the last one seen before that counts.</summary>
@@ -75,8 +75,28 @@ public partial class World
         if (u == me) KeepWorn(e);
     }
 
+    /// <summary>Test: hits that are not counted between two seconds, to see that the report notices.</summary>
+    public static (double From, double To)? DropHits;
+    /// <summary>When each player last pressed a role skill that is also an imagine's, and that imagine.</summary>
+    readonly Dictionary<(long, int), double> pressedTwin = new();
+    /// <summary>What an imagine seems to have done came from the role skill with the same blows: the player does not carry the imagine, or pressed the role skill last. The role skill, or 0.</summary>
+    int RoleInstead(long u, int imagine)
+    {
+        foreach (var (role, img) in Meter.RoleTwin)
+        {
+            if (img != imagine) continue;
+            double r = pressedTwin.GetValueOrDefault((u, role), double.NegativeInfinity), i = pressedTwin.GetValueOrDefault((u, img), double.NegativeInfinity), t = Clock();
+            if (i > r && t - i is >= 0 and < 30) return 0;
+            var list = entities.TryGetValue(u, out var e) ? e.SkillList : null;
+            if (list != null && !list.Any(x => Math.Abs(meter.ImagineOf.GetValueOrDefault(x.Item1)) == img)) return role;
+            return t - r is >= 0 and < 30 ? role : 0;
+        }
+        return 0;
+    }
+
     void UsedSkill(long u, Entity e)
     {
+        if (Meter.RoleTwin.ContainsKey(e.Using) || Meter.RoleTwin.ContainsValue(e.Using)) pressedTwin[(u, e.Using)] = Clock();
         meter.Press(u, e.Using, Clock());
         if (u == me && e.Using == Formless.Cleave && cleaveReady.Waited(Clock()) is >= 0 and var waited) meter.Sign(u, Formless.Cleave, 1 + (int)Math.Round(Math.Min(waited, 60) * 10), Clock());
         if (meter.ImagineOf.TryGetValue(e.Using, out int img) && img > 0) meter.Cast(u, img, e.Remodel, Clock());
@@ -128,13 +148,16 @@ public partial class World
         int id = entities.TryGetValue(u, out var e) ? e.Id : 0;
         Meter.Read(dm, hits, u, id, IsPlayer(u));
         double t = Clock();
-        foreach (var h in hits)
+        foreach (var told in hits)
         {
+            var h = told;
             // Which imagine a hit belongs to: the summon that hit says it (its skill and tier), or the hit is the imagine's own skill.
             int img = 0, tier = 0;
             if (h.Source != h.Attacker && entities.TryGetValue(h.Source, out var s) && meter.Imagines.ContainsKey(s.Using)) { img = s.Using; tier = s.Remodel; }
             else if (meter.ImagineOf.TryGetValue(h.Skill, out int ii)) img = ii;
-            meter.Add(h, t, scene, Who, img, tier);
+            if (img != 0 && IsPlayer(h.Attacker) && RoleInstead(h.Attacker, Math.Abs(img)) is > 0 and var role) { h = h with { Skill = role }; img = tier = 0; }
+            if (DropHits is { } drop && t >= drop.From && t < drop.To) continue;
+            meter.Master = master; meter.Add(h, t, scene, Who, img, tier);
         }
         if (hits.Count > 64) { hits.Clear(); hits.TrimExcess(); }
     }

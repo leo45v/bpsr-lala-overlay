@@ -166,7 +166,7 @@ public static class Protocol
                 else if (service == ProfileService) { if (method != 1) continue; method = ProfileMethod; }
                 else if (service == TravelService) { if (method == 3) arrives(LoadingStarts, default); continue; }
                 else if (service == GameService && method == 4) { arrives(LoadingEnds, default); continue; }
-                else if (service != GameService || method is not (3 or 6 or 0x15 or 0x16 or 0x2d or 0x2e)) continue; // the only things used (0x15: your full character, on entering each map; 0x16: what changes in it)
+                else if (service != GameService || method is not (3 or 6 or 0x15 or 0x16 or 0x17 or 0x2d or 0x2e)) continue; // the only things used (0x15: your full character, on entering each map; 0x16: what changes in it; 0x17: the dungeon, on entering it)
                 d = d[16..];
                 arrives(method, z ? Decompress(d) : d);
             }

@@ -68,7 +68,7 @@ public partial class World
     static bool IsNappo(int id) => IsSilver(id) || IsGolden(id);
     static bool IsGolden(int id) => id is 10900 or 33423 or 33426;
 
-    class Entity { public int WeaponLook; /* how their weapon looks: it changes when it is raised */ public long Uuid, OwnPower, TopHp; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel, SigilRoom; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal, EnragedAt = double.NaN; public long Seal, Release; public bool SealBroken; /* the enrage: its countdown and what the boss gets when it comes */ public int Form; /* the transformation they are in: 14 Lucy, 15 Natsu, 16 Rimuru */ public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
+    class Entity { public bool HadFood, HadSerum; /* it was on them at some moment while in sight: if it is not there now, it ended */ public int WeaponLook; /* how their weapon looks: it changes when it is raised */ public long Uuid, OwnPower, TopHp; public bool FromStart; public Dictionary<long, long> CursedBy; /* who put each Thunder Curse on it */ public Dictionary<int, double> Nodes; public double NodesAt; /* talents, when the game sends them */ public bool Known; /* came into view with everything on it, not only changes */ public Dictionary<long, (int Id, long Created, int Duration, double At)> Eaten; public bool ClassSaid; public int Hint, HintA, HintB; public Dictionary<long, Mark> Marks; public HashSet<long> Mine; /* the ones you put on it, while tracking */ public long Aim, Break = -1, BreakMax; public int Casting; public bool HasCast; public double CastAt = double.MinValue, BrokenAt = double.MinValue; public double ChangedAt = double.MinValue, CrashedAt = double.MinValue, RanAt = double.MinValue, BornAt = double.MinValue, WarnedAt = double.MinValue, ChargedAt = double.MinValue, Bomb = double.MinValue, Burned = double.MinValue, GuitarMarkedAt = double.MinValue, MovedAt = double.MinValue, FacedAt = double.MinValue; public readonly List<(double X, double Z, double T)> AimedFrom = new(); public int Id, State, ClassId, Using, Flowers, Hits, SinCount; public long Power, Season, Hp, MaxHp, Level, SeasonLevel; public int Remodel, SigilRoom; public bool? Combat; public double EnrageAt = double.NaN, EnrageTotal, EnragedAt = double.NaN; public long Seal, Release; public bool SealBroken; /* the enrage: its countdown and what the boss gets when it comes */ public int Form; /* the transformation they are in: 14 Lucy, 15 Natsu, 16 Rimuru */ public (int Slot, int Id)[] Gear; public (int Skill, int Level, int Tier)[] SkillList; public bool HasPosition; public double X, Y, Z, Nx, Nz; public double? Facing; public string Label = ""; public readonly Dictionary<long, int> Buffs = new(), Stacks = new(); public readonly Dictionary<int, double> Applied = new(); public Dictionary<long, (long Created, int Duration)> Timing; }
     readonly Dictionary<long, Entity> entities = new();
     readonly object gate = new();
     long me;
@@ -117,11 +117,14 @@ public partial class World
     const int Dead = 9;
     Entity lost; double lostAt; // a Nappo the game stopped showing without it having died
     public Func<double> Clock = () => Environment.TickCount64 / 1000.0;
-    int? scene;
+    int? scene; int master; long instance; // instance: the copy of the place you are in, different each time a dungeon is opened
     public int? Scene { get { lock (gate) return scene; } }
+    int? lastScene;
+    /// <summary>Tests: what the game sent since you entered the place, to enter it again.</summary>
+    public static List<(uint Method, byte[] Data)> Entering;
     public bool Reading { get; private set; }
 
-    public void Forget() { lock (gate) { sentAt = double.MinValue; entities.Clear(); lost = null; scene = null; me = 0; classId = 0; Reading = false; loadingSince = double.NaN; } }
+    public void Forget() { lock (gate) { sentAt = double.MinValue; entities.Clear(); lost = null; scene = null; master = 0; me = 0; classId = 0; Reading = false; loadingSince = double.NaN; } }
 
     Entity Get(long u) { if (!entities.TryGetValue(u, out var e)) { entities[u] = e = new Entity { Uuid = u }; if (IsPlayer(u)) Recall(u, e); } return e; }
 
@@ -166,6 +169,7 @@ public partial class World
         {
             if (method == Protocol.LoadingStarts) { loadingSince = Clock(); return; }
             if (method == Protocol.LoadingEnds) { loadingSince = double.NaN; return; }
+            if (Entering != null && method is (3 or 6)) { if (method == 3) Entering.Clear(); Entering.Add((method, d.ToArray())); }
             if (method == 3) loadingSince = Clock(); else if (method == Protocol.Movement) loadingSince = double.NaN;
             if (method < Protocol.TeamMethods && method != Protocol.Movement) Reading = true;
             var r = new Pb(d);
@@ -181,6 +185,7 @@ public partial class World
                     case 0x2e when r.Field == 1: OnOwnUpdate(r.Payload); break;
                     case 0x15 when r.Field == 1: OnMyCharacter(r.Payload); break;
                     case 0x16 when r.Field == 1: OnMyChanges(r.Payload); break;
+                    case 0x17 when r.Field == 1: OnDungeon(r.Payload); break;
                     case Protocol.ProfileMethod when r.Field == 1: OnProfile(r.Payload); break;
                     case >= Protocol.TeamMethods and < Protocol.ProfileMethod when r.Field == 1: OnTeam(method - Protocol.TeamMethods, r.Payload); break;
                     case Protocol.Movement when r.Field == 1: OnOwnMovement(r.Payload); break;
@@ -224,8 +229,13 @@ public partial class World
     void OnEnterScene(ReadOnlySpan<byte> d)
     {
         sentAt = double.MinValue; skew = double.NaN;
-        KeepFood(); entities.Clear(); lost = null; scene = null; ResetRaid();
-        if (meter != null) { meter.End(); if (MeterClearsOnZone) meter.Clear(); }
+        // After losing the connection, the game sends you into the same copy of the dungeon again: with its boss alive, it is still the same fight.
+        long was = instance; int? before = scene ?? lastScene; instance = 0; int? now = null;
+        var e = new Pb(d);
+        while (e.Next()) if (e.Field == 1) { var c = new Pb(e.Payload); while (c.Next()) if (c.Field == 2) { ReadAttribute(c.Payload, out int id, out var v); if (id == 0x156) instance = (long)Pb.Varint(v); else if (id == 0x155) now = (int)Pb.Varint(v); } }
+        lastScene = now; bool back = instance != 0 && instance == was && now != null && now == before;
+        KeepFood(); entities.Clear(); lost = null; scene = null; master = 0; ResetRaid();
+        if (meter != null && !(back && meter.Reentered(Clock()))) { meter.End(); if (MeterClearsOnZone) meter.Clear(); }
         var r = new Pb(d);
         while (r.Next())
             if (r.Field == 1)
@@ -234,6 +244,13 @@ public partial class World
                 while (c.Next()) if (c.Field == 2) { ReadAttribute(c.Payload, out int id, out var v); if (id == 0x155) scene = (int)Pb.Varint(v); }
             }
             else if (r.Field == 2) { long u = OnAppear(r.Payload); if (u != 0) { me = u; KeepStats(u); } }
+    }
+
+    // Every Master level is the same map: which one it is comes apart, right after entering. Outside Master it comes empty.
+    void OnDungeon(ReadOnlySpan<byte> d)
+    {
+        var r = new Pb(d);
+        while (r.Next()) if (r.Field == 21) { var q = new Pb(r.Payload); while (q.Next()) if (q.Field == 1 && q.Num is > 0 and < 1000) master = (int)q.Num; }
     }
 
     void OnLeave(long u)
@@ -420,6 +437,7 @@ public partial class World
         if (meter != null && IsPlayer(u) && (e.Gear != null || e.SkillList != null)) SeePlayer(u, e);
         var b = new Pb(bf);
         appearing = true; while (b.Next()) if (b.Field == 2) Buff(e, b.Payload); appearing = false; if (IsPlayer(e.Uuid)) SeenWhole(e);
+        if (meter != null) WhoLeft(u, e);
         e.Known = true; return u;
     }
 
@@ -556,6 +574,7 @@ public partial class World
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int filled) && Cycles.Counts(filled) && IsPlayer(u)) meter.Cycle(u, filled, e.Stacks.GetValueOrDefault(instance), 0, true, Clock());
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int spent) && Charges.Counts(spent) && IsPlayer(u)) meter.Charge(u, spent, e.Stacks.GetValueOrDefault(instance), 0, Clock());
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int over) && over != Conditions.Curse && Conditions.Counts(over) && IsPlayer(u) && !e.Buffs.Any(b => b.Value == over && b.Key != instance)) meter.Sign(u, over, 0, Clock()); // another one of the same is still on
+            if (kind == 2 && IsPlayer(u) && e.Buffs.GetValueOrDefault(instance) == NsCold) coldEnded[u] = Clock();
             if (kind == 2) { if (instance == e.Release && instance != 0) { e.EnragedAt = double.NaN; e.EnrageAt = double.NaN; e.Release = 0; } else if (instance == e.Seal && Clock() < e.EnrageAt - 2) e.SealBroken = true; /* taken away before its time: that enrage does not come */ e.CursedBy?.Remove(instance); DropNode(e, instance); e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Mine?.Remove(instance); e.Marks?.Remove(instance); e.Eaten?.Remove(instance); if (eatenBefore.TryGetValue(u, out var ate)) ate.RemoveAll(x => x.Instance == instance); buffsVersion++; }
         }
     }

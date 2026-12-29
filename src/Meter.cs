@@ -134,11 +134,17 @@ public sealed class Meter
                 b.Look = look; b.Seconds += dt; b.Stacks += Math.Max(1, stacks) * dt; b.Most = Math.Max(b.Most, stacks);
             }
         }
+        internal Left LastLeft;
         internal void Struck(in Blow b) { Recent.Enqueue(b); while (Recent.Count > 14 || Recent.Count > 0 && b.At - Recent.Peek().At > 12) Recent.Dequeue(); }
         readonly Dictionary<int, double> lastOf = new();
         internal Skill Of(Dictionary<int, Skill> where, int id, bool buff) { if (!where.TryGetValue(id, out var s)) where[id] = s = new Skill { Id = id, Buff = buff }; return s; }
         /// <summary>A new use of a skill: its first hit after a short pause. Kept for the rotation.</summary>
         internal void Used(int skill, double t, double start)
+        {
+            if (IsRole(skill)) return; // told by the game when they are pressed: what they do later is not another use
+            Note(skill, t, start);
+        }
+        internal void Note(int skill, double t, double start)
         {
             if (!lastOf.TryGetValue(skill, out double last) || t - last > 1.2) { if (Casts.Count < 2000) Casts.Add(((float)(t - start), skill)); }
             lastOf[skill] = t;
@@ -147,7 +153,10 @@ public sealed class Meter
 
     /// <summary>One change in a player's life: when (second of the fight), the skill, who did it (monster id, 0 unknown), how much and the life before it (0..1, -1 unknown).</summary>
     public readonly record struct Blow(double At, int Skill, bool Buff, int By, long Amount, bool Heal, double Life);
-    public sealed class Fall { public double At; public Blow[] Blows = Array.Empty<Blow>(); }
+    /// <summary>Whose the blow was: the area came out on their spot, or under the boss they held, the stack was on them, or the strike was aimed at them.</summary>
+    public enum Whose { Area, UnderBoss, Stack, Aimed }
+    public readonly record struct Left(string Name, Whose How);
+    public sealed class Fall { public double At; public Blow[] Blows = Array.Empty<Blow>(); public Left By; }
     public sealed class BuffTime { public double Seconds, Stacks; public int Times, Most; internal int Look = -9; }
     public sealed class Imagine { public int Id, Tier = -1; public double Used = double.MinValue, LastHit = double.MinValue, Ready; public long Damage; public bool Exact; }
 
@@ -174,7 +183,7 @@ public sealed class Meter
     }
     public sealed class Fight
     {
-        public double Start, Last; public DateTime When = DateTime.Now; public int? Scene;
+        public double Start, Last; public DateTime When = DateTime.Now; public int? Scene; public int Master;
         public readonly double[] From = { double.NaN, double.NaN, double.NaN }, To = new double[3];
         public readonly Dictionary<long, Fighter> People = new();
         public readonly Dictionary<long, (int Id, int Kind, long Damage)> Targets = new();
@@ -199,6 +208,8 @@ public sealed class Meter
         /// <summary>The first hit on bosses (or elites): the pauses before it are not theirs.</summary>
         public void Began(int which, double t) { From[which] = t; idleBefore[which] = Idle; }
         /// <summary>Bosses that died in this fight; the boss's life when the fight ended (0..1, -1 unknown); seconds per point of each player's <see cref="Fighter.PerSecond"/> (2 in saved fights).</summary>
+        /// <summary>The boss's life and the damage counted on it, every ten seconds: how much damage the game shows for each point of life changes from one raid to another.</summary>
+        public readonly List<(double T, double Life, long Damage)> LifeMarks = new();
         public readonly HashSet<long> Fallen = new(); public double BossLife = -1; public int Step = 1;
         public bool BossKilled => BossUuid != 0 && Fallen.Contains(BossUuid);
         /// <summary>Your last hit in this fight (NaN: none yet).</summary>
@@ -229,7 +240,7 @@ public sealed class Meter
     /// <summary>What keeps you in combat: 0 the game says so (and anyone's damage), 1 your own hits, 2 anyone's hits in the group.</summary>
     public static int CombatBy;
     /// <summary>A player's life and full life, and which monster an entity is; set by the world.</summary>
-    public Func<long, (long Hp, long Max)> LifeOf; public Func<long, int> MonsterOf;
+    public Func<long, (long Hp, long Max)> LifeOf; public Func<long, int> MonsterOf; public Func<long, int, Left> LeftBy;
     /// <summary>Whether a player is you; set by the world.</summary>
     public Func<long, bool> IsMe;
     /// <summary>Seconds without damage after which the buffs are no longer counted.</summary>
@@ -256,6 +267,7 @@ public sealed class Meter
         return t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > Math.Max(wait, Pause) && Because(T($"{Math.Max(wait, Pause):0} s sin daño", $"{Math.Max(wait, Pause):0} s without damage"));
     }
     bool Because(string why) { Now.Closed = why; return true; }
+    bool BySilence(Fight f) => f.Last > 0 && asked - f.Last >= BossPause && f.Closed != "";
     Trouble.Before before; double asked;
     /// <summary>Midnight Sun starts with three adds, and the boss comes some 15 s after the last one falls: the game says you left combat, but it is all one fight. The wait does not count in the DPS.</summary>
     static bool Opening(Fight f) => f.BossUuid == 0 && !f.Wiped && f.Targets.Values.Any(x => x.Id == 103508);
@@ -293,6 +305,8 @@ public sealed class Meter
     public readonly Dictionary<int, (int Kind, string Name)> Monsters = new();
     /// <summary>Dungeon (or place) name and difficulty by scene, for the history.</summary>
     public readonly Dictionary<int, (string Name, string Difficulty, bool Dungeon)> Scenes = new();
+    /// <summary>The Master level of the dungeon you are in (0: it is not Master, or it is not known).</summary>
+    public int Master;
     public readonly Dictionary<int, (string Name, string Icon, double Cd)> Imagines = new();
     /// <summary>Gear pieces: slot (200 weapon .. 210 charm), level (GS), quality (1 white .. 6 red) and name.</summary>
     public readonly Dictionary<int, (int Slot, int Gs, int Quality, string Name, string Basic, string Advanced)> Gear = new();
@@ -455,15 +469,21 @@ public sealed class Meter
     Fight Current(double t, int? scene, long target, int id)
     {
         if (Now != null && !Now.Ended && (Over(t) || t - Now.Last > (Now.BossKilled ? 1.5 : Pause) && !(Dummy.Running && !Dummy.Fresh) && !SameFight(Now, target, id) || scene != null && Now.Scene != null && scene != Now.Scene)) { if (Now.Closed == "") Because(scene != null && Now.Scene != null && scene != Now.Scene ? T("cambiaste de lugar", "you changed place") : T("empezaste con otro enemigo", "you started on another enemy")); End(); } // another place: another fight
-        if (Now == null || Now.Ended) { Now = new Fight { Start = t, Last = t, Scene = scene }; Trouble.Note(Now, t, T("Empieza la pelea: ", "The fight begins: ") + (id == 0 ? "?" : MonsterName(id))); }
+        if (Now == null || Now.Ended) { Now = new Fight { Start = t, Last = t, Scene = scene, Master = Master }; Trouble.Note(Now, t, T("Empieza la pelea: ", "The fight begins: ") + (id == 0 ? "?" : MonsterName(id))); }
         return Now;
+    }
+    /// <summary>You are back in the same copy of the dungeon: whether the fight goes on (its boss was alive and the group standing).</summary>
+    public bool Reentered(double t)
+    {
+        if (Now is not { Ended: false, BossUuid: not 0, BossKilled: false, Wiped: false } || Dummy.Running) return false;
+        Trouble.Note(Now, t, T("Vuelves a entrar al mismo lugar: la pelea sigue", "You are back in the same place: the fight goes on")); Version++; return true;
     }
     /// <summary>Closes the fight and keeps it in the list of past ones.</summary>
     public void End()
     {
         if (Now == null || Now.Ended) return;
         Now.Ended = true;
-        if (Now.Total(All) > 0) { Ended?.Invoke(Now); double at = Math.Max(Math.Max(Clock, asked), Now.Last); Trouble.Note(Now, at, T("Lala cierra la pelea: ", "Lala closes the fight: ") + (Now.Closed == "" ? T("cambio de lugar o de prueba", "change of place or of test") : Now.Closed)); if (World.SaveFights) Trouble.Save(Now.When, Trouble.Report(this, Now, before)); Trouble.Post(this, Now, before); before = Trouble.Keep(Now, at); if (Now.BossUuid != 0) CountTry(Now.Scene ?? 0, MonsterName(Now.Targets[Now.BossUuid].Id), Now.BossKilled, Now.BossLife, DateTime.Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
+        if (Now.Total(All) > 0) { Ended?.Invoke(Now); double at = Math.Max(Math.Max(Clock, asked), Now.Last); Trouble.Note(Now, at, T("Lala cierra la pelea: ", "Lala closes the fight: ") + (Now.Closed == "" ? T("cambio de lugar o de prueba", "change of place or of test") : Now.Closed)); if (World.SaveFights) Trouble.Save(Now.When, Trouble.Report(this, Now, before)); Trouble.Post(this, Now, before); before = Trouble.Keep(Now, at); before.Quiet = BySilence(Now); if (Now.BossUuid != 0) CountTry(Now.Scene ?? 0, MonsterName(Now.Targets[Now.BossUuid].Id), Now.BossKilled, Now.BossLife, DateTime.Now); Past.Insert(0, Now); if (Past.Count > KeepPast) Past.RemoveRange(KeepPast, Past.Count - KeepPast); }
         // The hits of other players take memory: kept only for the last fights.
         if (Past.Count > RecentFights) foreach (var p in Past[RecentFights].People.Values) if (!p.Own && p.Log.Count + p.Charged.Count + p.Landed.Count + p.Pressed.Count > 0) { p.Log.Clear(); p.Log.TrimExcess(); p.Charged.Clear(); p.Charged.TrimExcess(); p.Landed.Clear(); p.Landed.TrimExcess(); p.Pressed.Clear(); p.Pressed.TrimExcess(); p.Signs.Clear(); p.Signs.TrimExcess(); }
         Version++;
@@ -531,8 +551,26 @@ public sealed class Meter
     }
 
     /// <summary>A player used a skill, seen before it hits.</summary>
+    /// <summary>The role skills, the ones every class of a role can carry. Most of them neither hit nor heal, so they are known only by being pressed.</summary>
+    public static bool IsRole(int skill) => skill is >= 3011 and <= 3014 or >= 3021 and <= 3028 or >= 3311 and <= 3314 or >= 3611 and <= 3614;
+    /// <summary>Eight role skills are the skill of an imagine, and hit with its very ids: the role skill → that imagine.</summary>
+    public static readonly Dictionary<int, int> RoleTwin = new() { [3021] = 3902, [3022] = 3901, [3023] = 3908, [3024] = 3943, [3025] = 3935, [3026] = 3945, [3027] = 3920, [3028] = 3951 };
+    readonly List<(long Who, double At, int Skill)> rolesBefore = new();
+    /// <summary>The role skills pressed before the first hit of a player (up to 5 s before the fight) are of that fight too.</summary>
+    void TakeRoles(long who, Fighter p, Fight f)
+    {
+        if (rolesBefore.Count == 0) return;
+        foreach (var x in rolesBefore) if (x.Who == who && x.At > f.Start - 5) p.Note(x.Skill, Math.Max(x.At, f.Start), f.Start);
+        rolesBefore.RemoveAll(x => x.Who == who);
+    }
+
     public void Press(long who, int skill, double t)
     {
+        if (IsRole(skill))
+        {
+            if (Now is { Ended: false } && Now.People.TryGetValue(who, out var by)) { by.Note(skill, t, Now.Start); Version++; }
+            else { rolesBefore.RemoveAll(x => t - x.At is > 30 or < 0); if (rolesBefore.Count < 200) rolesBefore.Add((who, t, skill)); }
+        }
         Fighter user = null; if (Now is { Ended: false } && Now.People.TryGetValue(who, out user)) TakeOpening(who, user);
         if (LalaOverlay.Given.RuleOf(skill) is >= 0 and var rule)
         {
@@ -638,7 +676,7 @@ public sealed class Meter
             if (Now == null || Now.Ended) return; // healing alone does not start a fight
             var f = Person(Now, h.Attacker, who);
             f.Heal += h.Value; var s = f.Of(f.Skills, h.Skill, h.Buff); s.Heal += h.Value; if (!h.LuckyOnly) { s.Hits++; if (h.Crit) s.Crits++; if (h.Lucky) s.Lucky++; } s.Max = Math.Max(s.Max, h.Value);
-            f.Used(h.Skill, t, Now.Start); Put(f.HealPer, t - Now.Start, h.Value);
+            TakeRoles(h.Attacker, f, Now); f.Used(h.Skill, t, Now.Start); Put(f.HealPer, t - Now.Start, h.Value);
             if (h.TargetIsPlayer) { var hp = Person(Now, h.Target, who); hp.Healed += h.Value; if (h.Value > 0) hp.Struck(new(t - Now.Start, h.Skill, h.Buff, 0, h.Value, true, Life(h.Target))); }
             Version++; return;
         }
@@ -672,7 +710,7 @@ public sealed class Meter
             s.Note(t - fight.Start, h.Value, h.Crit, h.Lucky || h.LuckyOnly);
             g.Max = Math.Max(g.Max, h.Value); s.Max = Math.Max(s.Max, h.Value);
             if (h.Killed) { g.Kills++; if (kind == 2) { fell = true; fight.Fallen.Add(h.Target); } if (kind > 0) Trouble.Note(fight, t, T("Cae ", "Falls: ") + MonsterName(h.TargetId)); }
-            g.Used(h.Skill, t, fight.Start);
+            TakeRoles(h.Attacker, g, fight); g.Used(h.Skill, t, fight.Start);
             int sec = (int)(t - fight.Start); if (sec < 3600) { while (g.PerSecond.Count <= sec) g.PerSecond.Add(0); g.PerSecond[sec] += h.Value; }
             bool passive = imagine < 0; imagine = Math.Abs(imagine);
             if (imagine != 0 && Imagines.ContainsKey(imagine))
@@ -688,6 +726,7 @@ public sealed class Meter
             // It had fallen, but it is back for another phase (what still ticks on it right after does not count).
             if (kind == 2 && !h.Killed && fight.BossKilled && t - fight.FellAt > 1.5 && (h.Target == fight.BossUuid || h.TargetId != 0 && fight.Targets[fight.BossUuid].Id == h.TargetId)) { fight.Fallen.Remove(fight.BossUuid); fight.Fallen.Remove(h.Target); fight.BossUuid = h.Target; fight.EndsAt = double.MaxValue; }
             if (kind == 2 && !fight.Fallen.Contains(h.Target) && (fight.BossUuid == 0 || fight.Targets[h.Target].Item3 > fight.Targets.GetValueOrDefault(fight.BossUuid).Item3)) fight.BossUuid = h.Target;
+            if (h.Target == fight.BossUuid && fight.BossUuid != 0 && fight.LifeMarks.Count < 400 && (fight.LifeMarks.Count == 0 || t - fight.LifeMarks[^1].T >= 10) && Life(h.Target) is > 0 and var leftNow) fight.LifeMarks.Add((t, leftNow, fight.Targets[h.Target].Damage));
             if (fight.FirstLife < 0 && fight.BossUuid != 0) { double left = Life(fight.BossUuid); fight.FirstLife = Math.Max(0, left); fight.BossMax = LifeOf?.Invoke(fight.BossUuid).Max ?? 0; Trouble.Note(fight, t, T("Primer golpe al jefe: ", "First hit on the boss: ") + MonsterName(fight.Targets[fight.BossUuid].Id) + (left < 0 ? "" : $" ({left * 100:0.0} %)")); }
             // A boss fell: with another one still alive (two bosses together) the fight goes on with that one; if not, what comes after is another fight.
             if (fell) { long next = OtherBoss(fight); if (next != 0) fight.BossUuid = next; else { if (fight.BossUuid == 0) fight.BossUuid = h.Target; fight.FellAt = t; fight.EndsAt = t + (unnamed.Contains(h.TargetId) ? PhasePause : 1.5); } } // one the table does not know may come back for another phase
@@ -708,6 +747,7 @@ public sealed class Meter
                 foe.Hits++; foe.Damage += amount; if (t - foe.Last > 1 && foe.Times.Count < 1500) foe.Times.Add((float)(t - Now.Start)); foe.Last = t;
             }
             if (amount > 0 || h.Killed) f.Struck(new(t - Now.Start, h.Skill, h.Buff, MonsterOf?.Invoke(h.Attacker) is int by and > 0 ? by : MonsterOf?.Invoke(h.Source) ?? 0, amount, false, Life(h.Target)));
+            if (amount > 0 || h.Killed) f.LastLeft = LeftBy?.Invoke(h.Source, h.Skill) ?? default; // of the last blow only: that is the one that kills
             if (h.Killed) Fell(h.Target, t);
             Version++;
         }
@@ -725,8 +765,8 @@ public sealed class Meter
         double at = t - Now.Start;
         if (f.Falls.Count > 0 && at - f.Falls[^1].At < 3) return;
         f.Deaths++;
-        if (f.Falls.Count < 30) f.Falls.Add(new Fall { At = at, Blows = f.Recent.ToArray() });
-        f.Recent.Clear(); Dummy.Fell(u, t); Version++;
+        if (f.Falls.Count < 30) f.Falls.Add(new Fall { At = at, Blows = f.Recent.ToArray(), By = f.Recent.Any(b => !b.Heal) ? f.LastLeft : default });
+        f.LastLeft = default; f.Recent.Clear(); Dummy.Fell(u, t); Version++;
     }
 
     static Fighter Person(Fight f, long u, Func<long, Fighter, bool> who)

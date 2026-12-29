@@ -37,6 +37,7 @@ public static partial class MeterHistory
             s.Append("d|").Append(N(f.At));
             foreach (var b in f.Blows) s.Append('|').Append(N(b.At, "0.##")).Append(':').Append(b.Skill).Append(':').Append(b.Buff ? 1 : 0).Append(':').Append(b.By).Append(':').Append(b.Amount).Append(':').Append(b.Heal ? 1 : 0).Append(':').Append(N(b.Life, "0.###"));
             s.Append('\n');
+            if (!string.IsNullOrEmpty(f.By.Name)) s.Append("D|").Append((int)f.By.How).Append('|').Append(f.By.Name.Replace('|', ' ').Replace('\n', ' ')).Append('\n'); // of the fall just above
         }
         foreach (var g in p.Cycled.GroupBy(c => c.Rule))
         {
@@ -179,6 +180,7 @@ public static partial class MeterHistory
                 case "z" when p != null && x.Length > 1: { long at = 0; foreach (var t in x[1].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Pressed.Add((at / 10f, (int)L(z[1]))); } break; }
                 case "y" when p != null && x.Length > 2: { long at = 0; int id = (int)L(x[1]); foreach (var t in x[2].Split(',')) { at += L(t); p.Landed.Add((at / 10f, id)); } break; }
                 case "r" when p != null: for (int i = 1; i < x.Length; i++) p.Revived.Add(D(x[i])); break;
+                case "D" when p != null && x.Length > 2 && p.Falls.Count > 0: p.Falls[^1].By = new(x[2], (Meter.Whose)L(x[1])); break;
                 case "d" when p != null:
                     p.Falls.Add(new Meter.Fall { At = D(x[1]), Blows = x.Skip(2).Select(b => b.Split(':')).Where(b => b.Length == 7).Select(b => new Meter.Blow(D(b[0]), (int)L(b[1]), b[2] == "1", (int)L(b[3]), L(b[4]), b[5] == "1", D(b[6]))).ToArray() });
                     break;

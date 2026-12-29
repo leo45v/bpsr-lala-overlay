@@ -35,6 +35,8 @@ public sealed class DetailData
     public string Test = "";
     public readonly List<(string Name, long Amount)> Wounds = new();
     public readonly List<(string Icon, string Name, float T)> Casts = new();
+    /// <summary>The role skills used, and when.</summary>
+    public readonly List<(string Icon, string Name, float[] At)> Roles = new();
     public readonly List<(string Icon, string Name, int Tier, long Damage, double Left)> Imagines = new();
     public double[] Series = Array.Empty<double>();
     /// <summary>Each time they fell, with what happened before; and their buffs, a copy of that moment. Names: where the names come from.</summary>
@@ -241,6 +243,14 @@ public sealed partial class MeterDetail : Border
             if (open) bar.Background = Hex(s.Damage > 0 ? Styles.Accent : "#5BE08A", .32);
             p.Children.Add(cell);
             if (open) p.Children.Add(SkillCard(s, d));
+        }
+        if (d.Roles.Count == 0) return;
+        var title = Txt("Role skills", 12, Styles.Ink, FontWeights.SemiBold); title.Margin = new Thickness(3, 14, 0, 4); p.Children.Add(title);
+        foreach (var s in d.Roles)
+        {
+            var said = new StackPanel(); said.Children.Add(Txt(s.Name, 12, Styles.Ink));
+            var when = Txt(string.Join("  ·  ", s.At.Select(t => MeterLook.Clock(t))), 11, Styles.Soft); when.TextWrapping = TextWrapping.Wrap; said.Children.Add(when);
+            var r = Row((Icon(s.Icon, s.Name, 28), 38), (said, 0), (Txt(T(s.At.Length == 1 ? "1 uso" : $"{s.At.Length} usos", s.At.Length == 1 ? "1 use" : $"{s.At.Length} uses"), 12, Styles.Ink, FontWeights.SemiBold, TextAlignment.Right), 64)); r.Margin = new Thickness(3, 5, 6, 0); p.Children.Add(r);
         }
     }
 

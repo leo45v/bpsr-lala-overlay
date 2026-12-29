@@ -45,7 +45,11 @@ public partial class World
     /// <summary>One food or serum on someone: which, and when it ends in our clock.</summary>
     public readonly record struct Eaten(int Id, double Ends);
     /// <summary>Someone of the team (or around): what they have on. Seen: all on them is known (not only what is remembered). Near: in sight.</summary>
-    public record struct Eater(long Uuid, string Name, int Class, int Group, bool Me, bool Seen, bool Near, Eaten Food, Eaten Serum, Eaten Extra);
+    public record struct Eater(long Uuid, string Name, int Class, int Group, bool Me, bool Seen, bool Near, Eaten Food, Eaten Serum, Eaten Extra)
+    {
+        /// <summary>Whether it is known that they have none: all on them is known, or what they had ended in sight (a new one would have been told).</summary>
+        public bool FoodKnown, SerumKnown;
+    }
 
     // The smallest gap seen between the game's clock and ours: how long ago something was eaten comes from it.
     double foodGap = double.NaN;
@@ -71,6 +75,7 @@ public partial class World
         var l = new List<(long, int, double)>(); double t = Clock() - 5;
         if (e.Eaten != null) foreach (var (i, v) in e.Eaten) if (FoodEnds(v) is var ends && ends > t) l.Add((i, v.Id, ends));
         if (!e.Known && eatenBefore.TryGetValue(e.Uuid, out var b)) foreach (var x in b) if (x.Ends > t && !(e.Eaten?.ContainsKey(x.Instance) ?? false)) l.Add(x);
+        foreach (var x in l) switch (Food.Of(x.Item2)?.Kind) { case 'F': e.HadFood = true; break; case 'S': e.HadSerum = true; break; }
         return l;
     }
     /// <summary>The same as text, with the time of the day, to go on after the app is opened again.</summary>
@@ -109,7 +114,8 @@ public partial class World
                     var one = new Eaten(v.Id, v.Ends);
                     switch (Food.Of(v.Id).Kind) { case 'F': if (one.Ends > f.Ends) f = one; break; case 'S': if (one.Ends > s.Ends) s = one; break; default: if (one.Ends > x.Ends) x = one; break; }
                 }
-                list.Add(new(u, n, c, Math.Max(1, team.GroupOf(u)), u == me, e?.Known ?? false, e != null, f, s, x));
+                
+                list.Add(new(u, n, c, Math.Max(1, team.GroupOf(u)), u == me, e?.Known ?? false, e != null, f, s, x) { FoodKnown = e != null && (e.Known || e.HadFood), SerumKnown = e != null && (e.Known || e.HadSerum) });
             }
         }
         return list.OrderBy(m => m.Group).ThenByDescending(m => m.Me).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
@@ -148,8 +154,8 @@ public sealed class FoodPanel : FrameworkElement
         if (style == 2) d.DrawRoundedRectangle(MeterPanel.B(dark, back), null, new Rect(8, 2, ColW, Top - 6), 4, 4);
         else d.DrawRoundedRectangle(MeterPanel.B(dark, back), new Pen(MeterPanel.B("#FFFFFF", .14 * back), 1), new Rect(.5, .5, Width - 1, Height - 1), 8, 8);
         LifePanel.Say(d, T("COMIDA Y SERUM", "FOOD AND SERUM"), 9.5, soft, 10, 6, strong: true);
-        int noFood = people.Count(p => p.Seen && p.Food.Id == 0), noSerum = people.Count(p => p.Seen && p.Serum.Id == 0);
-        int unknown = people.Count(p => !p.Seen && (p.Food.Id == 0 || p.Serum.Id == 0)); bool none = noFood + noSerum == 0;
+        int noFood = people.Count(p => p.FoodKnown && p.Food.Id == 0), noSerum = people.Count(p => p.SerumKnown && p.Serum.Id == 0);
+        int unknown = people.Count(p => !p.FoodKnown && p.Food.Id == 0 || !p.SerumKnown && p.Serum.Id == 0); bool none = noFood + noSerum == 0;
         if (none && unknown > 0) LifePanel.Say(d, T($"? = no se sabe todavía ({unknown})", $"? = not known yet ({unknown})"), 11.5, soft, 10, 20, Width - 20, strong: true);
         else LifePanel.Say(d, noFood + noSerum == 0 ? T("Todos listos", "Everybody ready") : T("Faltan: ", "Missing: ") + string.Join(" · ", new[] { noFood > 0 ? T($"{noFood} comida", $"{noFood} food") : "", noSerum > 0 ? T($"{noSerum} serum", $"{noSerum} serum") : "" }.Where(s => s != "")), 11.5, MeterPanel.B(noFood + noSerum == 0 ? Good : Bad), 10, 20, Width - 20, strong: true);
         for (int i = 0; i < people.Count; i++)
@@ -159,7 +165,7 @@ public sealed class FoodPanel : FrameworkElement
             d.DrawRoundedRectangle(MeterPanel.B("#FFFFFF", p.Me ? .12 : .05), null, r, 4, 4);
             if (p.Class != 0) { d.PushOpacityMask(MeterPanel.Mask(p.Class)); d.DrawRectangle(p.Seen ? MeterPanel.B(MeterPanel.ColorOf(p.Class)) : soft, null, new Rect(x + 5, y + (RowH - 2 - 14) / 2, 14, 14)); d.Pop(); }
             LifePanel.Say(d, p.Name == "" ? "?" : p.Name, 12, p.Seen ? ink : soft, x + 24, y + (RowH - 20) / 2, NameW - 28, strong: true);
-            One(d, p.Food, Food.FoodIcon, x + NameW, y, FoodW, p.Seen); One(d, p.Serum, Food.SerumIcon, x + NameW + FoodW + 4, y, SerumW, p.Seen);
+            One(d, p.Food, Food.FoodIcon, x + NameW, y, FoodW, p.FoodKnown); One(d, p.Serum, Food.SerumIcon, x + NameW + FoodW + 4, y, SerumW, p.SerumKnown);
         }
     }
     void One(DrawingContext d, World.Eaten e, string icon, double x, double y, double wide, bool known)
@@ -175,6 +181,6 @@ public sealed class FoodPanel : FrameworkElement
     {
         int[] foods = { 2032363, 2032363, 2032363, 2032383, 2032313, 2032373 }, serums = { 2033213, 2033373, 2033283, 2033383, 2033213 };
         int[] food = { 24, 11, 0, 27, 1, 18, 29, 6, 0, 22 }, serum = { 8, 0, 0, 9, 4, 7, 1, 5, 0, 6 };
-        return LifePanel.Sample(raid).Select((m, i) => new World.Eater(m.Uuid, m.Name, m.Class, m.Group, m.Me, m.Life >= 0, m.Life >= 0, food[i % 10] == 0 ? default : new(foods[i % 6], food[i % 10] * 60 + 20), serum[i % 10] == 0 ? default : new(serums[i % 5], serum[i % 10] * 60 + 20), default)).ToList();
+        return LifePanel.Sample(raid).Select((m, i) => new World.Eater(m.Uuid, m.Name, m.Class, m.Group, m.Me, m.Life >= 0, m.Life >= 0, food[i % 10] == 0 ? default : new(foods[i % 6], food[i % 10] * 60 + 20), serum[i % 10] == 0 ? default : new(serums[i % 5], serum[i % 10] * 60 + 20), default) { FoodKnown = m.Life >= 0, SerumKnown = m.Life >= 0 }).ToList();
     }
 }

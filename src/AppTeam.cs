@@ -103,13 +103,13 @@ public partial class App
     {
         var hits = x.Blows.Where(b => !b.Heal).TakeLast(3).ToList(); var n = new Notice { Kind = "death", Until = now + 9 };
         if (hits.Count == 0) { n.Title = T("Te mató una mecánica del jefe", "Killed by a boss mechanic"); return n; }
-        var last = hits[^1]; string what = HitName(m, last.Skill, last.Buff), by = last.By > 0 ? m.MonsterName(last.By) : "";
+        var last = hits[^1]; string what = HitName(m, last.Skill, last.Buff, last.By), by = last.By > 0 ? m.MonsterName(last.By) : "";
         n.Title = T($"Te mató {what}", $"Killed by {what}");
         // From how much life, and how fast: the life before the first of these hits is the one left by the blow or heal before it.
         int at = Array.IndexOf(x.Blows, hits[0]); double from = at > 0 ? x.Blows[at - 1].Life : -1, took = x.At - hits[0].At;
         string fell = from > 0 ? T($"bajaste de {from * 100:0}% a 0 en {took:0.0} s", $"you went from {from * 100:0}% to 0 in {took:0.0} s") : "";
-        n.Sub = string.Join("  ·  ", new[] { by != "" ? T("de ", "from ") + by : "", fell }.Where(s => s != ""));
-        for (int i = 0; i < hits.Count; i++) { var b = hits[i]; double ago = x.At - b.At; n.Blows.Add(((ago < .05 ? "0.0" : $"-{ago:0.0}") + " s", HitName(m, b.Skill, b.Buff), MeterLook.Short(b.Amount), i == hits.Count - 1 ? 0 : b.Life)); }
+        n.Sub = string.Join("  ·  ", new[] { LeftSays(x) is var left && left != "" ? left : by != "" ? T("de ", "from ") + by : "", fell }.Where(s => s != ""));
+        for (int i = 0; i < hits.Count; i++) { var b = hits[i]; double ago = x.At - b.At; n.Blows.Add(((ago < .05 ? "0.0" : $"-{ago:0.0}") + " s", HitName(m, b.Skill, b.Buff, b.By), MeterLook.Short(b.Amount), i == hits.Count - 1 ? 0 : b.Life)); }
         return n;
     }
 

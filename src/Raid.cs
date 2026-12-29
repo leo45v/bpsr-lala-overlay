@@ -28,7 +28,7 @@ public partial class World
 
     double orbsCrashIn = OrbsCrash;
     double fightStart = double.MinValue;
-    void ResetRaid() { raidCasts.Clear(); holes.Clear(); copyTurned.Clear(); nightStep = -1; fightStart = double.MinValue; }
+    void ResetRaid() { raidCasts.Clear(); leftBy.Clear(); coldEnded.Clear(); holes.Clear(); copyTurned.Clear(); nightStep = -1; fightStart = double.MinValue; }
 
     // What each player took lately from anything that is not another player, to tell afterwards what killed them.
     readonly List<(double T, long Who, int Skill, long Amount)> wounds = new();

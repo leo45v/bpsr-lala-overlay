@@ -21,6 +21,48 @@ public partial class World
     static readonly HashSet<int> NightDrops = new() { 10350004, 10350006, 10350008, 10350009 }; // left at the feet of someone marked
     readonly Dictionary<long, double> copyTurned = new(); // the copies nobody countered, and since when they get ready to blow
 
+    // Areas that come out where a player stands. In two recordings the puddle of the mark (829626) came out at the feet of a marked one every time,
+    // and the others right on a player whenever that player was standing still. When nobody is on the spot, nothing is said: blaming the wrong one is worse.
+    static readonly HashSet<int> DropsOn = new() { 10350004, 10350005, 10350006, 10350008, 10350009 };
+    const int MarkPuddle = 10350019, TankPuddle = 10350029;
+    readonly Dictionary<long, Meter.Left> leftBy = new();
+    void WhoLeft(long u, Entity area)
+    {
+        if (!area.HasPosition || area.Id != MarkPuddle && area.Id != TankPuddle && area.Id != Circle && !DropsOn.Contains(area.Id)) return;
+        string Named(long who) => names.GetValueOrDefault(who, "");
+        if (area.Id == TankPuddle)
+        {
+            var boss = entities.Values.FirstOrDefault(e => e.Id is Boss3 or NightSun && e.HasPosition && e.State != Dead && Math.Abs(e.X - area.X) < 3 && Math.Abs(e.Z - area.Z) < 3);
+            if (boss != null && Named(boss.Aim) is var tank && tank != "") leftBy[u] = new(tank, Meter.Whose.UnderBoss);
+            return;
+        }
+        int mark = area.Id == MarkPuddle ? NsMeteor : area.Id == Circle ? CircleMark : 0; bool marked = mark != 0; /* the pizza of Polar Night is left by its mark too: 40 out of 40 */ var near = new List<(double D, string Name)>();
+        foreach (var (w, e) in entities)
+        {
+            if (!IsPlayer(w) || !e.HasPosition || e.State == Dead || marked && !e.Buffs.ContainsValue(mark)) continue;
+            double d = Math.Sqrt((e.X - area.X) * (e.X - area.X) + (e.Z - area.Z) * (e.Z - area.Z)); if (d < (marked ? 3 : .5)) near.Add((d, Named(w)));
+        }
+        near.Sort((a, b) => a.D.CompareTo(b.D)); if (marked && near.Count > 1 && (near[1].D - near[0].D > 1 || near[0].D < .1 && near[1].D > .3)) near.RemoveRange(1, near.Count - 1);
+        if (near.Count is 1 or 2 && near.All(n => n.Name != "")) leftBy[u] = new(string.Join(T(" o ", " or "), near.Select(n => n.Name)), Meter.Whose.Area);
+    }
+
+    // The stack lands on whoever carries the mark: in 18 out of 18 they were within 1.5 m of it, and the mark goes away at that same moment. The tank strike goes to whom the boss is on.
+    readonly Dictionary<long, double> coldEnded = new();
+    Meter.Left WhoseBlow(long source, int skill)
+    {
+        if (leftBy.TryGetValue(source, out var area)) return area;
+        if (!entities.TryGetValue(source, out var from)) return default;
+        if (skill == NsBlow) return names.GetValueOrDefault(from.Aim, "") is var tank && tank != "" ? new(tank, Meter.Whose.Aimed) : default;
+        if (skill is not (1090911 or 1090912) || !from.HasPosition) return default;
+        string who = ""; double best = 2.5, now = Clock();
+        foreach (var (u, e) in entities)
+        {
+            if (!IsPlayer(u) || !e.HasPosition || !e.Buffs.ContainsValue(NsCold) && now - coldEnded.GetValueOrDefault(u, double.MinValue) > .5) continue;
+            double d = Math.Sqrt((e.X - from.X) * (e.X - from.X) + (e.Z - from.Z) * (e.Z - from.Z)); if (d < best) { best = d; who = names.GetValueOrDefault(u, ""); }
+        }
+        return who == "" ? default : new(who, Meter.Whose.Stack);
+    }
+
     // The buff that says somebody took an orb: the one they stand on.
     const int NsTaken = 829613; readonly HashSet<int> orbsTaken = new();
     void TookOrb(Entity e) { if (e.HasPosition && OrbSpots.Any(s => Math.Abs(s.X - e.X) < 6 && Math.Abs(s.Z - e.Z) < 6)) orbsTaken.Add(OrbNumber(e)); }
@@ -138,14 +180,23 @@ public partial class World
         if (Held(p, NsFragile) is >= 0 and < 45 and var weak) bars.Add(new(T("Frágil: cambien de tank", "Fragile: swap tanks"), 45 - weak, 45, Tone.Own, T("El siguiente golpe pega mucho más", "The next strike hits far harder"), false, IconKind.Shield));
 
         // The shared mark comes twice, for two different groups.
-        bool pierced = p.Buffs.ContainsValue(NsPierced);
+        bool pierced = p.Buffs.ContainsValue(NsPierced); var sharing = new List<PartyRow>();
         foreach (var (u, e) in entities)
         {
             if (!IsPlayer(u) || e.State == Dead || !e.HasPosition || Held(e, NsCold) is not (>= 0 and < ColdLands and var cold)) continue;
             bool mine = e == p, close = From(e.X, e.Z) < ColdRadius, wrong = !mine && pierced;
+            // Who stands in it, for whoever is calling the raid: with the mark of the first one still on, they die.
+            foreach (var (w, o) in entities)
+            {
+                if (!IsPlayer(w) || o.State == Dead || !o.HasPosition || o != e && (o.X - e.X) * (o.X - e.X) + (o.Z - e.Z) * (o.Z - e.Z) >= ColdRadius * ColdRadius) continue;
+                bool dies = o.Buffs.ContainsValue(NsPierced);
+                sharing.Add(new(o == p ? T("Tú", "You") : NameOf(o), !dies ? "" : o == p ? o == e ? T("¡MUERES! Defensa", "YOU DIE! Defensive") : T("¡MUERES! Sal", "YOU DIE! Get out") : o == e ? T("¡MUERE! Lo lleva", "DIES! Has it") : T("¡MUERE! Que salga", "DIES! Get out"), IconKind.Orbs, dies ? Tone.Danger : Tone.Good, ColdLands - cold, 1, o == p, Stack: mine ? T("ti", "you") : NameOf(e)));
+            }
             risk |= wrong && close; zones.Add(new(e.X, e.Z, ColdRadius, false, true, !wrong)); if (!mine) ms.Add(new(wrong ? MarkerKind.Bad : MarkerKind.Good, e.X, e.Z, NameOf(e), false));
-            bars.Add(new(mine ? T("Stack en ti", "Stack on you") : T("Stack · ", "Stack · ") + NameOf(e), ColdLands - cold, ColdLands, wrong ? Tone.Danger : mine ? Tone.Own : Tone.Good,
-                wrong ? T("Ya recibiste una: ¡no entres!", "You took one already: stay out!") : mine ? T("Quédate con tu grupo", "Stay with your group") : T("Entra si es tu grupo", "Go in if it is your group"), true, IconKind.Orbs));
+            // With the mark of the first one still on (12 s), the second killed 7 out of 7.
+            if (alive && wrong && close) bars.Insert(0, new(T("Stack de ", "Stack on ") + NameOf(e) + T(" · te mata", " · it kills you"), ColdLands - cold, ColdLands, Tone.Danger, T("¡SAL! Ya recibiste uno", "GET OUT! You took one already"), true, IconKind.Orbs));
+            else bars.Add(new(mine ? T("Stack en ti", "Stack on you") : "Stack · " + NameOf(e), ColdLands - cold, ColdLands, wrong || mine && pierced ? Tone.Danger : mine ? Tone.Own : Tone.Good,
+                wrong ? T("Ya recibiste uno: no entres", "You took one already: stay out") : mine && pierced ? T("Ya recibiste uno: ¡tu mejor defensa!", "You took one already: your best defensive!") : mine ? T("Quédate con tu grupo", "Stay with your group") : T("Entra si es tu grupo", "Go in if it is your group"), true, IconKind.Orbs));
         }
         if (SinceCast(NsTether) < 2.8) Coming(NsTether, 2.8, T("Vienen 2 stacks", "Two stacks coming"), Tone.Alert, T("Dos grupos, uno para cada una", "Two groups, one for each"), IconKind.Orbs);
 
@@ -189,7 +240,7 @@ public partial class World
         NightComing(bars, t);
         bars = bars.OrderBy(b => b.Fill != null ? 6 : b.Remaining).ToList();
         if (puddle || drop) bars.Insert(0, new(drop ? T("¡Estás en una zona marcada!", "You are in a marked area!") : T("¡Estás en un charco!", "You are in a puddle!"), 0, 1, Tone.Danger, T("Sal del círculo rojo", "Leave the red circle"), true, IconKind.Hit, 1));
-        return new(NightRoom, 0, 0, hasMe ? (p.X, p.Z) : null, ms, null, null, 38, Bars: bars, Zones: zones, AtRisk: risk, Lanes: lanes, Party: SinRows(p, t));
+        return new(NightRoom, 0, 0, hasMe ? (p.X, p.Z) : null, ms, null, null, 38, Bars: bars, Zones: zones, AtRisk: risk, Lanes: lanes, Party: sharing.OrderBy(r => r.Left).ThenByDescending(r => r.Tone == Tone.Danger).ThenByDescending(r => r.Mine).ThenBy(r => r.Name).Concat(SinRows(p, t)).ToList());
     }
 
     // The five always light up in this order, seen both times: west, south-west, south-east, north, east.
@@ -197,6 +248,14 @@ public partial class World
     static int OrbNumber(Entity o) => 1 + Array.IndexOf(OrbSpots, OrbSpots.MinBy(s => (s.X - o.X) * (s.X - o.X) + (s.Z - o.Z) * (s.Z - o.Z)));
 
     public const string NightRoom = "Lampsis: Midnight Sun (Nightmare)";
+
+    /// <summary>The attacks of Midnight Sun, which the game's tables leave without a name. The copies share numbers with Hard's tank strikes, so those need to know whose the hit was.</summary>
+    internal static string MidnightName(int skill, int by) => (by is NightSun or 103501 or 103502 or 103503 or 103504 or 103505 or 103512 || skill is >= 10350000 and < 10360000 ? NightCause(skill) : null) ?? skill switch
+    {
+        10350029 => T("Charco grande", "Large puddle"), MarkPuddle => T("Charco de la marca", "Puddle of the mark"), 10350005 => T("Zona marcada", "Marked area"), 10350034 => T("Lluvia de zonas", "Rain of areas"), 10350021 => T("Zona del centro", "Center area"),
+        10350027 => T("Golpe al marcado", "Hit on the marked player"), NsOrbs => T("Orbes: daño a todos", "Orbs: hits everyone"), NsRing => T("Daño a todos", "Hits everyone"), 10350001 or 10350028 => T("Ataque del jefe", "Boss attack"),
+        NsTether => T("Stacks: dos grupos", "Stacks: two groups"), NsCall or NsCallAgain => T("Llama a los clones", "Calls its copies"), NsStun => T("Aturde a todos", "Stuns everyone"), _ => null
+    };
 
     static string NightCause(int skill) => skill switch
     {

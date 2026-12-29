@@ -335,7 +335,7 @@ public partial class App
         foreach (var b in x.Blows)
         {
             var g = Cols(w); g.Margin = new Thickness(0, 2, 0, 2); g.Children.Add(GameIcon(SkillPic(m, b.Skill, b.Buff), 18));
-            Cells(g, false, (null, null), ($"{(x.At - b.At < .05 ? "0.0" : $"-{x.At - b.At:0.0}")}s   {HitName(m, b.Skill, b.Buff)}", Styles.Ink), (narrow ? null : b.By > 0 ? m.MonsterName(b.By) : "", Styles.Soft), ((b.Heal ? "+" : "-") + MeterLook.Short(b.Amount), b.Heal ? Heal_ : Hurt), (b.Life < 0 ? "–" : $"{b.Life * 100:0}%", Styles.Soft));
+            Cells(g, false, (null, null), ($"{(x.At - b.At < .05 ? "0.0" : $"-{x.At - b.At:0.0}")}s   {HitName(m, b.Skill, b.Buff, b.By)}", Styles.Ink), (narrow ? null : b.By > 0 ? m.MonsterName(b.By) : "", Styles.Soft), ((b.Heal ? "+" : "-") + MeterLook.Short(b.Amount), b.Heal ? Heal_ : Hurt), (b.Life < 0 ? "–" : $"{b.Life * 100:0}%", Styles.Soft));
             if (b.Life >= 0) { var bar = new Border { Width = B, Height = 5, CornerRadius = new CornerRadius(2.5), Background = Hex("#2A2C31"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(14, 0, 0, 0), Child = new Border { Width = Math.Max(1, B * b.Life), CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left, Background = Hex(b.Life > .5 ? Good : b.Life > .25 ? "#F2C230" : Bad) } }; Grid.SetColumn(bar, 4); g.Children.Add(bar); }
             box.Children.Add(g);
         }
@@ -347,7 +347,7 @@ public partial class App
         var falls = f.People.Values.SelectMany(p => p.Falls.Select(x => (P: p, X: x))).OrderBy(x => x.X.At).ToList();
         if (falls.Count == 0) { body.Children.Add(Empty(T("Nadie murió en esta pelea.", "Nobody died in this fight."))); return; }
         // What killed the most, first of all.
-        var worst = falls.Select(x => x.X.Blows.LastOrDefault(b => !b.Heal)).Where(b => b.Skill != 0).GroupBy(b => HitName(histNames, b.Skill, b.Buff)).OrderByDescending(g => g.Count()).Take(4).ToList();
+        var worst = falls.Select(x => x.X.Blows.LastOrDefault(b => !b.Heal)).Where(b => b.Skill != 0).GroupBy(b => HitName(histNames, b.Skill, b.Buff, b.By)).OrderByDescending(g => g.Count()).Take(4).ToList();
         if (worst.Count > 0) { var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) }; chips.Children.Add(new TextBlock { Text = T("Lo que más mató:", "What killed the most:"), FontSize = 12, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }); foreach (var g in worst) chips.Children.Add(Chip($"{g.Key} · {g.Count()}", Bad)); body.Children.Add(chips); }
         for (int i = 0; i < falls.Count; i++)
         {
@@ -375,7 +375,7 @@ public partial class App
         {
             body.Children.Add(Caption(T("Con qué pegaron el jefe y sus adds", "What the boss and its adds hit with"), 14));
             var box = new StackPanel(); var head = Cols(w); head.Margin = new Thickness(0, 0, 0, 4); Cells(head, true, (null, null), (T("HABILIDAD", "SKILL"), null), (null, null), (T("VECES", "TIMES"), null), (T("PRIMERA", "FIRST"), null)); var axis = TimeAxis(span, W); Grid.SetColumn(axis, 2); head.Children.Add(axis); box.Children.Add(head);
-            foreach (var g0 in foes.GroupBy(k => HitName(histNames, k.Id, k.Buff)).OrderBy(g => g.Min(k => k.Times[0])).Take(40))
+            foreach (var g0 in foes.GroupBy(k => HitName(histNames, k.Id, k.Buff, k.By)).OrderBy(g => g.Min(k => k.Times[0])).Take(40))
             {
                 var g = Cols(w); g.Margin = new Thickness(0, 3, 0, 3); var one = g0.MaxBy(k => k.Damage); g.Children.Add(GameIcon(SkillPic(histNames, one.Id, one.Buff), 22));
                 var times = g0.SelectMany(k => k.Times).Select(t => (double)t).OrderBy(t => t).ToList(); var marks = Marks(times, span, W, Styles.Parse("#F2A030")); Grid.SetColumn(marks, 2); g.Children.Add(marks);

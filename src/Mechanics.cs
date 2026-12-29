@@ -47,7 +47,7 @@ public static class Mechanics
             new("nightsun", "Midnight Sun: Nightmare", "Midnight Sun: Nightmare", r => r == World.NightRoom, new Mech[]
             {
                 new("nightsun.copies", "Clones", "Copies", "Cuándo hacer parry a cada clon y cuánto falta para que explote.", "When to parry each copy and how long until it blows up.", new[] { "Clones:", "Copies:", "Clon: haz", "Copy: parry", "Explota el clon", "Copy blows", "El clon está", "The copy is" }),
-                new("nightsun.shared", "Stacks", "Stacks", "Los dos stacks, cada uno para un grupo distinto.", "The two stacks, each for a different group.", new[] { "Stack", "Vienen 2 stacks", "Two stacks" }),
+                new("nightsun.shared", "Stacks", "Stacks", "Los dos stacks, cada uno para un grupo distinto, y quiénes van a morir por entrar en los dos.", "The two stacks, each for a different group, and who is about to die for standing in both.", new[] { "Stack", "Vienen 2 stacks", "Two stacks" }, new[] { IconKind.Orbs }),
                 new("nightsun.orbs", "Orbes", "Orbs", "Cuál toca, si hay alguien en su punto y el golpe final.", "Which one is next, whether someone is on it, and the final hit.", new[] { "Orbe", "Orb", "Sky Awakening" }),
                 new("nightsun.front", "Corte de frente y conos", "Cleave and cones", "Lo que golpea hacia delante y si te llega.", "What hits in front, and whether it reaches you.", new[] { "Corte de frente", "Frontal cleave", "Conos", "Cones" }),
                 new("nightsun.tank", "Golpe al tank", "Tank strike", "El golpe fuerte al tank y cuánto queda de Frágil.", "The heavy hit on the tank and how long Fragile lasts.", new[] { "Golpe al tank", "Tank strike", "Frágil", "Fragile" }),

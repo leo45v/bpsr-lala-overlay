@@ -13,7 +13,7 @@ namespace LalaOverlay;
 public static class Trouble
 {
     /// <summary>The meter as it closed the fight before, so a fight cut in two can be told.</summary>
-    public sealed class Before { public double End; public int? Scene; public int Boss; public double Life; public bool Killed, Wiped; public int People; public List<(double T, string What)> Notes = new(); }
+    public sealed class Before { public double End; public int? Scene; public int Boss; public double Life; public bool Killed, Wiped, Quiet; /* Quiet: closed after two minutes with nobody hitting the boss: hitting it later is another fight, not a mistake */ public int People; public List<(double T, string What)> Notes = new(); }
     const int MostNotes = 80;
     public static void Note(Meter.Fight f, double t, string what) { if (f != null && f.Notes.Count < MostNotes) f.Notes.Add((t, what)); }
 
@@ -25,7 +25,7 @@ public static class Trouble
     public static List<(string Kind, string What)> Odd(Meter.Fight f, Before b)
     {
         var odd = new List<(string, string)>(); int boss = BossOf(f);
-        if (b != null && boss != 0 && b.Scene == f.Scene && !b.Killed && !b.Wiped)
+        if (b != null && boss != 0 && b.Scene == f.Scene && !b.Killed && !b.Wiped && !b.Quiet)
         {
             if (b.Boss == boss && b.Life > 0 && f.FirstLife > 0 && f.FirstLife < .98 && f.FirstLife <= b.Life + .01) odd.Add(("reset", T("El medidor volvió a cero en medio del jefe", "The meter went back to zero in the middle of the boss")));
             else if (b.Boss == 0 && b.People >= 10 && f.Start - b.End < 60) odd.Add(("split", T("El medidor volvió a cero justo antes del jefe", "The meter went back to zero right before the boss")));
@@ -33,13 +33,19 @@ public static class Trouble
         if (f.Errors.Count > 0) odd.Add(("error", T("Lala falló por dentro en la pelea", "Lala failed inside during the fight")));
         if (f.Stuck is { } k) odd.Add(("stuck", T($"Los números se quedaron quietos: se veía {MeterLook.Short(k.Shown)} y eran {MeterLook.Short(k.Counted)}", $"The numbers got stuck: {MeterLook.Short(k.Shown)} was shown and it was {MeterLook.Short(k.Counted)}")));
         if (f.Incomplete) odd.Add(("missing", T($"Faltan datos del juego: {App.Percent(f.Missing)}", $"Data of the game is missing: {App.Percent(f.Missing)}")));
-        if (boss == MidnightBoss && Lost(f) is { } lost && Math.Abs(lost.Hit / (lost.Life * MidnightShare) - 1) > .03) odd.Add(("life", T($"El daño no cuadra con la vida del jefe: debía ser {MeterLook.Short(lost.Life * MidnightShare)} y Lala contó {MeterLook.Short(lost.Hit)}", $"The damage does not match the boss's life: it should be {MeterLook.Short(lost.Life * MidnightShare)} and Lala counted {MeterLook.Short(lost.Hit)}")));
+        if (Midnight(boss) && Lost(f) is { } lost && Share(f) is > 0 and var share && Math.Abs(lost.Hit / (lost.Life * share) - 1) > .03) odd.Add(("life", T($"El daño no cuadra con la vida del jefe: debía ser {MeterLook.Short(lost.Life * share)} y Lala contó {MeterLook.Short(lost.Hit)}", $"The damage does not match the boss's life: it should be {MeterLook.Short(lost.Life * share)} and Lala counted {MeterLook.Short(lost.Hit)}")));
         if (boss != 0 && f.Last - f.Start > 60) { int none = f.People.Values.Count(p => p.Mate && !p.Own && p.Hits == 0 && p.Heal == 0 && p.Taken > 0); if (none >= 3) odd.Add(("zero", T($"{none} jugadores se quedaron en 0", $"{none} players stayed at 0"))); }
         return odd;
     }
 
-    /// <summary>Midnight Sun, the boss whose damage is known to follow its life: it loses one point for each 1.8 of damage shown (the same in every attempt recorded, Hard and Nightmare: 1.800 to 1.802). In dungeons the share changes with the difficulty.</summary>
-    const int MidnightBoss = 103510; const double MidnightShare = 1.8;
+    /// <summary>Midnight Sun, the boss whose damage is known to follow its life all along the fight.</summary>
+    static bool Midnight(int boss) => boss is 103500 or 103510; // Hard and Nightmare
+    /// <summary>The damage shown for each point of life the boss loses, measured in the fight itself: the middle one of its ten-second stretches. In the raids recorded it was 1.08, 1.4 or 1.8, always the same within a fight. 0: too short to know.</summary>
+    static double Share(Meter.Fight f)
+    {
+        var l = new List<double>(); for (int i = 1; i < f.LifeMarks.Count; i++) { var (_, was, before) = f.LifeMarks[i - 1]; var (_, life, now) = f.LifeMarks[i]; if (was - life > .002) l.Add((now - before) / ((was - life) * f.BossMax)); }
+        if (l.Count < 4) return 0; l.Sort(); return l[l.Count / 2];
+    }
     /// <summary>The life the boss lost in the fight and the damage counted on it; null when it is not known.</summary>
     static (double Life, double Hit)? Lost(Meter.Fight f)
     {

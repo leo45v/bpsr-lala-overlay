@@ -92,7 +92,7 @@ public partial class App
         if (bosses.Count == 0) { body.Children.Add(Empty(T("Todavía no hay combates contra jefes guardados.", "No boss fights saved yet."))); return; }
         foreach (var b in bosses)
         {
-            var (place, dif, _) = Place(b.Key.Scene); int kills = b.Count(e => e.Killed == 1); var g = Cols(0, 150, 90, 110);
+            var (place, dif, _) = Place(b.Key.Scene, SameMaster(b)); int kills = b.Count(e => e.Killed == 1); var g = Cols(0, 150, 90, 110);
             var left = new StackPanel(); left.Children.Add(Txt(b.Key.Boss, 13.5, bold: true)); left.Children.Add(Txt(place + (dif != "" ? " " + dif : "") + "  ·  " + Day(b.Max(e => e.When)), 11, Styles.Soft)); g.Children.Add(left);
             var chip = ProgressChip(b.OrderBy(e => e.When).ThenBy(e => e.Offset).ToList()); chip.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(chip, 1); g.Children.Add(chip);
             void Col(int i, string a, string under, string color = null) { var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; s.Children.Add(Txt(a, 13, color, true, TextAlignment.Right)); s.Children.Add(Txt(under, 10.5, Styles.Soft, align: TextAlignment.Right)); Grid.SetColumn(s, i); g.Children.Add(s); }
@@ -119,7 +119,7 @@ public partial class App
         if (every.Count == 0) { page.Children.Add(Empty(T("Ya no hay combates guardados contra este jefe.", "There are no saved fights against this boss any more."))); return; }
         int skipped = Math.Max(0, every.Count - MostPulls);
         var title = new StackPanel { Orientation = Orientation.Horizontal }; title.Children.Add(Txt(boss, 20, bold: true)); var chip = ProgressChip(every); chip.Margin = new Thickness(10, 3, 0, 0); title.Children.Add(chip); page.Children.Add(title);
-        var (place, dif, _) = Place(scene); string from = Day(every[0].When), to = Day(every[^1].When);
+        var (place, dif, _) = Place(scene, SameMaster(every)); string from = Day(every[0].When), to = Day(every[^1].When);
         page.Children.Add(Txt(place + (dif != "" ? " " + dif : "") + "  ·  " + (from == to ? from : from + " – " + to), 12.5, Styles.Soft));
         page.Children.Add(new Border { Height = 12 });
         double fast = every.Where(e => e.Killed == 1).Select(e => e.Seconds).DefaultIfEmpty(0).Min(), mine = every.Max(MyDps);
@@ -248,7 +248,7 @@ public partial class App
         var chips = new WrapPanel { Margin = new Thickness(0, 10, 0, 8) };
         foreach (var g in places)
         {
-            int id = g.Key; bool on = nightPlaces.Contains(id); var (name, dif, _) = Place(id);
+            int id = g.Key; bool on = nightPlaces.Contains(id); var (name, dif, _) = Place(id, SameMaster(g));
             var c = new Border { CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 4, 10, 5), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand, Background = on ? Tint(Styles.Accent, 0x33) : Hex("#1A1B1F"), BorderBrush = on ? Hex(Styles.Accent) : Hex(Styles.Line), BorderThickness = new Thickness(1),
                 Child = Txt((on ? "✓  " : "") + name + (dif != "" ? " " + dif : ""), 12, on ? Styles.Ink : Styles.Soft) };
             c.MouseLeftButtonUp += (_, _) => { if (!nightPlaces.Remove(id)) nightPlaces.Add(id); else if (nightPlaces.Count == 0) nightPlaces.Add(id); again(); }; // at least one stays
@@ -284,7 +284,7 @@ public partial class App
             (T("TIEMPO PELEANDO", "TIME FIGHTING"), MeterLook.Clock(all.Sum(p => p.E.Seconds)), null), (T("MUERTES", "DEATHS"), all.Sum(p => p.E.Deaths).ToString(), null)); tiles.Margin = new Thickness(0, 0, -6, 12); s.Children.Add(tiles);
         foreach (var (boss, scene, pulls) in bosses.Take(MostBosses))
         {
-            var kill = pulls.Where(p => p.Killed).OrderBy(p => p.E.Seconds).FirstOrDefault(); var (place, dif, _) = Place(scene); var g = Cols(0, 130); var a = new StackPanel();
+            var kill = pulls.Where(p => p.Killed).OrderBy(p => p.E.Seconds).FirstOrDefault(); var (place, dif, _) = Place(scene, SameMaster(pulls.Select(p => p.E))); var g = Cols(0, 130); var a = new StackPanel();
             var t = Cols(0, 0); t.ColumnDefinitions[0].Width = GridLength.Auto; t.Children.Add(Txt(boss, 14.5, bold: true)); var where = Txt(place + (dif != "" ? " " + dif : ""), 12, Styles.Soft); where.Margin = new Thickness(8, 2, 0, 0); Grid.SetColumn(where, 1); t.Children.Add(where); a.Children.Add(t);
             var squares = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             foreach (var p in pulls)

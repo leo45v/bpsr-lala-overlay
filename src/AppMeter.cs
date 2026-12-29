@@ -263,7 +263,7 @@ public partial class App
     }
 
     /// <summary>The name of a boss skill; many have none in the game's tables.</summary>
-    static string CastTitle(Meter m, int skill) { string s = m.SkillName(skill, false); return s.StartsWith('#') ? T("Habilidad sin nombre", "Unnamed skill") : s; }
+    static string CastTitle(Meter m, int skill) { string s = m.SkillName(skill, false); return s.StartsWith('#') ? World.MidnightName(skill, 0) ?? T("Habilidad sin nombre", "Unnamed skill") : s; }
 
     /// <summary>Which attempt on this boss it is, in raids (or everywhere, if chosen so).</summary>
     void CountPulls(Meter m, Meter.Fight f, MeterView v)
@@ -311,9 +311,11 @@ public partial class App
     }
 
     /// <summary>The name of what hit a player; mechanics come as buffs, whose names are in the other catalog.</summary>
-    static string HitName(Meter m, int id, bool buff)
+    static string HitName(Meter m, int id, bool buff, int by = 0)
     {
+        if (id == 3395159 && !buff) return "Pizza"; // as in the warnings: the table calls it after something else
         string s = m == null ? "#" : m.SkillName(id, buff); if (!s.StartsWith('#')) return s;
+        if (!buff && World.MidnightName(id, by) is { } known) return known;
         mechanicNames ??= Catalog.Read().BuffNames.Where(b => b.Key >= 100000 && b.Value != "" && b.Value.All(c => c < 0x250)).ToDictionary(b => b.Key, b => b.Value.Split(" (")[0].Split(" _")[0]);
         return mechanicNames.TryGetValue(id, out var n) ? n : T("Ataque", "Attack");
     }
@@ -323,8 +325,14 @@ public partial class App
         var last = x.Blows.LastOrDefault(b => !b.Heal);
         if (last.Skill == 0) return T("mecánica del jefe", "boss mechanic");
         string by = last.By > 0 ? m.MonsterName(last.By) : "";
-        return HitName(m, last.Skill, last.Buff) + (last.Amount > 0 ? $" {MeterLook.Short(last.Amount)}" : "") + (by != "" ? $" ({by})" : "");
+        return HitName(m, last.Skill, last.Buff, last.By) + (last.Amount > 0 ? $" {MeterLook.Short(last.Amount)}" : "") + (LeftSays(x) is var left && left != "" ? " · " + left : by != "" ? $" ({by})" : "");
     }
+    /// <summary>Whose the area that killed was: "left by Ew", or who held the boss there.</summary>
+    internal static string LeftSays(Meter.Fall x) => string.IsNullOrEmpty(x.By.Name) ? "" : x.By.How switch
+    {
+        Meter.Whose.UnderBoss => T($"salió bajo el jefe, lo tenía {x.By.Name}", $"came out under the boss, held by {x.By.Name}"), Meter.Whose.Stack => T($"el stack era de {x.By.Name}", $"the stack was on {x.By.Name}"),
+        Meter.Whose.Aimed => T($"iba para {x.By.Name}", $"aimed at {x.By.Name}"), _ => T($"la dejó {x.By.Name}", $"left by {x.By.Name}")
+    };
 
     // The boss's life over the last seconds of this fight: its pace gives the time to kill and where the enrage will catch it.
     readonly List<(double T, double Life)> bossTrail = new(); Meter.Fight trailOf;
@@ -423,6 +431,7 @@ public partial class App
         }
         foreach (var k in p.Wounds.Values.OrderByDescending(k => k.Taken).Take(8)) d.Wounds.Add((m.SkillName(k.Id, k.Buff), k.Taken));
         foreach (var (t, s) in p.Casts) d.Casts.Add((m.Imagines.TryGetValue(s, out var im) ? im.Icon : m.SkillIcon(s), m.SkillName(s, false), t));
+        foreach (var g in p.Casts.Where(c => Meter.IsRole(c.Skill)).GroupBy(c => c.Skill).OrderByDescending(g => g.Count())) d.Roles.Add((m.SkillIcon(g.Key), m.SkillName(g.Key, false), g.Select(c => c.T).ToArray()));
         d.Names = m; d.Falls = p.Falls.ToArray();
         // Only since the first time it was seen coming out: opened in the middle of a fight, the counter is not known until the game shows it again.
         float since = p.Charged.FirstOrDefault(Charges.Shows, new(float.MaxValue, 0, 0)).At - .05f;
@@ -885,7 +894,8 @@ public partial class App
         foreach (var r in v.Rows) foreach (var im in r.Imagines ?? Array.Empty<(string, string, double, int)>()) IconStore.Get(im.Item1);
         if (top != null) foreach (var k in top.Skills) IconStore.Get(k.Item3);
         for (int i = 0; i < 40; i++) { System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background); System.Threading.Thread.Sleep(100); }
-        var fall = w.ReadMeter(m => m.Past.SelectMany(f => f.People.Values).SelectMany(q => q.Falls).Where(x => x.Blows.Count(b => !b.Heal) > 2).Select(x => DeathNotice(m, x, double.MaxValue)).FirstOrDefault());
+        var fall = w.ReadMeter(m => m.Past.SelectMany(f => f.People.Values).SelectMany(q => q.Falls).Where(x => x.Blows.Count(b => !b.Heal) > 0).OrderByDescending(x => string.IsNullOrEmpty(x.By.Name) ? 0 : x.By.How == Meter.Whose.Stack ? 2 : 1).ThenByDescending(x => x.Blows.Count(b => !b.Heal)).Select(x => DeathNotice(m, x, double.MaxValue)).FirstOrDefault());
+        var fell = w.ReadMeter(m => m.Past.OrderByDescending(f => f.People.Values.Sum(q => q.Falls.Count(x => !string.IsNullOrEmpty(x.By.Name)))).FirstOrDefault()); if (fell != null) { var all = new StackPanel { Width = 900, Background = Hex("#15181B") }; app.fallOpen = -1; w.ReadMeter(m => { app.histNames = m; app.FallsTab(all, fell, () => { }); return 0; }); SavePhoto(all, Path.Combine(folder, "real-muertes.png")); }
         if (fall != null) { var card = new NoticePanel(); card.Add(fall); SavePhoto(card, Path.Combine(folder, "real-muerte.png")); }
         var p = new MeterPanel { View = v }; p.Refresh(); SavePhoto(p, Path.Combine(folder, "real-medidor.png"));
         w.ReadMeter(m =>
@@ -898,7 +908,7 @@ public partial class App
         if (MeterHistory.FolderOverride != null && Directory.Exists(Path.Combine(MeterHistory.Folder, "informes"))) foreach (string file in Directory.GetFiles(Path.Combine(MeterHistory.Folder, "informes"), "*.txt")) SavePhoto(TroubleView(File.ReadAllText(file), () => { }), Path.ChangeExtension(file, ".png"));
         if (v.Missing > 0) { MeterLook.Locked = true; var lk = new MeterPanel { View = v }; lk.Refresh(); SavePhoto(lk, Path.Combine(folder, "faltan-bloqueado.png")); MeterLook.Locked = false; }
         for (int i = 1; i < 6; i++) { var q = new MeterPanel { View = v, Force = i }; q.Refresh(); SavePhoto(q, Path.Combine(folder, $"real-forma-{i}.png")); }
-        if (v.Rows.Count > 0) for (int t = 0; t < 8; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills.Any(k => k.Id == Sigils.Ult) ? Sigils.Ult : top.Skills[0].Id : 0 }; if (Environment.GetCommandLineArgs().Contains("--tall")) { d.ListHeight = 1300; if (t == 2) d.OnlyHits(Sigils.Ult); } d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
+        if (v.Rows.Count > 0) for (int t = 0; t < 8; t++) { var d = new MeterDetail { Tab = t, OpenSkill = t == 0 && top.Skills.Count > 0 ? top.Skills.Any(k => k.Id == Sigils.Ult) ? Sigils.Ult : top.Skills[0].Id : 0 }; if (Environment.GetCommandLineArgs().Contains("--tall")) { d.ListHeight = 3000; d.Width = 620; if (t == 2) d.OnlyHits(Sigils.Ult); } d.Set(top); SavePhoto(d, Path.Combine(folder, $"real-detalle-{t}.png")); }
         // Your own build, as in the gear window: list with the helmet open, and the board.
         long me = w.Me; var mine = me == 0 ? null : w.ReadMeter(m => { w.KnowNear(); return app.Seen(m, me); });
         if (mine != null)
