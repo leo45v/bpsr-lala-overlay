@@ -76,7 +76,7 @@ public partial class App
             if (meterWin.IsVisible) { meterSeen = true; DrawMeter(false); return; }
             if (meterSeen) { meterSeen = false; world.ReadMeter(m => { m.Now?.Load.Away(); return 0; }); }
             // The meter is out of sight (another window in front, or hidden), but the detail is a window of its own: it goes on.
-            if (detailOf != 0 && detailWin is { IsVisible: true } w && w.WindowState != WindowState.Minimized && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0) ShowDetail();
+            if (detailOf != 0 && detailWin is { IsVisible: true } w && w.WindowState != WindowState.Minimized && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0 && !DetailRests()) ShowDetail();
         };
         var pingClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(5) };
         pingClock.Tick += (_, _) => { if (meterWin == null) pingClock.Stop(); else PingServer(); };
@@ -137,8 +137,10 @@ public partial class App
         if (!MeterLook.On) return;
         MakeMeterWindows();
         // Clicking on the detail or on a player's window takes the front from the game, not the meter from the screen.
-        bool onDetail = !overlaysHidden && (detailWin is { IsActive: true } || playerWin is { IsActive: true } || compareWin is { IsActive: true } || extras.Any(x => x.Win.IsActive));
+        bool onDetail = !overlaysHidden && (detailWin is { IsActive: true } || playerWin is { IsActive: true } || compareWin is { IsActive: true } || extras.Any(x => x.Win.IsActive) || PanelInFront());
         bool show = (moving || world.Reading && (GameInFront() || onDetail)) && (MeterLook.Shown || opened != null);
+        // Going from one window to another (from the detail to the meter, on every click) there is an instant with none of them in front: hiding for that made the meter and its list blink, and the click was lost.
+        if (show) meterWanted = Environment.TickCount64; else if (meterWin.IsVisible && !overlaysHidden && !gameLoading && (MeterLook.Shown || opened != null) && Environment.TickCount64 - meterWanted < 300) show = true;
         var v = meterPanel.View;
         if (show && !moving && v.Card && MeterLook.Between == 1) show = false; // between fights: hidden
         if (show && !meterWin.IsVisible) { DrawMeter(true); meterWin.Show(); } else if (!show && meterWin.IsVisible) { meterWin.Hide(); pastWin?.Hide(); }
@@ -152,6 +154,7 @@ public partial class App
         if (meterClock.Interval.TotalMilliseconds != MeterEvery) meterClock.Interval = TimeSpan.FromMilliseconds(MeterEvery);
     }
 
+    long meterWanted;
     readonly ScreenCheck screenCheck = new(); bool meterSeen;
     void DrawMeter(bool now)
     {
@@ -173,7 +176,17 @@ public partial class App
         meterPanel.Folded = MeterLook.Folded && picked == null && opened == null;
         meterPanel.View = v; meterPanel.GlideEvery = (light ? 66 : 40) * (v.Rows.Count > 8 ? 2 : 1); // a raid is more to draw: half as often
         meterPanel.Opacity = MeterLook.Opacity; meterPanel.Refresh(now); DrawPast(v);
-        if (detailOf != 0 && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0) ShowDetail();
+        if (detailOf != 0 && ++detailEvery % Math.Max(1, 1000 / MeterEvery) == 0 && !DetailRests()) ShowDetail();
+    }
+    (Meter.Fight, long, long, int, bool) detailSeen; int detailSame;
+    /// <summary>The detail is drawn whole each time: not while the button is held on it (the bar that is being dragged was let go), nor again and again when the fight has ended and nothing changes (the help texts closed by themselves).</summary>
+    bool DetailRests()
+    {
+        FollowTest(); // a dummy test that ends or begins is seen here too
+        if (detailWin is { IsActive: true } && Mouse.LeftButton == MouseButtonState.Pressed) return true;
+        var now = world.ReadMeter(m => (detailOf == TestDetail ? testFight : opened ?? picked ?? m.Now) is { Ended: true } f ? (f, f.Total(Meter.All), detailOf, MeterLook.Targets, English) : default);
+        if (now.Item1 == null || now != detailSeen) { detailSeen = now; detailSame = 0; return false; }
+        return ++detailSame > 3; // a few more times: names and gear can arrive a little later
     }
 
     // The fights saved on disk, for the meter's own list: only their line (name, time, DPS), read when the list is opened. A fight is loaded when it is clicked.

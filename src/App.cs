@@ -367,7 +367,7 @@ public class Overlay : Window
         Content = root; Recolor();
         SourceInitialized += (_, _) =>
         {
-            ApplyStyle();
+            ApplyStyle(); (PresentationSource.FromVisual(this) as HwndSource)?.AddHook(Hear);
             // Drawn without the graphics card: a see-through window has to be copied back from it at every change, and that waits its turn behind the game (more so while it makes up frames).
             if (PresentationSource.FromVisual(this) is HwndSource { CompositionTarget: { } target }) target.RenderMode = RenderMode.SoftwareOnly;
         };
@@ -375,6 +375,10 @@ public class Overlay : Window
         MouseWheel += (_, e) => { if (moving) { Zoom += e.Delta > 0 ? .1 : -.1; changed(); Placed?.Invoke(this); } };
     }
 
+    /// <summary>Is it one of the panels over the game (they never take the front by themselves).</summary>
+    internal static bool Is(IntPtr h) => (GetWindowLong(h, -20) & 0x08000080) == 0x08000080;
+    /// <summary>A click on a panel does not take the front from the game, whatever is clicked on it.</summary>
+    static IntPtr Hear(IntPtr h, int m, IntPtr w, IntPtr l, ref bool done) { if (m != 0x21) return IntPtr.Zero; done = true; return new IntPtr(3); }
     void ApplyStyle()
     {
         var h = new WindowInteropHelper(this).Handle;
@@ -499,6 +503,7 @@ public partial class App : Application
         if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
         if (a.Length > 3 && a[0] == "--test-list") { Modules.TestList(a[1], a[2].Replace('_', ' '), a[3]); return; }
         if (a.Length > 1 && a[0] == "--test-reports") { TestReports(a[1]); return; }
+        if (a.Length > 2 && a[0] == "--test-icons") { TestIcons(a[1], a[2..]); return; }
         if (a.Length > 2 && a[0] == "--test-sharing") { Sharing.Test(a[1], a[2]); return; }
         if (a.Length > 2 && a[0] == "--test-modules") { Modules.Test(a[1], a[2]); return; }
         if (Array.IndexOf(a, "--modules-from") is >= 0 and var mo && mo + 1 < a.Length) World.ModulesFrom = a[mo + 1]; if (Array.IndexOf(a, "--modules-do") is >= 0 and var md && md + 1 < a.Length) modulesDo = a[md + 1]; // test pictures of the modules page
@@ -611,7 +616,9 @@ public partial class App : Application
             if (a.Contains("--formless")) { Tracking.LastClass = 3; if (a.Contains("--food-sample")) { MeterLook.Food = 2; MeterLook.FoodTells = true; } if (a.Contains("--stats-sets")) { Stats.Sets.Add(new() { Spec = 128, When = 1, Rows = Stats.Shown.Take(5).ToList() }); Stats.Sets.Add(new() { Spec = 102 }); var q = Stats.Sets[1].Rows; q.Add(new(11760, "#A3E635", "Red. CD")); q.Add(new(12530, "#C4B5FD")); } if (a.Contains("--stats-fit")) foreach (var q in Stats.Sets) q.Fit = true; var f = new Tracking.Bar { Name = "HomeBuff", Tracks = 1, Size = 44 }; f.Items.AddRange(Catalog.Clearer.Select(x => B(x.Key, x.Value.Name, x.Value.Icon))); if (a.Contains("--grid")) { f.Columns = 6; f.Inside = f.Keep = true; f.Ending = Array.IndexOf(a, "--ending") is >= 0 and var en ? int.Parse(a[en + 1]) : 0; if (f.Ending > 0) TrackPanel.Time = () => 6300; f.Back = "#1E3A5F"; f.Solid = 60; f.Items[1].WarnBefore = 2; f.Items[3].WarnBefore = 1; } if (a.Contains("--backed")) { f.Bars = true; f.Size = 28; f.Back = "#4C1D95"; f.Solid = 50; f.Items.RemoveRange(6, f.Items.Count - 6); } Tracking.Profiles[3] = new() { Presets = new() { new() { Name = "Preajuste 1", Spec = 128, Bars = new() { f } }, new() { Name = "Preajuste 2" } } }; Tracking.LastSpec[3] = 128; }
             Tracking.Profiles[1] = new() { Presets = new() { new() { Name = "Preajuste 1", Bars = new() { b1, b2, b3 } }, new() { Name = "Raid" } } };
         }
+        if (Array.IndexOf(a, "--icons-in") is >= 0 and var ii && ii + 1 < a.Length) IconStore.Folder = a[ii + 1]; // test pictures: icons kept in another folder, and the list of them open
         if (Array.IndexOf(a, "--track-from") is >= 0 and var tf && tf + 1 < a.Length) { NoSaving = true; Tracking.Load(File.ReadAllLines(a[tf + 1])); shareDo = Array.IndexOf(a, "--share-do") is >= 0 and var sd && sd + 1 < a.Length ? a[sd + 1] : null; shareAccept = a.Contains("--accept"); shareUndo = a.Contains("--undo"); shareApart = a.Contains("--apart"); shareBare = a.Contains("--bare"); shareSkip = Array.IndexOf(a, "--skip") is >= 0 and var sk && sk + 1 < a.Length ? a[sk + 1] : null; shareWheel = Array.IndexOf(a, "--wheel") is >= 0 and var wh && wh + 1 < a.Length ? a[wh + 1] : null; } // test pictures
+        if (Array.IndexOf(a, "--pick-icon") is >= 0 and var pi && pi + 1 < a.Length) { NoSaving = true; editItem = int.Parse(a[pi + 1]); iconFor = Tracking.ProfileOf(Tracking.LastClass).Now.Bars[editBar].Items[editItem]; if (Array.IndexOf(a, "--find-icon") is >= 0 and var fi && fi + 1 < a.Length) iconQuery = a[fi + 1]; if (Array.IndexOf(a, "--own-icon") is >= 0 and var oi && oi + 1 < a.Length) iconFor.Own = a[oi + 1]; if (a.Contains("--icon-chosen")) iconFor = null; }
         partyWindow = new Overlay(party, "Lala party (overlay)", SaveParty, () => T("Lista del grupo", "Party list")) { Left = 20, Top = screenHeight * .32, Zoom = 1 };
         LoadPositions(); LoadTimers(); LoadParty(); LoadEditor(); Mechanics.Load();
         try { world.People = File.ReadAllText(PeopleFile); } catch { }
@@ -1753,8 +1760,18 @@ public partial class App : Application
         bool now = world.Loading; if (now == gameLoading) return; gameLoading = now;
         try { using var me = Process.GetCurrentProcess(); me.PriorityClass = now ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; } catch { }
     }
-    static bool GameInFront() { if (overlaysHidden || gameLoading) return false; GetWindowThreadProcessId(GetForegroundWindow(), out uint p); if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); } return lastIsGame; }
-    static uint lastPid; static bool lastIsGame;
+    /// <summary>One of the panels of this app has the front: a click on it took it from the detail or from the game.</summary>
+    static bool PanelInFront() { var h = GetForegroundWindow(); GetWindowThreadProcessId(h, out uint p); return !gameLoading && p == Environment.ProcessId && Overlay.Is(h); }
+    static bool GameInFront()
+    {
+        if (overlaysHidden || gameLoading) return false; var h = GetForegroundWindow(); GetWindowThreadProcessId(h, out uint p);
+        // Between one window and the next Windows says for an instant that there is none; and a panel of this app that was clicked on is still the game's. Neither is leaving the game: hiding for that made the panels blink and lose the click.
+        if (h == IntPtr.Zero) { if (noneSince == 0) noneSince = Environment.TickCount64; if (Environment.TickCount64 - noneSince < 400) return lastIsGame; } else noneSince = 0;
+        if (p == Environment.ProcessId && Overlay.Is(h)) return lastIsGame;
+        if (p != lastPid) { lastPid = p; lastIsGame = GameConnections.IsGame(p); }
+        return lastIsGame;
+    }
+    static uint lastPid; static bool lastIsGame; static long noneSince;
 
     /// <summary>Test: a bar with the Skyward buffs over a picture of the game, at three moments of a recorded fight.</summary>
     static void PreviewSkyward(string back, string file)

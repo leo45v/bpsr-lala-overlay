@@ -31,7 +31,7 @@ public static class Sharing
             var b = Copy(b0); b.Only = ""; b.Visible = true;
             if (double.IsFinite(b.Left) && double.IsFinite(b.Top)) { b.Left = Math.Round(b.Left / sw * 10000); b.Top = Math.Round(b.Top / sh * 10000); } else b.Left = b.Top = double.NaN;
             b.Zoom = Math.Round(b.Zoom, 2); b.Opacity = Math.Round(b.Opacity, 2); b.Size = Math.Round(b.Size); b.Spacing = Math.Round(b.Spacing);
-            foreach (var i in b.Items) { i.Icon = ""; if (Known(names, i.Kind, i.Id, out _, out _)) i.Name = ""; }
+            foreach (var i in b.Items) { i.Icon = ""; if (i.Own != "" && !names.HasPicture(i.Own)) i.Own = ""; if (Known(names, i.Kind, i.Id, out _, out _)) i.Name = ""; }
             o.AddRange(Tracking.Lines(b).Select(l => l.StartsWith("I;") ? l.TrimEnd(';') : l));
         }
         var raw = Encoding.UTF8.GetBytes(string.Join("\n", o)); using var m = new MemoryStream();
@@ -89,7 +89,7 @@ public static class Sharing
         b.Items = b.Items.Where(i => i.Id > 0).DistinctBy(i => (i.Kind, i.Id)).Take(MaxItems).ToList();
         foreach (var i in b.Items)
         {
-            i.Name = Known(names, i.Kind, i.Id, out var n, out var icon) ? n : Short(i.Name, $"{i.Id}"); i.Icon = icon; if (i.Alias != "") i.Alias = Language.Saved(Short(i.Alias, ""));
+            i.Name = Known(names, i.Kind, i.Id, out var n, out var icon) ? n : Short(i.Name, $"{i.Id}"); i.Icon = icon; if (i.Own != "" && names?.HasPicture(i.Own) != true) i.Own = ""; if (i.Alias != "") i.Alias = Language.Saved(Short(i.Alias, ""));
             i.Charges = Math.Clamp(i.Charges, 1, 999); i.WarnBefore = Math.Clamp(i.WarnBefore, i.Id == Sigils.Id ? -1 : 0, 60);
         }
     }
@@ -126,7 +126,7 @@ public static class Sharing
     /// <summary>A bar of the code as it will come in: with or without its look (and alerts) and its place.</summary>
     static Tracking.Bar Coming(Tracking.Bar b, bool look, bool place)
     {
-        var c = Copy(b); if (!look) { c = new Tracking.Bar { Name = c.Name, Tracks = c.Tracks, Left = c.Left, Top = c.Top, Items = c.Items }; foreach (var i in c.Items) { i.OnGain = i.OnReady = i.SayBefore = false; if (i.Id != Sigils.Id) { i.OnLoss = false; i.WarnBefore = 0; } } }
+        var c = Copy(b); if (!look) { c = new Tracking.Bar { Name = c.Name, Tracks = c.Tracks, Left = c.Left, Top = c.Top, Items = c.Items }; foreach (var i in c.Items) { i.Own = ""; i.OnGain = i.OnReady = i.SayBefore = false; if (i.Id != Sigils.Id) { i.OnLoss = false; i.WarnBefore = 0; } } }
         if (!place) { c.Left = c.Top = double.NaN; c.Zoom = 1; }
         return c;
     }

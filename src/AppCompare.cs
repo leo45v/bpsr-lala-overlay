@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 using static LalaOverlay.Language;
 
@@ -117,7 +118,9 @@ public partial class App
     {
         long now = Environment.TickCount64;
         if (world.ReadMeter(m => m.Dummy.PartyDone) is { } party && !ReferenceEquals(party, comparedParty)) { comparedParty = party; if (world.ReadMeter(m => m.Clock - m.Dummy.EndedAt < 10)) CompareTests(party.ToList(), true); }
-        if (now - comparedAt < 1500 || compareWin == null && extras.Count == 0) return; comparedAt = now;
+        if (now - comparedAt < 1500 || compareWin == null && extras.Count == 0) return;
+        if (Mouse.LeftButton == MouseButtonState.Pressed && (compareWin is { IsActive: true } || extras.Any(x => x.Win.IsActive))) return; // the bar that is being dragged is not let go
+        comparedAt = now;
         static bool Seen(Window w) => w is { IsVisible: true } && w.WindowState != WindowState.Minimized;
         if (compareLive != null && Seen(compareWin)) { bool on = compareLive(); DrawCompare(); if (!on) compareLive = null; }
         foreach (var e in extras.Where(e => e.Live != null && Seen(e.Win)).ToList()) { bool on = e.Live(); if (FromMeter(e.Build) is { } d) e.View.Set(d); if (!on) e.Live = null; }

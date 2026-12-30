@@ -19,9 +19,11 @@ public static class Tracking
     /// <summary>A buff ('B') or a skill ('S') on a bar, with the moments to warn about it.</summary>
     public class Item
     {
-        public char Kind; public int Id; public string Name = "", Icon = ""; public int Charges = 1; /// <summary>Red with these seconds left (0: never); SayBefore also says it with words.</summary>
+        public char Kind; public int Id; public string Name = ""; public int Charges = 1; /// <summary>Red with these seconds left (0: never); SayBefore also says it with words.</summary>
         public int WarnBefore; public bool OnGain, OnLoss, OnReady, SayBefore;
         public bool IsSkill => Kind == 'S';
+        /// <summary>The icon to show: the one you chose (<see cref="Own"/>, "": none) or the one the game gives it.</summary>
+        public string Icon { get => Own != "" ? Own : Given; set => Given = value; } public string Own = "", Given = "";
         /// <summary>The name you gave it ("": none), and the one to show.</summary>
         public string Alias = ""; public string Shown => Alias != "" ? Alias : Name;
         /// <summary>The sigils counter has nothing to lose: there, the same mark says that the ultimate's time shows too.</summary>
@@ -134,6 +136,7 @@ public static class Tracking
             case "O" when bar != null && p.Length > 1: bar.Only = l.Split(';', 2)[1]; break;
             case "J" when bar?.Items.Count > 0: bar.Items[^1].SayBefore = false; break;
             case "K" when bar?.Items.Count > 0: bar.Items[^1].Alias = l.Split(';', 2)[^1].Trim(); break;
+            case "G" when bar?.Items.Count > 0: string own = l.Split(';', 2)[^1].Trim(); bar.Items[^1].Own = IconStore.Fine(own) && (!IconStore.IsMine(own) || IconStore.Kept(own)) ? own : ""; break;
             case "I" when bar != null && p.Length >= 8:
                 var r = l.Split(';', 10);
                 if (int.TryParse(r[2], out int id)) bar.Items.Add(new Item { Kind = r[1] == "S" ? 'S' : 'B', Id = id, Charges = (int)D(r[3], 1), WarnBefore = (int)D(r[4], 0), OnGain = r[5] == "1", OnLoss = r[6] == "1", OnReady = r[7] == "1", SayBefore = D(r[4], 0) > 0, Icon = r.Length > 8 ? r[8] : "", Name = r.Length > 9 ? r[9] : "" });
@@ -147,9 +150,11 @@ public static class Tracking
         o.Add($"R;{b.Tracks};{(b.Bars ? 1 : 0)};{(b.Round ? 1 : 0)};{(b.Vertical ? 1 : 0)};{(b.HideOnCooldown ? 1 : 0)};{(b.Visible ? 1 : 0)};{F(b.Size)};{F(b.Spacing)};{F(b.Opacity)};{F(b.Left)};{F(b.Top)};{F(b.Zoom)};{b.Name}");
         if (b.Rings || b.NoTime || b.Ending > 0 || b.Columns > 0 || b.Inside || b.Keep || b.Solid >= 0 || b.Back != Bar.Dark) o.Add($"X;{b.Columns};{(b.Inside ? 1 : 0)};{(b.Keep ? 1 : 0)};{b.Back};{b.Solid};{b.Ending};{(b.Rings ? 1 : 0)};{(b.NoTime ? 1 : 0)}");
         if (b.Only != "") o.Add("O;" + b.Only);
-        foreach (var i in b.Items) { o.Add($"I;{i.Kind};{i.Id};{i.Charges};{i.WarnBefore};{(i.OnGain ? 1 : 0)};{(i.OnLoss ? 1 : 0)};{(i.OnReady ? 1 : 0)};{i.Icon};{i.Name}"); if (i.Alias != "") o.Add("K;" + i.Alias); if (i.WarnBefore > 0 && !i.SayBefore) o.Add("J;0"); }
+        foreach (var i in b.Items) { o.Add($"I;{i.Kind};{i.Id};{i.Charges};{i.WarnBefore};{(i.OnGain ? 1 : 0)};{(i.OnLoss ? 1 : 0)};{(i.OnReady ? 1 : 0)};{i.Given};{i.Name}"); if (i.Alias != "") o.Add("K;" + i.Alias); if (i.Own != "") o.Add("G;" + i.Own); if (i.WarnBefore > 0 && !i.SayBefore) o.Add("J;0"); }
         return o;
     }
+    /// <summary>What there is on every bar of every class.</summary>
+    public static IEnumerable<Item> Everything() => Profiles.Values.SelectMany(p => p.Presets).SelectMany(p => p.Bars).SelectMany(b => b.Items);
     public static void Save()
     {
         Version++; if (App.NoSaving) return;
@@ -220,6 +225,10 @@ public sealed class Catalog
     public readonly List<Entry> Buffs = new(), Skills = new();
     public readonly Dictionary<int, string> BuffNames = new();
     public readonly Dictionary<int, string> BuffIcons = new();
+    /// <summary>Is this one of the pictures in these lists or in the emblems.</summary>
+    public bool HasPicture(string icon) => pictures.Count > 0 && pictures.Contains(icon) || Fill().Contains(icon);
+    readonly HashSet<string> pictures = new();
+    HashSet<string> Fill() { if (pictures.Count == 0) { foreach (var e in Buffs) pictures.Add(e.Icon); foreach (var e in Skills) pictures.Add(e.Icon); foreach (var e in Emblems.All) { pictures.Add(e.Icon); foreach (var n in e.Nodes) pictures.Add(n.Icon); } pictures.Remove(""); } return pictures; }
     public readonly Dictionary<int, int> Charges = new();
     public readonly Dictionary<int, List<int>> Suggested = new();
 
@@ -312,11 +321,43 @@ public sealed class Catalog
 public static class IconStore
 {
     public static string Origin = "https://raw.githubusercontent.com/leo45v/bpsr-lala-overlay/main/iconos/";
-    static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", "iconos");
+    internal static string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MapaNappo", "iconos");
     static readonly Dictionary<string, ImageSource> kept = new();
     static readonly HashSet<string> asked = new();
-    static HttpClient web;
+    static HttpClient web; static readonly System.Threading.SemaphoreSlim door = new(6); // a page full of icons does not ask for all of them at once
     public static int Version;
+
+    // ---- The pictures of the person: small copies in a folder of their own, by what they hold. ----
+    const string Own = "mios/"; const int Side = 128;
+    public static bool IsMine(string icon) => icon != null && icon.StartsWith(Own, StringComparison.Ordinal);
+    /// <summary>Is it a path like the ones used here, that cannot leave the folder.</summary>
+    public static bool Fine(string icon) => !string.IsNullOrEmpty(icon) && icon.Length < 160 && icon.Contains('/') && icon[0] != '/' && !icon.Contains("..") && icon.EndsWith(".png", StringComparison.Ordinal) && icon.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '/' or '.');
+    public static bool Kept(string icon) => Fine(icon) && File.Exists(Path.Combine(Folder, icon));
+    /// <summary>Those pictures, the last one first.</summary>
+    public static List<string> Mine() { try { var d = new DirectoryInfo(Path.Combine(Folder, Own)); return !d.Exists ? new() : d.GetFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).Select(f => Own + f.Name).Where(Fine).ToList(); } catch { return new(); } }
+    public static void Forget(string icon) { if (!IsMine(icon) || !Fine(icon)) return; try { File.Delete(Path.Combine(Folder, icon)); } catch { } kept.Remove(icon); Version++; }
+    /// <summary>Keeps a small square copy of a picture and gives its name here; or null, and why not.</summary>
+    public static (string Icon, string Why) Bring(string file)
+    {
+        string bad = T("No se pudo leer esa imagen. Prueba con un PNG o JPG.", "That picture could not be read. Try a PNG or JPG.");
+        try
+        {
+            if (new FileInfo(file).Length > 30_000_000) return (null, T("Esa imagen pesa demasiado (más de 30 MB).", "That picture is too heavy (over 30 MB)."));
+            var bytes = File.ReadAllBytes(file); BitmapSource pic;
+            var dec = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None); pic = dec.Frames.OrderByDescending(f => f.PixelWidth).First();
+            int w = pic.PixelWidth, h = pic.PixelHeight; if (w < 1 || h < 1 || Math.Max(w, h) > 30000 || Math.Max(w, h) > 40 * Math.Min(w, h)) return (null, bad);
+            if (Math.Min(w, h) > 512) { var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.CreateOptions = BitmapCreateOptions.IgnoreColorProfile; if (w < h) b.DecodePixelWidth = 256; else b.DecodePixelHeight = 256; b.StreamSource = new MemoryStream(bytes); b.EndInit(); pic = b; w = pic.PixelWidth; h = pic.PixelHeight; } // a photo is read small, not whole
+            // One with a clear background goes in whole; the others fill the square from their middle.
+            var flat = new FormatConvertedBitmap(pic, PixelFormats.Bgra32, null, 0); var corner = new byte[4]; bool clear = true; foreach (var (x, y) in new[] { (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1) }) { flat.CopyPixels(new Int32Rect(x, y, 1, 1), corner, 4, 0); clear &= corner[3] < 20; }
+            double k = clear ? Math.Min((double)Side / w, (double)Side / h) : Math.Max((double)Side / w, (double)Side / h); var v = new DrawingVisual(); RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+            using (var d = v.RenderOpen()) d.DrawImage(flat, new Rect((Side - w * k) / 2, (Side - h * k) / 2, w * k, h * k));
+            var r = new RenderTargetBitmap(Side, Side, 96, 96, PixelFormats.Pbgra32); r.Render(v); var dots = new byte[Side * Side * 4]; r.CopyPixels(dots, Side * 4, 0); if (dots.All(x => x == 0)) return (null, bad); /* nothing to see: a file that is cut */ var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(r)); using var m = new MemoryStream(); enc.Save(m); var small = m.ToArray();
+            string icon = Own + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(small))[..20] + ".png", to = Path.Combine(Folder, icon); if (File.Exists(to)) return (icon, null);
+            Directory.CreateDirectory(Path.GetDirectoryName(to)); File.WriteAllBytes(to + ".new", small); File.Move(to + ".new", to, true); kept.Remove(icon); return (icon, null);
+        }
+        catch (Exception x) when (x is UnauthorizedAccessException or DirectoryNotFoundException or FileNotFoundException) { return (null, T("Windows no dejó abrir o guardar esa imagen.", "Windows did not let that picture be opened or saved.")); }
+        catch { return (null, bad); }
+    }
 
     public static ImageSource Get(string icon)
     {
@@ -333,20 +374,24 @@ public static class IconStore
             }
             catch { return kept[icon] = null; }
         }
+        if (IsMine(icon)) return null; // it is nowhere else
         if (asked.Add(icon)) _ = Download(icon, file);
         return null;
     }
     static async Task Download(string icon, string file)
     {
+        await door.WaitAsync(); bool held = true;
         try
         {
+            if (!asked.Contains(icon)) return; // the page was closed meanwhile
             web ??= new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             var bytes = Directory.Exists(Origin) ? await File.ReadAllBytesAsync(Path.Combine(Origin, icon)) : await web.GetByteArrayAsync(Origin + string.Join("/", icon.Split('/').Select(Uri.EscapeDataString)));
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             await File.WriteAllBytesAsync(file + ".new", bytes); File.Move(file + ".new", file, true); // whole or not at all: half written it would be taken as broken
             Version++;
         }
-        catch { await Task.Delay(60000); asked.Remove(icon); } // no internet: asked for again in a minute
+        catch { door.Release(); held = false; await Task.Delay(60000); asked.Remove(icon); } // no internet: asked for again in a minute
+        finally { if (held) door.Release(); }
     }
     /// <summary>Lets go of the icons in memory (they stay on disk).</summary>
     public static void Release() { kept.Clear(); asked.Clear(); web?.Dispose(); web = null; }

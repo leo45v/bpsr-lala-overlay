@@ -245,7 +245,7 @@ public partial class App
         var host = new ContentControl();
         var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         int iconsSeen = -1;
-        refresh.Tick += (_, _) => { if (IconStore.Version == iconsSeen) return; iconsSeen = IconStore.Version; foreach (var (p, i) in pics) p.Source = IconStore.Get(i); previewBar?.Set(TrackPanel.Sample(previewBar.Style), true); foreach (var p in sharePanels) p.Set(TrackPanel.Sample(p.Style), true); };
+        refresh.Tick += (_, _) => { if (IconStore.Version == iconsSeen) return; iconsSeen = IconStore.Version; foreach (var (p, i) in pics) { p.Source = IconStore.Get(i); NoLetters(p); } previewBar?.Set(TrackPanel.Sample(previewBar.Style), true); foreach (var p in sharePanels) p.Set(TrackPanel.Sample(p.Style), true); };
         void Fill() { pics.Clear(); host.Content = WithPassing(TrackingPage(Fill), Fill); }
         trackShown = on =>
         {
@@ -253,7 +253,7 @@ public partial class App
             else
             {
                 // Leaving the page: the list, the catalog and its icons go; the bars load from disk only the few they show.
-                refresh.Stop(); Cover(null, null); passing = Passing.None; brought = null; copied = false; sharePanels.Clear(); host.Content = null; pics.Clear(); previewBar = null; catalog = null; IconStore.Release();
+                refresh.Stop(); Cover(null, null); passing = Passing.None; brought = null; copied = false; sharePanels.Clear(); host.Content = null; pics.Clear(); previewBar = null; catalog = null; iconFor = null; iconList = null; IconStore.Release();
                 System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
                 GC.Collect(2, GCCollectionMode.Forced, true, true);
             }
@@ -269,12 +269,14 @@ public partial class App
         pics.Add((p, icon));
         return p;
     }
+    /// <summary>With the picture there, the letters behind it go: they were seen through the clear ones.</summary>
+    static void NoLetters(Image p) { if (p.Parent is Grid g && g.Children[0] is TextBlock t) t.Visibility = p.Source == null ? Visibility.Visible : Visibility.Hidden; }
     /// <summary>The icon in a rounded square, with the first letters of the name until it is downloaded.</summary>
     UIElement IconBox(string icon, string name, double size)
     {
         var g = new Grid { Width = size, Height = size };
         g.Children.Add(new TextBlock { Text = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0]))), FontSize = size * .32, FontWeight = FontWeights.Bold, Foreground = Hex(Styles.Soft), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-        g.Children.Add(Pic(icon, size));
+        var pic = Pic(icon, size); g.Children.Add(pic); NoLetters(pic);
         return new Border { Child = g, CornerRadius = new CornerRadius(size * .18), Background = Hex("#24262B"), ClipToBounds = true, BorderBrush = Hex("#34363C"), BorderThickness = new Thickness(1) };
     }
     internal static readonly Dictionary<int, ImageBrush> emblems = new();
@@ -515,7 +517,8 @@ public partial class App
             // The one picked: when to warn, and its place on the bar.
             var it = bar.Items[editItem]; int k = editItem;
             var g = new StackPanel { Orientation = Orientation.Horizontal };
-            g.Children.Add(IconBox(it.Icon, it.Name, 30));
+            var face = (Border)IconBox(it.Icon, it.Name, 34); face.Cursor = Cursors.Hand; face.ToolTip = T("Cambiar el icono", "Change the icon"); face.MouseEnter += (_, _) => face.BorderBrush = Hex(Styles.Accent); face.MouseLeave += (_, _) => face.BorderBrush = Hex("#34363C"); face.MouseLeftButtonUp += (_, _) => OpenIcons(it, again);
+            g.Children.Add(face);
             var words = new StackPanel { Margin = new Thickness(10, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
             // Its name can be changed: kept as it is typed; empty, it gets its own back.
             var called = new TextBox { Text = it.Shown, Width = 210, MaxLength = 40, FontSize = 13, FontWeight = FontWeights.SemiBold, Padding = new Thickness(7, 3, 7, 4), Foreground = Hex(Styles.Ink), Background = Hex("#111214"), BorderBrush = Hex(Styles.Line), CaretBrush = Hex(Styles.Ink), VerticalAlignment = VerticalAlignment.Center, ToolTip = T("Escribe el nombre que quieras ver. Vacío: vuelve el original.", "Write the name you want to see. Empty: the original one comes back.") };
@@ -566,11 +569,12 @@ public partial class App
                 extra.Children.Add(Moment(T("Decir cuándo se vencen", "Say when they run out"), it.Guides, () => { it.Guides = !it.Guides; Saved(); }));
                 extra.Children.Add(Moment(T("Mostrar enfriamiento de la ulti", "Show the ultimate's cooldown"), it.ShowsUlt, () => { it.ShowsUlt = !it.ShowsUlt; Saved(); }));
             }
-            var order = new StackPanel { Orientation = Orientation.Horizontal };
+            var order = new StackPanel { Orientation = Orientation.Horizontal }; var other = MakeButton(iconFor == it ? T("Cerrar iconos", "Close icons") : T("Cambiar icono", "Change icon"), (_, _) => OpenIcons(it, again)); other.Margin = new Thickness(0, 0, 8, 0); other.VerticalAlignment = VerticalAlignment.Center; order.Children.Add(other);
             order.Children.Add(SmallIcon("\uE76B", T("Antes", "Earlier"), () => { if (k > 0) { (bar.Items[k], bar.Items[k - 1]) = (bar.Items[k - 1], bar.Items[k]); editItem = k - 1; Saved(); } }));
             order.Children.Add(SmallIcon("\uE76C", T("Después", "Later"), () => { if (k < bar.Items.Count - 1) { (bar.Items[k], bar.Items[k + 1]) = (bar.Items[k + 1], bar.Items[k]); editItem = k + 1; Saved(); } }));
             var whole = new StackPanel(); whole.Children.Add(Spread(g, order)); if (it.Id == Sigils.LastId || MoonBars.Ours(it.Id) && it.Id != MoonBars.Blades) red.Visibility = m.Visibility = Visibility.Collapsed; else if (MoonBars.Ours(it.Id)) m.Visibility = Visibility.Collapsed; whole.Children.Add(red); if (extra != null) whole.Children.Add(extra); whole.Children.Add(m);
             if (!showTrackAlerts && (it.OnGain || it.SaysLoss || it.OnReady || it.SayBefore)) whole.Children.Add(new TextBlock { Text = T("Los textos del centro están apagados: se encienden abajo a la derecha.", "Words in the middle are off: turn them on at the bottom right."), FontSize = 11, Foreground = Hex(Styles.Soft), Margin = new Thickness(0, 6, 0, 0) });
+            if (iconFor == it) whole.Children.Add(IconArea(it, Saved, again));
             var pick = Card(whole, new Thickness(12, 10, 10, 12)); pick.Margin = new Thickness(0, 2, 0, 0); pick.BorderBrush = Hex(Styles.Accent);
             page.Children.Add(pick);
         }
