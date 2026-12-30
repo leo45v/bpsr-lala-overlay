@@ -45,7 +45,7 @@ public class MapCanvas : FrameworkElement
         double Near(double x, double y) => Math.Abs(y - x) > 6 ? y : x + (y - x) * k;
         var ms = b.Markers;
         if (a.Markers.Count == ms.Count) ms = ms.Select((m, i) => a.Markers[i] is var o && o.MarkerKind == m.MarkerKind && o.Caption == m.Caption && m.MarkerKind != MarkerKind.Safe && Math.Abs(o.X - m.X) < 6 && Math.Abs(o.Z - m.Z) < 6 ? m with { X = Near(o.X, m.X), Z = Near(o.Z, m.Z) } : m).ToList();
-        return b with { Cx = Near(a.Cx, b.Cx), Cz = Near(a.Cz, b.Cz), Me = (Near(a.Me.Value.X, b.Me.Value.X), Near(a.Me.Value.Z, b.Me.Value.Z)), Markers = ms, HalfSize = a.HalfSize + (b.HalfSize - a.HalfSize) * k };
+        return b with { Cx = Near(a.Cx, b.Cx), Cz = Near(a.Cz, b.Cz), Me = (Near(a.Me.Value.X, b.Me.Value.X), Near(a.Me.Value.Z, b.Me.Value.Z)), Markers = ms, Marks = b.Marks?.Select(m => !m.Ground && a.Marks?.FirstOrDefault(o => o.On == m.On && !o.Ground) is { On: not 0 } o ? m with { X = Near(o.X, m.X), Z = Near(o.Z, m.Z) } : m).ToList(), HalfSize = a.HalfSize + (b.HalfSize - a.HalfSize) * k };
     }
 
     static void Caption(DrawingContext d, string s, double x, double y, double size, Brush c)
@@ -107,6 +107,7 @@ public class MapCanvas : FrameworkElement
             var g = new CombinedGeometry(new EllipseGeometry(new(q.X, q.Y + 2), 15, 8), new CombinedGeometry(new EllipseGeometry(new(q.X - 5, q.Y - 3), 7, 7), new EllipseGeometry(new(q.X + 5, q.Y - 4), 8, 8)));
             d.DrawGeometry(c, Outline, g);
         }
+        foreach (var m in v.Marks ?? new()) if (m.Ground) m.Draw(d, Place(m.X, m.Z)); // under the players
         foreach (var m in v.Markers.OrderBy(m => m.Highlighted))
         {
             var p = Place(m.X, m.Z);
@@ -202,6 +203,7 @@ public class MapCanvas : FrameworkElement
             }
             if (v.MeName != null) { if (v.Goal == null || missing < 2) d.DrawEllipse(v.Safe == true ? Green : v.Safe == false ? RedInk : Gold, Outline, c, 8, 8); Caption(d, v.MeName, c.X, c.Y - 28, 13, Gold); }
         }
+        foreach (var m in v.Marks ?? new()) if (!m.Ground && Place(m.X, m.Z) is var at && at.X is > 8 and < Side - 8 && at.Y is > 20 and < Side - 8) m.Draw(d, at);
         Caption(d, sample ? T("Ejemplo: arrastra para mover", "Example: drag to move") : Localize(v.Room) + (v.Progress == null ? "" : " · " + v.Progress), Side / 2, 5, 13, WhiteInk);
         if (v.Alert != null) Caption(d, v.Alert, Side / 2, Side - 30, 15, SkyBlue);
         if (v.Step != null) Caption(d, T("Salta a la ", "Jump to ") + v.Step.ToLowerInvariant(), Side / 2, Side - 30, 15, Gold);
@@ -492,7 +494,7 @@ public partial class App : Application
         if (a.Length > 1 && a[0] == "--test-disguise") { Replay.Disguises(a[1]); return; }
         if (a.Length > 1 && a[0] == "--meter-photos") { if (Array.IndexOf(a, "--icons-from") is >= 0 and var mi && mi + 1 < a.Length) IconStore.Origin = a[mi + 1]; TestExtras(a); MeterPhotos(a[1]); return; }
         if (Array.IndexOf(a, "--history-from") is >= 0 and var hf && hf + 1 < a.Length) MeterHistory.FolderOverride = a[hf + 1];
-        if (Array.IndexOf(a, "--history-run") is >= 0 and var hr && hr + 1 < a.Length) histPick = (int.Parse(a[hr + 1]), a.Contains("--history-fight")); if (Array.IndexOf(a, "--share") is >= 0 and var sh && sh + 1 < a.Length) sharePhoto = a[sh + 1]; if (Array.IndexOf(a, "--fight-tab") is >= 0 and var ft && ft + 1 < a.Length) fightTab = int.Parse(a[ft + 1]); // test pictures of the history
+        if (Array.IndexOf(a, "--history-run") is >= 0 and var hr && hr + 1 < a.Length) histPick = (int.Parse(a[hr + 1]), a.Contains("--history-fight")); if (Array.IndexOf(a, "--share") is >= 0 and var sh && sh + 1 < a.Length) sharePhoto = a[sh + 1]; if (Array.IndexOf(a, "--fight-tab") is >= 0 and var ft && ft + 1 < a.Length) fightTab = int.Parse(a[ft + 1]); if (Array.IndexOf(a, "--fight-foe") is >= 0 and var ff0 && ff0 + 1 < a.Length) foeOn = a[ff0 + 1]; // test pictures of the history
         if (Array.IndexOf(a, "--history-show") is >= 0 and var hs && hs + 1 < a.Length) histShow = a[hs + 1];
         if (Array.IndexOf(a, "--dummy-from") is >= 0 and var df && df + 1 < a.Length) Dummy.FileOverride = a[df + 1]; // test pictures of the dummy page
         if (a.Length > 3 && a[0] == "--test-list") { Modules.TestList(a[1], a[2].Replace('_', ' '), a[3]); return; }
@@ -673,14 +675,14 @@ public partial class App : Application
         {
             panel.WindowStartupLocation = WindowStartupLocation.Manual; panel.Left = panel.Top = -9000; panel.ShowActivated = false; panel.ShowInTaskbar = false; if (Array.IndexOf(a, "--down") is >= 0 and var dn) { var go = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) }; go.Tick += (_, _) => { go.Stop(); void Down(DependencyObject o) { if (o is ScrollViewer sv && sv.ScrollableHeight > 0) sv.ScrollToVerticalOffset(double.Parse(a[dn + 1])); for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) Down(VisualTreeHelper.GetChild(o, i)); } Down(panel); }; go.Start(); }
             if (Array.IndexOf(a, "--test-moving") is >= 0 and var tm) { var go = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) }; go.Tick += (_, _) => { go.Stop(); TestMoving(a[tm + 1]); }; go.Start(); }
-            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Array.IndexOf(a, "--photo-after") is >= 0 and var pa && pa + 1 < a.Length ? int.Parse(a[pa + 1]) : 4) };
             t.Tick += (_, _) =>
             {
                 var d = new DrawingVisual();
                 using (var x = d.RenderOpen()) { var z = new Rect(0, 0, body.ActualWidth + 36, body.ActualHeight + 32); x.DrawRectangle(panel.Background, null, z); x.DrawRectangle(new VisualBrush(body), null, new Rect(18, 16, body.ActualWidth, body.ActualHeight)); }
                 var b = new RenderTargetBitmap((int)(body.ActualWidth + 36) * 2, (int)(body.ActualHeight + 32) * 2, 192, 192, PixelFormats.Pbgra32); b.Render(d);
                 var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b));
-                using (var o = File.Create(a[1])) e.Save(o);
+                using (var o = File.Create(a[1])) e.Save(o); if (Array.IndexOf(a, "--foe-photos") is >= 0 and var fp && fp + 1 < a.Length) FoePhotos(a[fp + 1]);
                 Quit();
             };
             t.Start();
@@ -872,7 +874,7 @@ public partial class App : Application
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition());
-        Grid.SetColumn(topBar, 1); root.Children.Add(topBar); Grid.SetRow(layers, 1); AskOnOpening(root);
+        Grid.SetColumn(topBar, 1); root.Children.Add(topBar); Grid.SetRow(layers, 1); if (!Environment.GetCommandLineArgs().Contains("--photo")) AskOnOpening(root);
         var side = new Border { Background = Hex("#0B0C0E"), BorderBrush = Hex("#1F2024"), BorderThickness = new Thickness(0, 0, 1, 0), Child = nav, MinWidth = 200 };
         Grid.SetRowSpan(side, 2); root.Children.Add(side); Grid.SetColumn(layers, 1); root.Children.Add(layers);
         Open(Math.Clamp(page, 0, pages.Length - 1));
@@ -1560,6 +1562,8 @@ public partial class App : Application
         var list = new StackPanel { MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left };
         list.Children.Add(Heading(T("Jefes y mecánicas", "Bosses and mechanics")));
         list.Children.Add(new TextBlock { Text = T("Apaga lo que no quieras ver. Lo que te mató siempre se muestra.", "Turn off what you do not want to see. What killed you is always shown."), FontSize = 12.5, Foreground = Hex("#9A9EA6"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
+        var marks = new CheckBox { IsChecked = Mechanics.IsOn(TeamMark.Key), Margin = new Thickness(2, 0, 0, 4), Content = new TextBlock { Text = T("Mostrar en el mapa las marcas del grupo (números del piso y símbolos)", "Show the group's marks on the map (ground numbers and symbols)"), FontSize = 13, TextWrapping = TextWrapping.Wrap } };
+        marks.Click += (_, _) => Mechanics.Set(TeamMark.Key, marks.IsChecked == true); list.Children.Add(marks);
         foreach (var place in Mechanics.All)
         {
             list.Children.Add(new TextBlock { Text = place.Name.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Soft), Margin = new Thickness(2, 12, 0, 8) });
@@ -1688,7 +1692,7 @@ public partial class App : Application
             : !capture.GameRunning ? (T("Abre el juego", "Open the game"), T("El mapa se activa solo.", "The map turns on by itself."))
             : capture.WithoutNpcap && noData > 40 ? (T("Windows no permite leer el juego", "Windows does not allow reading the game"), T("El modo sin Npcap no funciona en esta PC. Instala Npcap y vuelve a abrir la app.", "The mode without Npcap does not work on this PC. Install Npcap and reopen the app."))
             : !world.Reading ? (T("Juego detectado", "Game detected"), T("Esperando datos. Si no cambia, muévete, cambia de mapa o elige otra red.", "Waiting for data. If nothing changes, move around, change maps or pick another network."))
-            : v != null ? (T("Mostrando el camino", "Showing the way"), Localize(v.Room) + ".")
+            : v != null && v.Room == World.MarksRoom ? (T("Mostrando las marcas del grupo", "Showing the group's marks"), T("En el mapa.", "On the map.")) : v != null ? (T("Mostrando el camino", "Showing the way"), Localize(v.Room) + ".")
             : World.IsRaid(world.Scene) ? (T("Estás en la raid", "You are in the raid"), T("Por ahora hay avisos para Lampsis: Polar Night y para Lampsis en Nightmare.", "For now there are alerts for Lampsis: Polar Night and for Lampsis in Nightmare."))
             : World.IsDungeon(world.Scene) ? (T("Estás en la mazmorra", "You are in the dungeon"), T("El mapa aparece en las salas que lo necesitan y en la pelea final.", "The map appears in the rooms that need it and in the final fight."))
             : world.Scene == null ? (T("Listo", "Ready"), T("Si ya estás en la mazmorra del Nappo, el mapa aparece desde la próxima sala. Si no, aparece solo cuando entres.", "If you are already in the Nappo dungeon, the map appears from the next room on. Otherwise it appears by itself when you enter."))
@@ -1720,16 +1724,19 @@ public partial class App : Application
     }
 
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr min, IntPtr max);
-    bool trimmed;
+    bool trimmed; long leftAt;
     /// <summary>
-    /// While the settings window is closed or minimized, once: the memory only it used goes back to Windows.
+    /// While the settings window is closed, minimized or left open behind the game, once: the memory only it used goes back to Windows.
     /// The panels over the game keep what they use; what comes back later is read again from disk, little by little.
     /// </summary>
     void TrimWhenAway(int n)
     {
-        bool away = MainWindow == null || !MainWindow.IsVisible || MainWindow.WindowState == WindowState.Minimized;
-        if (!away || moving) { trimmed = false; return; }
-        if (trimmed || n % 300 != 150) return; // about 10 s after it was left
+        if (n % 15 != 0) return;
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint front); // not IsActive: a window opened while the game is in front believes it is active
+        bool away = MainWindow == null || !MainWindow.IsVisible || MainWindow.WindowState == WindowState.Minimized || front != Environment.ProcessId;
+        if (!away || moving) { trimmed = false; leftAt = 0; return; }
+        if (leftAt == 0) leftAt = Environment.TickCount64;
+        if (trimmed || Environment.TickCount64 - leftAt < 10_000) return;
         trimmed = true;
         System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(2, GCCollectionMode.Forced, true, true);
@@ -2017,7 +2024,7 @@ static class Replay
     public static void Execute(string[] a) // --replay X.pcap folder
     {
         string saveTo = Array.IndexOf(a, "--save-fights") is >= 0 and var sf && sf + 1 < a.Length ? a[sf + 1] : null; // test: save the fights there, as the app would
-        bool meterOnly = a.Contains("--meter"); string meterOut = meterOnly && a.Length > 3 ? a[3] : "."; if (meterOnly) a = a.Take(2).ToArray(); // test: only the damage meter, written to meter.txt
+        bool meterOnly = a.Contains("--meter"); string meterOut = meterOnly && a.Length > 3 ? a[3] : "."; if (a.Contains("--keep-players")) World.KeepPlayers = true; if (meterOnly) a = a.Take(2).ToArray(); // test: only the damage meter, written to meter.txt
         var m = new World(); var c = new Capture(m); var s = new StringWriter();
         if (Array.IndexOf(a, "--people") is >= 0 and var w0 && w0 + 1 < a.Length) m.People = File.ReadAllText(a[w0 + 1]);
         string previous = null; double t0 = 0; int n = 0, k = 0;
@@ -2039,6 +2046,7 @@ static class Replay
         string arrowsTo = null, arrowsSaid = null; double arrowsAt = 0; int arrowsLast = 0; if (Array.IndexOf(args, "--arrows") is >= 0 and var ar && ar + 2 < args.Length) { World.Pretend = long.Parse(args[ar + 1]); arrowsTo = args[ar + 2]; }
         // test: --window 1050,1070 draws only between those seconds of the recording, twice a second at most, and names each picture by its second
         var window = Array.IndexOf(args, "--window") is >= 0 and var wi && wi + 1 < args.Length ? args[wi + 1].Split(',').Select(double.Parse).ToArray() : null; double drawnAt = 0;
+        string marksSaid = null;
         bool Draws(double t) => window == null || t - t0 >= window[0] && t - t0 <= window[1];
         void Observe(double t)
         {
@@ -2051,6 +2059,7 @@ static class Replay
                 double back = buffs.Where(x => x.Id == TrackPanel.ArrowsBack).Select(x => x.Ends - t).DefaultIfEmpty(0).Max(); string say = back > 0 ? $"count {arrowsLast}, coming back" : $"count {arrowsLast}, ready";
                 if (say != arrowsSaid) { arrowsSaid = say; File.AppendAllText(arrowsTo, FormattableString.Invariant($"{t - first:0.0} {say} {back:0.0}\n")); }
             }
+            if (args.Contains("--marks") && m.MarksSaid is var said && said != marksSaid) { marksSaid = said; Console.WriteLine($"{t - first:0.0} {said}"); File.AppendAllText(Path.Combine(a[2], "marks.txt"), $"{t - first:0.0} {said}\n"); } // test
             if (pace != null) m.ReadMeter(x => { if (x.Now is { Ended: false } pf && pf.Total(Meter.All) > 0 && t - paceAt >= .2) { paceAt = t; pace.WriteLine(FormattableString.Invariant($"{pf.Start:0.00};{t - pf.Start:0.00};{t - pf.Last:0.00};{pf.Seconds(Meter.All, t):0.00};{pf.Total(Meter.All)};{pf.Idle:0.00};{pf.People.Count}")); } return 0; }); // test: the live clock of the fight, five times a second
             if (reenterAt > 0 && t - first > reenterAt) { reenterAt = 0; foreach (var (method, data) in World.Entering.ToList()) m.HandleMessage(method, data); } // test: --reenter <second>, as when the connection drops
             if (fallen != null) m.ReadMeter(x => { if (x.Now is { } nf) foreach (var p in nf.People.Values) { bool on = m.IsFallen(nf, p); if (p.StruckAt > struckNow.GetValueOrDefault(p.Uuid)) { struckNow[p.Uuid] = p.StruckAt; if (on && fallenNow.GetValueOrDefault(p.Uuid)) fallen.WriteLine($"{t - first:0.0} HIT WHILE GRAY {p.Name} {p.Uuid} | since {t - fallenAt.GetValueOrDefault(p.Uuid):0.0}"); else struckLit++; } if (fallenNow.GetValueOrDefault(p.Uuid) == on) continue; fallenNow[p.Uuid] = on; fallenAt[p.Uuid] = t; fallen.WriteLine($"{t - first:0.0} {(on ? "GRAY " : "color")} {p.Name} {p.Uuid} | {m.StateOf(p.Uuid)} | down {p.Down} deaths {p.Deaths} ended {nf.Ended}"); } return 0; });

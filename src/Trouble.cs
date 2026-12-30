@@ -114,6 +114,7 @@ public static class Trouble
 
     static string FileOf(DateTime when) => Path.Combine(MeterHistory.Folder, "informes", when.ToString("yyyy-MM-dd_HHmmss", CultureInfo.InvariantCulture) + ".txt");
     public static void Save(DateTime when, string report) { try { string file = FileOf(when); Directory.CreateDirectory(Path.GetDirectoryName(file)); for (int i = 2; File.Exists(file); i++) file = FileOf(when)[..^4] + $"-{i}.txt"; File.WriteAllText(file, report); } catch { } } // no room or no permission: the fight itself is kept apart
+    public static void Forget(DateTime when) { try { File.Delete(FileOf(when)); } catch { } }
     /// <summary>The report of a saved fight; null when it has none (saved by an earlier version).</summary>
     public static string Load(DateTime when) { try { string file = FileOf(when); return File.Exists(file) ? File.ReadAllText(file) : null; } catch { return null; } }
     public static bool IsOdd(string report) => report != null && !report.StartsWith("Nada raro") && !report.StartsWith("Nothing odd");

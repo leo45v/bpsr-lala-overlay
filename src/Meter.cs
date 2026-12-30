@@ -50,6 +50,8 @@ public sealed class Meter
         public bool Own;
         /// <summary>Their talents, as last seen when the fight ended (null: not known).</summary>
         public LalaOverlay.Talents.Seen Talents;
+        /// <summary>What they wore and the imagines they carried when the fight ended (null: not known, as in the fights saved before this was kept).</summary>
+        public (int Slot, int Id, int Level, bool More)[] Worn; public (int Id, int Tier, long Damage)[] Carried;
         /// <summary>A dummy test was made of them: their hits are kept, whatever their class.</summary>
         public bool Tested;
         /// <summary>Each hit: of your own character, and of others only for the classes in <see cref="Charges.Knows"/>; in memory only while the fight is recent.</summary>
@@ -105,6 +107,8 @@ public sealed class Meter
         public readonly List<(float T, int Skill)> Casts = new();
         /// <summary>Damage dealt in each second of the fight, for the graph.</summary>
         public readonly List<long> PerSecond = new();
+        /// <summary>What they did to each kind of enemy.</summary>
+        public readonly Dictionary<int, FoeShare> Against = new();
         /// <summary>Healing done and damage taken in each second.</summary>
         public readonly List<long> HealPer = new(), TakenPer = new();
         /// <summary>Seconds of the fight when this player got up again.</summary>
@@ -135,7 +139,7 @@ public sealed class Meter
             }
         }
         internal Left LastLeft;
-        internal void Struck(in Blow b) { Recent.Enqueue(b); while (Recent.Count > 14 || Recent.Count > 0 && b.At - Recent.Peek().At > 12) Recent.Dequeue(); }
+        internal void Struck(in Blow b) { Recent.Enqueue(b); while (Recent.Count > 24 || Recent.Count > 0 && b.At - Recent.Peek().At > 12) Recent.Dequeue(); }
         readonly Dictionary<int, double> lastOf = new();
         internal Skill Of(Dictionary<int, Skill> where, int id, bool buff) { if (!where.TryGetValue(id, out var s)) where[id] = s = new Skill { Id = id, Buff = buff }; return s; }
         /// <summary>A new use of a skill: its first hit after a short pause. Kept for the rotation.</summary>
@@ -156,7 +160,22 @@ public sealed class Meter
     /// <summary>Whose the blow was: the area came out on their spot, or under the boss they held, the stack was on them, or the strike was aimed at them.</summary>
     public enum Whose { Area, UnderBoss, Stack, Aimed }
     public readonly record struct Left(string Name, Whose How);
-    public sealed class Fall { public double At; public Blow[] Blows = Array.Empty<Blow>(); public Left By; }
+    public sealed class Fall
+    {
+        public double At; public Blow[] Blows = Array.Empty<Blow>(); public Left By;
+        /// <summary>What killed them is not among the blows: after the last one they were healed and still had life.</summary>
+        public bool Unseen => Blows.Length > 0 && Blows[^1] is { Heal: true, Life: > .02 };
+    }
+    /// <summary>Killed at once by a mechanic: with most of their life left, a moment after surviving a hit just like the last one, and all they took would not kill anybody.
+    /// Of 1609 saved deaths very few are: two big hits at the same moment look the same if only the last one is looked at.</summary>
+    public static bool AtOnce(Fall x)
+    {
+        if (x.Blows.Length == 0 || x.Blows[^1] is not { Heal: false, Life: > .5 } last || x.Blows.Where(b => !b.Heal).Sum(b => b.Amount) > 150_000) return false;
+        long close = x.Blows.Where(b => !b.Heal && last.At - b.At < .6).Sum(b => b.Amount);
+        return x.Blows.Any(b => !b.Heal && last.At - b.At >= .6 && b.Amount >= close * .8 && b.Life >= 0 && b.Life <= last.Life + .02);
+    }
+    /// <summary>In <see cref="Blow.By"/>: the player did it to themselves (an effect of theirs that costs life).</summary>
+    public const int Self = -1;
     public sealed class BuffTime { public double Seconds, Stacks; public int Times, Most; internal int Look = -9; }
     public sealed class Imagine { public int Id, Tier = -1; public double Used = double.MinValue, LastHit = double.MinValue, Ready; public long Damage; public bool Exact; }
 
@@ -187,6 +206,8 @@ public sealed class Meter
         public readonly double[] From = { double.NaN, double.NaN, double.NaN }, To = new double[3];
         public readonly Dictionary<long, Fighter> People = new();
         public readonly Dictionary<long, (int Id, int Kind, long Damage)> Targets = new();
+        /// <summary>Each kind of enemy: what it is and the damage on it.</summary>
+        public readonly Dictionary<int, FoeTime> FoeTimes = new();
         /// <summary>The team was a raid (more than one group).</summary>
         public bool Raid;
         /// <summary>The boss's life (0..1) each <see cref="Step"/> seconds, -1 where it was not seen; and the skills monsters hit players with: whose, how many hits, and when each use began.</summary>
@@ -712,6 +733,8 @@ public sealed class Meter
             if (h.Killed) { g.Kills++; if (kind == 2) { fell = true; fight.Fallen.Add(h.Target); } if (kind > 0) Trouble.Note(fight, t, T("Cae ", "Falls: ") + MonsterName(h.TargetId)); }
             TakeRoles(h.Attacker, g, fight); g.Used(h.Skill, t, fight.Start);
             int sec = (int)(t - fight.Start); if (sec < 3600) { while (g.PerSecond.Count <= sec) g.PerSecond.Add(0); g.PerSecond[sec] += h.Value; }
+            if (!fight.FoeTimes.TryGetValue(h.TargetId, out var ft)) fight.FoeTimes[h.TargetId] = ft = new FoeTime(); ft.Kind = Math.Max(ft.Kind, kind); ft.Damage += h.Value;
+            if (!g.Against.TryGetValue(h.TargetId, out var on)) g.Against[h.TargetId] = on = new FoeShare(); on.Hit(t, sec, h.Skill, h.Buff, h.Value, h.Crit, h.Lucky, h.LuckyOnly);
             bool passive = imagine < 0; imagine = Math.Abs(imagine);
             if (imagine != 0 && Imagines.ContainsKey(imagine))
             {
@@ -731,6 +754,14 @@ public sealed class Meter
             // A boss fell: with another one still alive (two bosses together) the fight goes on with that one; if not, what comes after is another fight.
             if (fell) { long next = OtherBoss(fight); if (next != 0) fight.BossUuid = next; else { if (fight.BossUuid == 0) fight.BossUuid = h.Target; fight.FellAt = t; fight.EndsAt = t + (unnamed.Contains(h.TargetId) ? PhasePause : 1.5); } } // one the table does not know may come back for another phase
             Version++; return;
+        }
+        if (fromPlayer && !h.Heal && h.TargetIsPlayer) // an effect of their own that costs life, once a second: without it they seem to die of nothing
+        {
+            if (Now == null || Now.Ended) return; long lost = h.HpLoss + h.ShieldLoss; if (lost <= 0 && !h.Killed) return;
+            var f = Person(Now, h.Target, who); f.Taken += lost; f.TakenHits++; f.TakenMax = Math.Max(f.TakenMax, lost); f.Shield += h.ShieldLoss;
+            var wound = f.Of(f.Wounds, h.Skill, h.Buff); wound.Taken += lost; wound.Hits++; wound.Max = Math.Max(wound.Max, lost); Put(f.TakenPer, t - Now.Start, lost);
+            f.Struck(new(t - Now.Start, h.Skill, h.Buff, h.Attacker == h.Target ? Self : 0, lost, false, Life(h.Target))); f.LastLeft = default;
+            if (h.Killed) Fell(h.Target, t); Version++; return;
         }
         if (!fromPlayer && !h.Heal && h.TargetIsPlayer)
         {

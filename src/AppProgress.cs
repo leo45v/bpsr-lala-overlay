@@ -48,7 +48,7 @@ public partial class App
         {
             string name = string.IsNullOrEmpty(p.Name) ? "?" : p.Name;
             if (p.Damage[0] > 0 || p.Heal > 0) pull.People.Add((name, p.Uuid == -1, p.Class, p.Damage[0], p.Heal, p.Deaths));
-            foreach (var x in p.Falls) { var last = x.Blows.LastOrDefault(b => !b.Heal); pull.Falls.Add((x.At, name, p.Uuid == -1, last.Skill, last.Buff)); }
+            foreach (var x in p.Falls) { var last = x.Blows.LastOrDefault(b => !b.Heal); pull.Falls.Add((x.At, name, p.Uuid == -1, x.Unseen ? 0 : last.Skill, last.Buff)); }
         }
         return pull;
     }
@@ -84,23 +84,6 @@ public partial class App
     void OpenNight(DateTime when, Action again) { histNight = NightOf(when); nightPlaces.Clear(); again(); }
 
     // ───────────── Progress on a boss ─────────────
-
-    /// <summary>The bosses fought, the latest first: how many pulls each took and how close they got.</summary>
-    void ProgressList(StackPanel body, List<MeterHistory.Entry> all, Action again)
-    {
-        var bosses = all.Where(IsPull).GroupBy(e => (e.Scene, e.Boss)).OrderByDescending(g => g.Max(e => e.When)).Take(100).ToList();
-        if (bosses.Count == 0) { body.Children.Add(Empty(T("Todavía no hay combates contra jefes guardados.", "No boss fights saved yet."))); return; }
-        foreach (var b in bosses)
-        {
-            var (place, dif, _) = Place(b.Key.Scene, SameMaster(b)); int kills = b.Count(e => e.Killed == 1); var g = Cols(0, 150, 90, 110);
-            var left = new StackPanel(); left.Children.Add(Txt(b.Key.Boss, 13.5, bold: true)); left.Children.Add(Txt(place + (dif != "" ? " " + dif : "") + "  ·  " + Day(b.Max(e => e.When)), 11, Styles.Soft)); g.Children.Add(left);
-            var chip = ProgressChip(b.OrderBy(e => e.When).ThenBy(e => e.Offset).ToList()); chip.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(chip, 1); g.Children.Add(chip);
-            void Col(int i, string a, string under, string color = null) { var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; s.Children.Add(Txt(a, 13, color, true, TextAlignment.Right)); s.Children.Add(Txt(under, 10.5, Styles.Soft, align: TextAlignment.Right)); Grid.SetColumn(s, i); g.Children.Add(s); }
-            Col(2, b.Count().ToString(), b.Count() == 1 ? "pull" : "pulls");
-            double mine = b.Max(MyDps); Col(3, mine > 0 ? MeterLook.Short(mine) : "–", T("tu mejor DPS", "your best DPS"), Styles.Accent);
-            var key = b.Key; body.Children.Add(Clickable(g, () => { histBoss = key; again(); }));
-        }
-    }
 
     static double LeastLife(IEnumerable<MeterHistory.Entry> l) => l.Where(e => e.Killed != 1 && e.Life >= 0).Select(e => e.Life).DefaultIfEmpty(1).Min();
 

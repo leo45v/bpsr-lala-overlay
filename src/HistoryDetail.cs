@@ -23,6 +23,7 @@ public static partial class MeterHistory
     {
         s.Append("@|").Append(n).Append('|').Append(N(p.Watched)).Append('|').Append(N(p.Blind)).Append('\n');
         if (p.Talents != null) s.Append("n|").Append(Talents.Write(p.Talents)).Append('\n');
+        if (p.Worn != null || p.Carried != null) s.Append("E|").Append(string.Join(',', (p.Worn ?? Array.Empty<(int, int, int, bool)>()).Select(g => $"{g.Item1}:{g.Item2}:{g.Item3}{(g.Item4 ? ":1" : "")}"))).Append('|').Append(string.Join(',', (p.Carried ?? Array.Empty<(int, int, long)>()).Select(i => $"{i.Item1}:{i.Item2}:{i.Item3}"))).Append('\n');
         Series(s, 'h', p.HealPer); Series(s, 't', p.TakenPer);
         foreach (var k in p.Wounds.Values.Where(k => k.Taken > 0).OrderByDescending(k => k.Taken).Take(20)) s.Append("w|").Append(k.Id).Append('|').Append(k.Buff ? 1 : 0).Append('|').Append(k.Taken).Append('|').Append(k.Hits).Append('|').Append(k.Max).Append('\n');
         foreach (var g in p.Casts.GroupBy(c => c.Skill))
@@ -127,7 +128,12 @@ public static partial class MeterHistory
             {
                 case "@": int n = (int)L(x[1]); p = n >= 0 && n < people.Count ? people[n] : null; if (p != null) p.Both = -1; if (p != null && x.Length > 2) { p.Watched = D(x[2]); p.Blind = x.Length > 3 ? D(x[3]) : p.Power == 0 ? p.Watched : 0; } break; // earlier versions did not note it: without the power, they were not seen coming
                 case "n" when p != null && x.Length > 3: p.Talents = Talents.Parse(p.Name, x[1], x[2], x[3]); break;
+                case "E" when p != null && x.Length > 2:
+                    p.Worn = x[1] == "" ? null : x[1].Split(',').Select(q => q.Split(':')).Where(q => q.Length > 2).Select(q => ((int)L(q[0]), (int)L(q[1]), (int)L(q[2]), q.Length > 3)).ToArray();
+                    foreach (var q in x[2].Split(',').Select(q => q.Split(':')).Where(q => q.Length > 2)) p.Imagines[(int)L(q[0])] = new Meter.Imagine { Id = (int)L(q[0]), Tier = (int)L(q[1]), Damage = L(q[2]) };
+                    break;
                 case "e" when p != null: { long at = 0; foreach (var t in x[1].Split(',')) { var z = t.Split(':'); if (z.Length < 2) continue; at += L(z[0]); p.Extras.Add((at / 10f, (int)L(z[1]))); } break; }
+                case "A" or "B": ReadFoe(x, f, p); break;
                 case "x" when p != null: p.Both = L(x[1]); break;
                 case "b": for (int i = 1; i < x.Length; i++) f.BossCurve.Add(x[i] == "" ? -1 : (float)D(x[i])); break;
                 case "g": for (int i = 1; i < x.Length; i++) f.BreakCurve.Add(x[i] == "" ? -1 : (float)D(x[i])); break;
@@ -187,6 +193,7 @@ public static partial class MeterHistory
             }
         }
         foreach (var q in people) if (q.Log.Count > 0) { var sorted = q.Log.OrderBy(h => h.At).ToList(); q.Log.Clear(); q.Log.AddRange(sorted); if (q.Both < 0) q.Both = q.Log.Count(h => (h.Flags & 7) == 3); }
+        FillMain(f, people);
         f.BossCasts.Sort((a, b) => a.T.CompareTo(b.T));
         foreach (var q in people) q.Casts.Sort((a, b) => a.T.CompareTo(b.T));
     }

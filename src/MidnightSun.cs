@@ -64,8 +64,42 @@ public partial class World
     }
 
     // The buff that says somebody took an orb: the one they stand on.
-    const int NsTaken = 829613; readonly HashSet<int> orbsTaken = new();
-    void TookOrb(Entity e) { if (e.HasPosition && OrbSpots.Any(s => Math.Abs(s.X - e.X) < 6 && Math.Abs(s.Z - e.Z) < 6)) orbsTaken.Add(OrbNumber(e)); }
+    // The light first strikes whoever stands there and throws them up; the orb is theirs 1.7 to 1.9 s later. Both times it struck and the orb was not
+    // taken, the player had not been thrown. The boss counts them itself: a stack for each orb and, with the fifth, another buff the game calls "done right".
+    const int NsTaken = 829613, NsStruck = 829616, NsOrbsDone = 829646; const double OrbTaking = 2.6, SecondChance = 3.8, OrbResult = 14;
+    readonly HashSet<int> orbsTaken = new(); readonly Dictionary<int, string> orbTakers = new(); readonly Dictionary<int, (string Who, double T)> orbStruck = new();
+    static bool OnOrb(Entity e) => e.HasPosition && OrbSpots.Any(s => Math.Abs(s.X - e.X) < 6 && Math.Abs(s.Z - e.Z) < 6);
+    string OrbName(Entity e) => e.Uuid == me ? T("Tú", "You") : string.IsNullOrEmpty(e.Label) ? "?" : e.Label;
+    void TookOrb(Entity e) { if (OnOrb(e)) { orbsTaken.Add(OrbNumber(e)); orbTakers[OrbNumber(e)] = OrbName(e); } }
+    void StruckOnOrb(Entity e) { if (OnOrb(e)) orbStruck[OrbNumber(e)] = (OrbName(e), Clock()); }
+
+    // The five orbs one by one, and how it ended. It stays a while after the last hit, which is when there is time to look.
+    List<PartyRow> OrbRows(Entity boss, double t, List<TimerBar> bars)
+    {
+        var rows = new List<PartyRow>(); double orbs = SinceCast(NsOrbs), sky = SinceCast(NsSky); bool closing = sky < orbs;
+        if (orbs > 60 || closing && sky > SkyLands + OrbResult) return rows;
+        bool done = boss.Buffs.ContainsValue(NsOrbsDone) || orbsTaken.Count == 5, over = closing && sky > SkyLands; var missing = new List<int>();
+        for (int n = 1; n <= 5; n++)
+        {
+            if (orbsTaken.Contains(n)) { rows.Add(new(n + " · " + orbTakers.GetValueOrDefault(n, "?"), T("Tomado", "Taken"), IconKind.Orbs, Tone.Good, Mine: orbTakers.GetValueOrDefault(n) == T("Tú", "You"))); continue; }
+            var o = entities.Values.FirstOrDefault(e => e.Id == NsOrb && e.HasPosition && OrbNumber(e) == n);
+            double lit = o != null && o.Applied.TryGetValue(NsOrbTurn, out double at) && at > t - orbs ? t - at : -1;
+            var on = o == null ? null : entities.Where(x => IsPlayer(x.Key) && x.Value.HasPosition && x.Value.State != Dead).Select(x => x.Value).Where(x => (x.X - o.X) * (x.X - o.X) + (x.Z - o.Z) * (x.Z - o.Z) < OrbNear * OrbNear).MinBy(x => (x.X - o.X) * (x.X - o.X) + (x.Z - o.Z) * (x.Z - o.Z));
+            bool struck = orbStruck.TryGetValue(n, out var hit), taking = struck && t - hit.T < OrbTaking, failed = !taking && (struck || lit > OrbStrikes + .8);
+            string here = on == null ? T("nadie", "nobody") : OrbName(on);
+            if (over) { rows.Add(new(n + " · " + (struck ? hit.Who : T("nadie", "nobody")), struck ? T("No lo tomó", "Did not take it") : T("Faltó", "Missed"), IconKind.Orbs, Tone.Danger)); missing.Add(n); }
+            else if (failed) { rows.Add(new(n + " · " + here, on == null ? T("Falta: ¡que entre uno!", "Missing: one in!") : T("Falló: ¡quédate!", "Failed: stay!"), IconKind.Orbs, Tone.Danger, Mine: on != null && on.Uuid == me)); missing.Add(n); }
+            else if (taking) rows.Add(new(n + " · " + hit.Who, T("Tomándolo", "Taking it"), IconKind.Orbs, Tone.Alert));
+            else if (lit >= 0) rows.Add(new(n + " · " + here, on == null ? T("¡Que entre uno!", "One player in!") : T("Le cae la luz", "Light coming"), IconKind.Orbs, on == null ? Tone.Danger : Tone.Alert, Math.Max(0, OrbStrikes - lit), Math.Clamp(1 - lit / OrbStrikes, 0, 1), on != null && on.Uuid == me));
+            else rows.Add(new(n + " · " + here, T("Espera su turno", "Waiting"), IconKind.Orbs, Tone.Alert, Fill: 0, Mine: on != null && on.Uuid == me));
+        }
+        string title = done ? T("Orbes · 5 de 5 · ¡bien hecho!", "Orbs · 5 of 5 · well done!") : over ? T($"Orbes · {orbsTaken.Count} de 5 · no salió", $"Orbs · {orbsTaken.Count} of 5 · failed") : T($"Orbes · {orbsTaken.Count} de 5", $"Orbs · {orbsTaken.Count} of 5");
+        for (int i = 0; i < rows.Count; i++) rows[i] = rows[i] with { Orbs = title };
+        // The result, large and where one is looking.
+        if (done && closing) bars.Add(new(T("Orbes: 5 de 5", "Orbs: 5 of 5"), 0, 1, Tone.Good, T("¡Bien hecho!", "Well done!"), true, IconKind.Orbs, 1));
+        else if (missing.Count > 0 && closing && sky > SecondChance) bars.Add(new((missing.Count == 1 ? over ? T("Faltó el orbe ", "Missed orb ") : T("Falta el orbe ", "Missing orb ") : over ? T("Faltaron los orbes ", "Missed orbs ") : T("Faltan los orbes ", "Missing orbs ")) + string.Join(", ", missing), 0, 1, Tone.Danger, over ? T($"Tomaron {orbsTaken.Count} de 5", $"{orbsTaken.Count} of 5 taken") : T("Aún se puede: ¡que entre uno!", "Still possible: one player in!"), true, IconKind.Orbs, 1));
+        return rows;
+    }
 
     // Opened in the middle of the fight the boss never appeared to us, and in Hard it shares most attacks: these are only seen in Nightmare.
     static readonly HashSet<int> OnlyNight = new() { 103505, 10350006, 10350020, NsCone, NsBlow, 10350037 };
@@ -104,7 +138,7 @@ public partial class World
 
     void OnNightSkill(long u, Entity e)
     {
-        if (e.Id == NightSun) { raidCasts[e.Using] = Clock(); FollowNight(e.Using); if (e.Using == NsOrbs) orbsTaken.Clear(); }
+        if (e.Id == NightSun) { raidCasts[e.Using] = Clock(); FollowNight(e.Using); if (e.Using == NsOrbs) { orbsTaken.Clear(); orbTakers.Clear(); orbStruck.Clear(); } }
         else if (Copies.ContainsKey(e.Id) && e.Using % 10 == 2) copyTurned[u] = Clock();
     }
 
@@ -220,10 +254,11 @@ public partial class World
             if (lit.Count == 0 && orbs < 2) bars.Add(new(T("Orbes: uno en cada punto", "Orbs: one on each point"), Math.Max(0, 2 - orbs), 2, Tone.Alert, T("Salen en orden, del 1 al 5", "They come in order, 1 to 5"), true, IconKind.Orbs));
             foreach (var o in lit)
             {
+                bool late = sky < orbs && sky > SecondChance; // from here on they all go together in one bar
                 double since = t - o.Applied[NsOrbTurn], left = (since < OrbStrikes ? OrbStrikes : OrbSoaked) - since; if (left <= 0) left = 0;
                 var on = entities.FirstOrDefault(x => IsPlayer(x.Key) && x.Value.HasPosition && x.Value.State != Dead && (x.Value.X - o.X) * (x.Value.X - o.X) + (x.Value.Z - o.Z) * (x.Value.Z - o.Z) < OrbNear * OrbNear).Value;
                 zones.Add(new(o.X, o.Z, OrbNear, false, true, on != null)); ms.Add(new(on != null ? MarkerKind.Good : MarkerKind.Bad, o.X, o.Z, OrbNumber(o).ToString(), false, true));
-                bars.Add(new(T("Orbe ", "Orb ") + OrbNumber(o) + " · " + (on == null ? T("nadie", "nobody") : on == p ? T("tú", "you") : NameOf(on)), left, OrbStrikes, on == null ? Tone.Danger : on == p ? Tone.Own : Tone.Good, on == null ? T("¡Que entre uno!", "One player in!") : on == p ? T("Quédate hasta tomarlo", "Stay until you take it") : null, on == null || on == p, IconKind.Orbs, left == 0 ? 1 : null));
+                if (!late) bars.Add(new(T("Orbe ", "Orb ") + OrbNumber(o) + " · " + (on == null ? T("nadie", "nobody") : on == p ? T("tú", "you") : NameOf(on)), left, OrbStrikes, on == null ? Tone.Danger : on == p ? Tone.Own : Tone.Good, on == null ? T("¡Que entre uno!", "One player in!") : on == p ? T("Quédate hasta tomarlo", "Stay until you take it") : null, on == null || on == p, IconKind.Orbs, left == 0 ? 1 : null));
             }
         }
         int hit = Array.FindIndex(OrbHits, x => x > orbs);
@@ -237,10 +272,11 @@ public partial class World
         else Coming(NsCollapse, 3.2, T("Adds: salen 3", "Adds: 3 coming"), Tone.Danger, T("Repártanse para matarlos", "Split up to kill them"), IconKind.Hit);
 
         foreach (var c in Teammates(p)) if (Held(c, NsCold) is < 0 or >= ColdLands) ms.Add(new(c.State == Dead ? MarkerKind.Bad : MarkerKind.Neutral, c.X, c.Z, "", false, true));
+        var orbRows = OrbRows(boss, t, bars);
         NightComing(bars, t);
         bars = bars.OrderBy(b => b.Fill != null ? 6 : b.Remaining).ToList();
         if (puddle || drop) bars.Insert(0, new(drop ? T("¡Estás en una zona marcada!", "You are in a marked area!") : T("¡Estás en un charco!", "You are in a puddle!"), 0, 1, Tone.Danger, T("Sal del círculo rojo", "Leave the red circle"), true, IconKind.Hit, 1));
-        return new(NightRoom, 0, 0, hasMe ? (p.X, p.Z) : null, ms, null, null, 38, Bars: bars, Zones: zones, AtRisk: risk, Lanes: lanes, Party: sharing.OrderBy(r => r.Left).ThenByDescending(r => r.Tone == Tone.Danger).ThenByDescending(r => r.Mine).ThenBy(r => r.Name).Concat(SinRows(p, t)).ToList());
+        return new(NightRoom, 0, 0, hasMe ? (p.X, p.Z) : null, ms, null, null, 38, Bars: bars, Zones: zones, AtRisk: risk, Lanes: lanes, Party: sharing.OrderBy(r => r.Left).ThenByDescending(r => r.Tone == Tone.Danger).ThenByDescending(r => r.Mine).ThenBy(r => r.Name).Concat(orbRows).Concat(SinRows(p, t)).ToList());
     }
 
     // The five always light up in this order, seen both times: west, south-west, south-east, north, east.

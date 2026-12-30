@@ -18,7 +18,7 @@ public static partial class MeterHistory
     /// <summary>A saved fight. Scene: where (0 unknown); Killed: 1 the boss died, 0 it did not, -1 no boss; Life: boss life at the end (-1 unknown).</summary>
     public record Entry(string File, long Offset, DateTime When, double Seconds, string Boss, long Total, double Dps, string Top)
     {
-        public bool Raid; public int Scene, Master, Killed = -1, Deaths, Players; public double Life = -1; public long MyDamage; public string MyName = "";
+        public bool Raid; public int Scene, Master, Killed = -1, Deaths, Players; public double Life = -1; public long MyDamage; public string MyName = "", Names = ""; // Names: everybody in it, in lower case, to search
         /// <summary>The share of the data that was missing (0: complete), since when and how many times.</summary>
         public double Missing, MissedFrom; public int Gaps;
     }
@@ -38,14 +38,14 @@ public static partial class MeterHistory
             s.Append("F|").Append(Format).Append('|').Append(f.When.ToString("s", Inv)).Append('|').Append(secs.ToString("0.0", Inv)).Append('|').Append(Clean(boss)).Append('|').Append(total)
              .Append('|').Append(f.Seconds(Meter.BossesAndElites, f.Last).ToString("0.0", Inv)).Append('|').Append(f.Seconds(Meter.Bosses, f.Last).ToString("0.0", Inv))
              .Append('|').Append(f.Scene ?? 0).Append('|').Append(f.BossUuid == 0 ? -1 : f.BossKilled ? 1 : 0).Append('|').Append(f.BossLife.ToString("0.####", Inv)).Append('|').Append(f.Raid ? 1 : 0).Append('|').Append(f.Incomplete ? f.Missing.ToString("0.####", Inv) : "0").Append('|').Append(f.MissedFrom.ToString("0.0", Inv)).Append('|').Append(f.Gaps).Append('|').Append(f.Master).Append('\n');
-            var more = new StringBuilder(); int nth = 0; // the rest, compressed in one line at the end
+            var more = new StringBuilder(); var foes = FoesKept(f); int nth = 0; // the rest, compressed in one line at the end
             foreach (var p in f.People.Values.Where(p => p.Damage[0] > 0 || p.Heal > 0 || p.Taken > 0).OrderByDescending(p => p.Damage[0]))
             {
                 s.Append("P|").Append(Clean(p.Name)).Append('|').Append(p.Class).Append('|').Append(p.Power).Append('|').Append(p.Damage[0]).Append('|').Append(p.Damage[1]).Append('|').Append(p.Damage[2])
                  .Append('|').Append(p.Heal).Append('|').Append(p.Taken).Append('|').Append(p.Deaths).Append('|').Append(p.Hits).Append('|').Append(p.Crits).Append('|').Append(p.Lucky).Append('|').Append(p.Max)
                  .Append('|').Append(p.Active.ToString("0.0", Inv)).Append('|').Append(p.Uuid == me ? 1 : 0).Append('|').Append(p.Mate ? 1 : 0)
                  .Append('|').Append(p.Group).Append('|').Append(p.TakenHits).Append('|').Append(p.TakenMax).Append('|').Append(p.TakenCrits).Append('|').Append(p.Blocks).Append('|').Append(p.Shield).Append('|').Append(p.Healed).Append('|').Append(p.Season).Append('\n');
-                Detail(more, p, nth, SaveHits(p, nth, secs)); nth++;
+                Detail(more, p, nth, SaveHits(p, nth, secs)); SaveAgainst(more, f, p, foes); nth++;
                 // Damage every 2 seconds, for the chart.
                 if (p.PerSecond.Count > 0)
                 {
@@ -57,7 +57,7 @@ public static partial class MeterHistory
                     s.Append("S|").Append(k.Id).Append('|').Append(k.Buff ? 1 : 0).Append('|').Append(k.Damage[0]).Append('|').Append(k.Damage[1]).Append('|').Append(k.Damage[2]).Append('|').Append(k.Heal)
                      .Append('|').Append(k.Hits).Append('|').Append(k.Crits).Append('|').Append(k.Lucky).Append('|').Append(k.Max).Append('\n');
             }
-            FightDetail(more, f);
+            FightDetail(more, f); SaveFoes(more, f, foes);
             s.Append("Z|").Append(Pack(more.ToString())).Append('\n').Append('\n');
             Directory.CreateDirectory(Folder);
             lock (writing) File.AppendAllText(Path.Combine(Folder, f.When.ToString("yyyy-MM-dd", Inv) + ".txt"), s.ToString());
@@ -95,7 +95,7 @@ public static partial class MeterHistory
                     }
                     else if (p[0] == "P" && open != null && p.Length > 1)
                     {
-                        top ??= p[1]; open.Players++;
+                        top ??= p[1]; open.Players++; open.Names += p[1].ToLowerInvariant() + "\n";
                         if (p.Length >= 17) { if (int.TryParse(p[9], out int dd)) open.Deaths += dd; if (p[15] == "1") { open.MyDamage = long.TryParse(p[4], out long md) ? md : 0; open.MyName = p[1]; } }
                     }
                 }
@@ -109,7 +109,7 @@ public static partial class MeterHistory
     }
 
     /// <summary>Reads one saved fight back, to look at it in the meter.</summary>
-    public static Meter.Fight Load(Entry e)
+    public static Meter.Fight Load(Entry e, bool light = false) // light: without the long line, which holds everything but the totals and the skills
     {
         try
         {
@@ -133,7 +133,7 @@ public static partial class MeterHistory
                     if (x.Length >= 25) p.Season = L(x[24]);
                     f.People[p.Uuid] = p; order.Add(p);
                 }
-                else if (x[0] == "Z" && x.Length > 1) ReadDetail(Unpack(x[1]), f, order);
+                else if (x[0] == "Z" && x.Length > 1) { if (light) continue; ReadDetail(Unpack(x[1]), f, order); }
                 else if (x[0] == "C" && p != null) { for (int i = 1; i < x.Length; i++) p.PerSecond.Add(L(x[i])); }
                 else if (x[0] == "S" && x.Length >= 11 && p != null)
                 {
@@ -146,6 +146,50 @@ public static partial class MeterHistory
             return f;
         }
         catch { return null; }
+    }
+
+    const string Hidden = "x1"; // a deleted fight: the same length as Format, so nothing else moves and it can be brought back
+    static string Bin => Path.Combine(Folder, "borradas"); // the days with deleted fights, to take them out of the disk
+    /// <summary>Deletes these fights (or brings them back). They leave the lists at once, and the disk the next time Lala opens (<see cref="Sweep"/>).</summary>
+    public static int Hide(IEnumerable<Entry> fights, bool back = false)
+    {
+        int done = 0; byte[] from = Encoding.ASCII.GetBytes("F|" + (back ? Hidden : Format) + "|"), to = Encoding.ASCII.GetBytes("F|" + (back ? Format : Hidden) + "|");
+        lock (writing)
+            foreach (var g in fights.GroupBy(e => e.File))
+                try
+                {
+                    if (!back) File.AppendAllText(Bin, Path.GetFileName(g.Key) + "\n"); // before: a day noted for nothing does no harm
+                    using var fs = new FileStream(g.Key, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite); var now = new byte[from.Length];
+                    foreach (var e in g) { fs.Position = e.Offset; if (fs.ReadAtLeast(now, now.Length, false) < now.Length || !now.SequenceEqual(from)) continue; fs.Position = e.Offset; fs.Write(to); done++; }
+                }
+                catch { }
+        return done;
+    }
+
+    /// <summary>On opening: takes the deleted fights out of the disk, with their reports. Each day is written apart first, so a failure leaves it as it was.</summary>
+    public static void Sweep()
+    {
+        lock (writing)
+            try
+            {
+                if (!File.Exists(Bin)) return;
+                foreach (string name in File.ReadAllLines(Bin).Distinct())
+                {
+                    string file = Path.Combine(Folder, name), fresh = file + ".nuevo"; if (name != Path.GetFileName(name) || !name.EndsWith(".txt") || !File.Exists(file)) continue;
+                    bool drop = false, any = false; var gone = new List<string>();
+                    using (var r = new StreamReader(file, Encoding.UTF8)) using (var w = new StreamWriter(fresh, false, new UTF8Encoding(false)) { NewLine = "\n" })
+                        for (string l; (l = r.ReadLine()) != null;)
+                        {
+                            if (l.StartsWith("F|", StringComparison.Ordinal)) { drop = l.StartsWith("F|" + Hidden + "|", StringComparison.Ordinal); if (drop) gone.Add(l.Split('|')[2]); else any = true; }
+                            if (!drop) w.WriteLine(l);
+                        }
+                    if (gone.Count == 0) { File.Delete(fresh); continue; }
+                    if (any) File.Move(fresh, file, true); else { File.Delete(fresh); File.Delete(file); }
+                    foreach (string s in gone) if (DateTime.TryParse(s, Inv, DateTimeStyles.None, out var when)) Trouble.Forget(when);
+                }
+                File.Delete(Bin);
+            }
+            catch { }
     }
 
     /// <summary>How much the saved fights take on disk.</summary>

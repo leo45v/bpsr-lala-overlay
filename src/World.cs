@@ -9,7 +9,7 @@ public record Zone(double X, double Z, double R, bool Mine, bool Live, bool Good
 /// <summary>Strip that something deadly will cross: from a point, along an angle.</summary>
 public record Lane(double X, double Z, double Angle, double Reach, double HalfWidth, Tone Tone, string Tag = null);
 public enum BlockCue { No, Hold, Now, GetReady, UseCd, Safe }
-public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, List<Marker> Markers, (double X, double Z)? Goal, List<(double X, double Z)> Route = null, double HalfSize = 32, double? Facing = null, double Climb = 0, string Alert = null, double Cooldown = 0, List<(double X, double Z)> Jumps = null, string Step = null, (double X, double Z, double R)? Danger = null, List<TimerBar> Bars = null, List<Zone> Zones = null, bool AtRisk = false, BlockCue BlockCue = BlockCue.No, string Progress = null, List<Lane> Lanes = null, List<(double X, double Z, double Angle)> Arrows = null, double Closing = 0, List<PartyRow> Party = null, string MeName = null, bool? Safe = null)
+public record View(string Room, double Cx, double Cz, (double X, double Z)? Me, List<Marker> Markers, (double X, double Z)? Goal, List<(double X, double Z)> Route = null, double HalfSize = 32, double? Facing = null, double Climb = 0, string Alert = null, double Cooldown = 0, List<(double X, double Z)> Jumps = null, string Step = null, (double X, double Z, double R)? Danger = null, List<TimerBar> Bars = null, List<Zone> Zones = null, bool AtRisk = false, BlockCue BlockCue = BlockCue.No, string Progress = null, List<Lane> Lanes = null, List<(double X, double Z, double Angle)> Arrows = null, double Closing = 0, List<PartyRow> Party = null, string MeName = null, bool? Safe = null, List<TeamMark> Marks = null)
 {
     /// <summary>Range of Search, measured in game: up to 2.48 m it always revealed and from 2.50 m on it never did.</summary>
     const double SearchRange = 2.45;
@@ -168,6 +168,7 @@ public partial class World
         lock (gate)
         {
             if (method == Protocol.LoadingStarts) { loadingSince = Clock(); return; }
+            if (method == Protocol.Marks) { OnMarks(d); return; } // empty when the last one is taken away
             if (method == Protocol.LoadingEnds) { loadingSince = double.NaN; return; }
             if (Entering != null && method is (3 or 6)) { if (method == 3) Entering.Clear(); Entering.Add((method, d.ToArray())); }
             if (method == 3) loadingSince = Clock(); else if (method == Protocol.Movement) loadingSince = double.NaN;
@@ -234,7 +235,7 @@ public partial class World
         var e = new Pb(d);
         while (e.Next()) if (e.Field == 1) { var c = new Pb(e.Payload); while (c.Next()) if (c.Field == 2) { ReadAttribute(c.Payload, out int id, out var v); if (id == 0x156) instance = (long)Pb.Varint(v); else if (id == 0x155) now = (int)Pb.Varint(v); } }
         lastScene = now; bool back = instance != 0 && instance == was && now != null && now == before;
-        KeepFood(); entities.Clear(); lost = null; scene = null; master = 0; ResetRaid();
+        if (!back) groundMarks.Clear(); KeepFood(); entities.Clear(); lost = null; scene = null; master = 0; ResetRaid();
         if (meter != null && !(back && meter.Reentered(Clock()))) { meter.End(); if (MeterClearsOnZone) meter.Clear(); }
         var r = new Pb(d);
         while (r.Next())
@@ -464,7 +465,7 @@ public partial class World
         if (Talents.Counts(id) && IsPlayer(e.Uuid)) { NoteNode(e, id); if (id == Sigils.LongFactor) longUlt[e.Uuid] = true; }
         if (tracking && id != 0 && e.Uuid == me) NoteMoon(e, instance, id);
         if (id != 0) { e.Buffs[instance] = id; e.Stacks[instance] = stacks; e.Applied[id] = Clock(); if (tracking) { if (IsPlayer(e.Uuid)) NoteSigils(e, id, stacks); (e.Timing ??= new())[instance] = (created, duration); Skew(created); buffsVersion++; NoteMine(e, instance, by); } if (marking) NoteMark(e, instance, id, by, created, duration); }
-        if (id == NsTaken) TookOrb(e); if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
+        if (id == NsTaken) TookOrb(e); else if (id == NsStruck) StruckOnOrb(e); if (id == Sin) e.SinCount++; else if (id == SinPunishment) e.SinCount = 0; // the punishment takes the stacks away (matches what the game shows) // Sin comes as a 0 s buff: each one is a stack
     }
 
     void OnOwnUpdate(ReadOnlySpan<byte> d)
@@ -594,7 +595,7 @@ public partial class World
     public View Look()
     {
         lock (gate) Advance();
-        lock (gate) return (BuildView() ?? AlertOnly()) is { } v ? v with { Bars = GuitarAlert() is { } g ? (v.Bars ?? new()).Prepend(g).ToList() : v.Bars, Facing = entities.TryGetValue(me, out var p) ? p.Facing : null, Cooldown = Math.Clamp(searchedAt + SearchCooldown - Clock(), 0, SearchCooldown) } : null;
+        lock (gate) return (BuildView() ?? AlertOnly() ?? LookMarks()) is { } v ? v with { Bars = GuitarAlert() is { } g ? (v.Bars ?? new()).Prepend(g).ToList() : v.Bars, Marks = Mechanics.IsOn(TeamMark.Key) ? MarksNow() : null, Facing = entities.TryGetValue(me, out var p) ? p.Facing : null, Cooldown = Math.Clamp(searchedAt + SearchCooldown - Clock(), 0, SearchCooldown) } : null;
     }
 
     // Even with nothing to draw, the guitar is still announced.

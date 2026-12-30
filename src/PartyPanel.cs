@@ -6,7 +6,7 @@ using static LalaOverlay.Language;
 namespace LalaOverlay;
 
 /// <summary>One line of the party panel: who carries what. Left counts down in seconds; Fill is the part of the bar that is full.</summary>
-public record PartyRow(string Name, string What, IconKind IconKind, Tone Tone, double? Left = null, double Fill = 1, bool Mine = false, bool Tank = false, bool Wheel = false, int Fallen = 0, string Stack = null);
+public record PartyRow(string Name, string What, IconKind IconKind, Tone Tone, double? Left = null, double Fill = 1, bool Mine = false, bool Tank = false, bool Wheel = false, int Fallen = 0, string Stack = null, string Orbs = null);
 
 /// <summary>Who in the party carries each mechanic.</summary>
 public class PartyPanel : FrameworkElement
@@ -27,7 +27,7 @@ public class PartyPanel : FrameworkElement
         InvalidateVisual();
     }
 
-    static int Section(PartyRow r) => r.Fallen > 0 ? r.Fallen - 3 : r.IconKind == IconKind.Dark ? 7 : r.IconKind == IconKind.Crystal ? 8 : r.Wheel ? 0 : r.Tank ? 4 : r.IconKind switch { IconKind.Slashes => 3, IconKind.Figure => 2, IconKind.Bomb => 5, _ => 1 };
+    static int Section(PartyRow r) => r.Orbs != null ? -3 : r.Fallen > 0 ? r.Fallen - 3 : r.IconKind == IconKind.Dark ? 7 : r.IconKind == IconKind.Crystal ? 8 : r.Wheel ? 0 : r.Tank ? 4 : r.IconKind switch { IconKind.Slashes => 3, IconKind.Figure => 2, IconKind.Bomb => 5, _ => 1 };
 
     static double Text(DrawingContext d, string s, double x, double y, double size, Brush c, double room, bool right = false)
     {
@@ -68,6 +68,7 @@ public class PartyPanel : FrameworkElement
                 int soonest = (int)Math.Ceiling(danger.Min(r => r.Left ?? 15));
                 Text(d, danger.Count > 1 ? T($"¡PELIGRO! {danger.Count} por explotar · {soonest} s", $"DANGER! {danger.Count} about to blow · {soonest} s") : T($"¡PELIGRO! Explota {danger[0].Name}", $"DANGER! {danger[0].Name} is about to blow"), 9, y + Title / 2, 13, Alarm, Wide - 18);
             }
+            else if (group.First().Orbs is { } orbs) Text(d, orbs, 9, y + Title / 2, 13, group.Any(r => r.Tone == Tone.Danger) ? Alarm : Gold, Wide - 18);
             else Text(d, group.Key switch { -2 => T("Lo que te mató", "What killed you"), -1 => T("Murieron por lo mismo", "Killed by the same thing"), 0 => T("Rueda de runas", "Rune wheel"), 1 => T("Pizza y lanza", "Pizza and spear"), 2 => T("Los sigue un clon", "Chased by a clone"), 5 => T("Orbes · ya comieron, no repetir", "Orbs · soaked, not again"), 8 => T("Ice Echo · cargas", "Ice Echo · stacks"), 7 => T("Sin · cargas y castigo", "Sin · stacks and punishment"), 3 => T("Espadas · explotan a 15, a 0 s o al saltar", "Swords · blow at 15, at 0 s or on a jump"), _ => "Tanks" }, 9, y + Title / 2, 12, Soft, Wide - 18); y += Title;
             foreach (var r in group)
             {

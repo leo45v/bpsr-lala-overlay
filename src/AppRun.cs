@@ -30,46 +30,12 @@ public partial class App
         {
             var (o, oc) = Outcome(f); double x = Math.Clamp(W * (f.When - r.From).TotalSeconds / all, 0, W - 3), w = Math.Clamp(W * f.Seconds / all, 3, W - x);
             var b = new Border { Width = w, Height = 18, CornerRadius = new CornerRadius(3), Cursor = Cursors.Hand, Background = f.Boss == "" ? Tint(Grey, 0x70) : Tint(oc, 0xD8), ToolTip = $"{(f.Boss == "" ? T("Combate", "Fight") : f.Boss)} · {f.When:HH:mm} · {MeterLook.Clock(f.Seconds)}" + (o is "" or "?" ? "" : " · " + o) };
-            b.MouseLeftButtonUp += (_, _) => { histFight = f; histOpen.Clear(); again(); };
+            b.MouseLeftButtonUp += (_, _) => { OpenFight(f); again(); };
             PutAt(c, b, x, 0);
         }
         PutAt(c, TimeAxis(all, W), 0, 22);
         page.Children.Add(Caption(T("La partida", "The run"), 6)); page.Children.Add(c);
         page.Children.Add(Colors3((T("Jefe muerto", "Boss killed"), Good), ("Wipe", Bad), (T("Otros combates", "Other fights"), Grey)));
-    }
-
-    /// <summary>A card per boss: how it ended, the three best and its pulls to open.</summary>
-    void BossCards(StackPanel page, List<(string Boss, List<MeterHistory.Entry> Pulls)> bosses, Func<MeterHistory.Entry, Meter.Fight> load, Action again)
-    {
-        if (bosses.Count == 0) return;
-        page.Children.Add(Caption(T("Jefes", "Bosses"), 16)); var cards = new UniformGrid { Columns = Math.Clamp(bosses.Count, 2, 3), Margin = new Thickness(0, 0, -8, 0) };
-        foreach (var (boss, pulls) in bosses)
-        {
-            var show = pulls.LastOrDefault(p => p.Killed == 1) ?? pulls[^1]; var (o, oc) = Outcome(show); int wipes = pulls.Count(p => p.Killed == 0); var s = new StackPanel();
-            var line = new DockPanel(); var name = Txt(boss, 14, bold: true); name.ToolTip = boss;
-            if (o is not ("" or "?")) { var ch = Chip(o, oc); ch.Margin = new Thickness(8, 1, 0, 0); DockPanel.SetDock(ch, Dock.Right); line.Children.Add(ch); }
-            line.Children.Add(name); s.Children.Add(line);
-            s.Children.Add(Txt($"{MeterLook.Clock(show.Seconds)}   ·   {pulls.Count} pull{(pulls.Count == 1 ? "" : "s")}" + (wipes > 0 ? $"   ·   {wipes} wipe{(wipes == 1 ? "" : "s")}" : ""), 11.5, Styles.Soft));
-            var tops = new StackPanel { Margin = new Thickness(0, 8, 0, 6), MinHeight = 60 };
-            if (load(show) is { } f)
-                foreach (var p in f.People.Values.Where(p => p.Damage[0] > 0).OrderByDescending(p => p.Damage[0]).Take(3))
-                { var g = Cols(24, 0, 70); g.Margin = new Thickness(0, 1, 0, 1); g.Children.Add(ClassPic(p.Class, 15)); Cells(g, false, (null, null), (p.Name, p.Uuid == -1 ? Styles.Accent : Styles.Ink), (MeterLook.Short(p.Damage[0] / Math.Max(1, show.Seconds)), null)); tops.Children.Add(g); }
-            s.Children.Add(tops);
-            var squares = new WrapPanel();
-            for (int i = 0; i < pulls.Count; i++)
-            {
-                var p = pulls[i]; var (po, pc) = Outcome(p);
-                var sq = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 5, 5), Cursor = Cursors.Hand, Background = Tint(pc, 0x33), BorderBrush = Hex(pc), BorderThickness = new Thickness(1.3),
-                    Child = new TextBlock { Text = (i + 1).ToString(), FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                    ToolTip = $"Pull {i + 1} · {MeterLook.Clock(p.Seconds)}" + (po is "" or "?" ? "" : " · " + po) + $" · {MeterLook.Short(p.Dps)} DPS" };
-                sq.MouseLeftButtonUp += (_, _) => { histFight = p; histOpen.Clear(); again(); };
-                squares.Children.Add(sq);
-            }
-            s.Children.Add(squares);
-            if (pulls.Any(IsPull)) { var link = (TextBlock)Link(T("Ver el progreso  ›", "See the progress  ›"), () => { histBoss = (pulls[0].Scene, boss); again(); }); link.HorizontalAlignment = HorizontalAlignment.Left; link.Margin = new Thickness(0, 2, 0, 4); s.Children.Add(link); }
-            cards.Children.Add(new Border { Child = s, Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(14, 10, 14, 8), CornerRadius = new CornerRadius(10), Background = Hex(Styles.Card), BorderBrush = Tint(oc, 0x90), BorderThickness = new Thickness(1) });
-        }
-        page.Children.Add(cards);
     }
 
     /// <summary>Everybody along the whole run, against bosses: their average, what they did on each boss killed, healing and deaths.</summary>
@@ -81,7 +47,7 @@ public partial class App
         var who = fights.SelectMany(f => f.L.People.Values.Where(p => p.Name != "").Select(p => (p, f.Secs))).GroupBy(x => Key(x.p))
             .Select(g => (Key: g.Key, Name: g.Last().p.Name, Class: g.Last().p.Class, Group: g.Max(x => x.p.Group), Dps: g.Sum(x => x.p.Damage[0]) / g.Sum(x => x.Secs), Heal: g.Sum(x => x.p.Heal), Dead: g.Sum(x => x.p.Deaths), Me: g.Last().p.Uuid == -1)).Where(x => x.Dps > 0 || x.Heal > 0).OrderByDescending(x => x.Dps).Take(24).ToList();
         if (who.Count == 0) return;
-        page.Children.Add(Caption(T("El grupo en toda la partida", "The group along the whole run"), 12));
+        page.Children.Add(Caption(T("El DPS de cada uno en cada jefe", "Everyone's DPS on each boss"), 12));
         var ws = new[] { 30.0, 0, 90 }.Concat(kills.Select(_ => kills.Count > 3 ? 95.0 : 118.0)).Concat(new[] { 84.0, 70 }).ToArray(); var head = Cols(ws); head.Margin = new Thickness(12, 0, 12, 4);
         // Bosses that share a long name keep only what tells them apart.
         string Short(string b) => b.Contains(": ") ? b[(b.IndexOf(": ") + 2)..] : b;

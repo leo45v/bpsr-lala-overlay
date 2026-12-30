@@ -8,12 +8,14 @@ namespace LalaOverlay;
 /// </summary>
 public partial class World
 {
-    const int VoidLines = 7009, BlackOrb = 7003, GoldOrb = 7005, VoidMiddle = 2150, VoidPuddle = 170252, VoidFloor = 170255, VoidStack = 881613, InMiddle = 881608, VoidShield = 881601,
+    const int VoidLines = 7009, VoidCross = 7008, BlackOrb = 7003, GoldOrb = 7005, VoidMiddle = 2150, VoidPuddle = 170252, VoidFloor = 170255, VoidStack = 881613, InMiddle = 881608, VoidShield = 881601,
         SplitMark = 881618, FloorMark = 881693, CrossedLine = 881638, DenvelCombo = 170101, DenvelCombo2 = 170201, Decimation = 170210;
     // The lines: eight, one each 45 degrees, new ones every 5 s, always aimed another way. Who was hit stood within .8 m of the middle of one.
-    const double LinesLand = 2.05, LinesEvery = 5, VoidLineReach = 26, VoidLineSide = 1, SplitLands = 6.9, FloorLands = 5.9, LineBlows = 1.6, ShieldLasts = 11, PuddleRadius = 4;
+    // Up to Master 15 it is another one: only four, in a cross, and they take twice as long (one run in Master 6; from 16 on there are more).
+    const double CrossLinesLand = 4, FirstCross = 6.1, LinesLand = 2.05, LinesEvery = 5, FirstLines = 8, VoidLineReach = 26, VoidLineSide = 1, SplitLands = 6.9, FloorLands = 5.9, LineBlows = 1.6, ShieldLasts = 11, PuddleRadius = 4;
     static readonly double[] ComboHits = { 1.4, 2.8, 3.7 }, ComboHits2 = { 1, 2.4, 3.9, 5.4 };
 
+    double linesAt = double.MinValue; // when the last ones came out: they are gone before the next ones
     static int StacksOf(Entity e, int buff) { foreach (var (i, id) in e.Buffs) if (id == buff) return e.Stacks.GetValueOrDefault(i, 1); return 0; }
 
     bool DenvelPhase(Entity p, Entity n, double t, List<TimerBar> bars, List<Marker> ms, List<Zone> zones, List<Lane> lanes)
@@ -33,23 +35,28 @@ public partial class World
             foreach (var o in entities.Values.Where(e => e.HasPosition && e.Id is BlackOrb or GoldOrb))
                 ms.Add(o.Id == GoldOrb ? new(MarkerKind.Good, o.X, o.Z, T("Dorada", "Golden"), true, true) : new(MarkerKind.Bad, o.X, o.Z, "", false, false));
         }
-        var lines = entities.Values.Where(e => e.Id == VoidLines && e.HasPosition && e.Facing != null).OrderByDescending(e => e.BornAt).FirstOrDefault();
+        var lines = entities.Values.Where(e => e.Id is VoidLines or VoidCross && e.HasPosition).OrderByDescending(e => e.BornAt).FirstOrDefault();
+        int rays = lines?.Id == VoidCross ? 4 : 8; double lands = lines?.Id == VoidCross ? CrossLinesLand : LinesLand;
         if (lines != null)
         {
-            double age = t - lines.BornAt;
-            if (age < LinesLand)
+            double age = t - lines.BornAt; linesAt = lines.BornAt;
+            if (age < lands)
             {
                 bool inside = false; double dx = p.X - lines.X, dz = p.Z - lines.Z;
-                for (int i = 0; i < 8; i++)
+                for (int i = 0; i < rays; i++)
                 {
-                    double g = (lines.Facing.Value + i * 45) % 360, a = g * Math.PI / 180, ahead = dx * Math.Sin(a) + dz * Math.Cos(a), side = Math.Abs(dx * Math.Cos(a) - dz * Math.Sin(a));
+                    double g = ((lines.Facing ?? 0) + i * 360 / rays) % 360, a = g * Math.PI / 180, ahead = dx * Math.Sin(a) + dz * Math.Cos(a), side = Math.Abs(dx * Math.Cos(a) - dz * Math.Sin(a));
                     bool mine = alive && middle != p && ahead > 0 && ahead < VoidLineReach && side < VoidLineSide + .3; inside |= mine;
                     lanes.Add(new(lines.X, lines.Z, g, VoidLineReach, VoidLineSide, mine ? Tone.Danger : Tone.Good));
                 }
                 risk |= inside;
-                bars.Add(new(T("Líneas", "Lines"), LinesLand - age, LinesLand, inside ? Tone.Danger : Tone.Good, inside ? T("¡Sal de la línea!", "Out of the line!") : T("Bien, entre líneas", "Good, between lines"), true, IconKind.Slashes));
+                bars.Add(new(T("Líneas", "Lines"), lands - age, lands, inside ? Tone.Danger : Tone.Good, inside ? T("¡Sal de la línea!", "Out of the line!") : T("Bien, entre líneas", "Good, between lines"), true, IconKind.Slashes));
             }
-            else if (phase && age < LinesEvery) bars.Add(new(T("Próximas líneas", "Next lines"), LinesEvery - age, LinesEvery - LinesLand, Tone.Alert, T("Cambian de lugar", "They move"), false, IconKind.Slashes));
+        }
+        if (phase && (lines == null || t - lines.BornAt >= lands))
+        {
+            double start = t - Held(middle, InMiddle); bool first = linesAt < start; double wait = master >= 16 ? FirstLines : FirstCross; double next = (first ? start + wait : linesAt + LinesEvery) - t; // the first ones came 8 and 8.8 s after the shield was taken
+            if (next > -1) bars.Add(new(first ? T("Primeras líneas", "First lines") : T("Próximas líneas", "Next lines"), Math.Max(.05, next), first ? wait : LinesEvery - lands, Tone.Alert, first ? T("Salen del centro", "From the middle") : T("Cambian de lugar", "They move"), next < 2, IconKind.Slashes));
         }
 
         if (Held(n, VoidShield) is >= 0 and < ShieldLasts and var shield) bars.Add(new(T("Escudo del jefe", "Boss shield"), ShieldLasts - shield, ShieldLasts, Tone.Alert, T("¡Rómpanlo!", "Break it!"), true, IconKind.Shield));

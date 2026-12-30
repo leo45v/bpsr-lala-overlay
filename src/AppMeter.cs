@@ -91,15 +91,7 @@ public partial class App
     /// <summary>The level of a piece; of your own, with the times you raised it.</summary>
     int PieceLevel(Meter m, long who, int slot, int id) => LevelOf(m, who, slot, id).Level;
     /// <summary>The same, and whether it could be more: of another player's weapon only the look is known.</summary>
-    (int Level, bool More) LevelOf(Meter m, long who, int slot, int id)
-    {
-        if (!m.Gear.TryGetValue(id, out var x)) return (0, false);
-        var mine = who == world.Me ? world.MyBuild.Pieces?.FirstOrDefault(p => p.Slot == slot && p.Config == id) : null;
-        if (mine != null || !World.MyPiece.CanRise(slot, x.Gs)) return (World.MyPiece.Level(slot, x.Gs, mine?.Raised ?? 0), false);
-        int look = m.Persons.TryGetValue(who, out var k) ? k.WeaponLook : 0; if (look == 0 && who == world.Me) look = world.MyWorn.Look;
-        int seen = World.MyPiece.BreaksSeen(look);
-        return (World.MyPiece.Level(slot, x.Gs, seen), seen is 0 or 2);
-    }
+    (int Level, bool More) LevelOf(Meter m, long who, int slot, int id) => world.LevelOf(m, who, slot, id);
     /// <summary>Your character on the session card: name, class, level, ability score and gear level.</summary>
     void Profile(Meter m, MeterView v)
     {
@@ -314,7 +306,9 @@ public partial class App
     static string HitName(Meter m, int id, bool buff, int by = 0)
     {
         if (id == 3395159 && !buff) return "Pizza"; // as in the warnings: the table calls it after something else
+        if (id == 852745) return T("Efecto propio que quita vida", "Own effect that costs life"); // 20 s, an eighth of the life each second; the game has no name for it
         string s = m == null ? "#" : m.SkillName(id, buff); if (!s.StartsWith('#')) return s;
+        if (by == Meter.Self) return T("Efecto propio", "Own effect");
         if (!buff && World.MidnightName(id, by) is { } known) return known;
         mechanicNames ??= Catalog.Read().BuffNames.Where(b => b.Key >= 100000 && b.Value != "" && b.Value.All(c => c < 0x250)).ToDictionary(b => b.Key, b => b.Value.Split(" (")[0].Split(" _")[0]);
         return mechanicNames.TryGetValue(id, out var n) ? n : T("Ataque", "Attack");
@@ -323,7 +317,9 @@ public partial class App
     internal static string Killer(Meter m, Meter.Fall x)
     {
         var last = x.Blows.LastOrDefault(b => !b.Heal);
+        if (x.Unseen) return T("No quedó anotado qué lo mató", "What killed them was not saved");
         if (last.Skill == 0) return T("mecánica del jefe", "boss mechanic");
+        if (Meter.AtOnce(x)) return T($"Mecánica que mata de una vez (tenía {last.Life * 100:0}% de vida)", $"Mechanic that kills at once (had {last.Life * 100:0}% life)");
         string by = last.By > 0 ? m.MonsterName(last.By) : "";
         return HitName(m, last.Skill, last.Buff, last.By) + (last.Amount > 0 ? $" {MeterLook.Short(last.Amount)}" : "") + (LeftSays(x) is var left && left != "" ? " · " + left : by != "" ? $" ({by})" : "");
     }
@@ -480,7 +476,7 @@ public partial class App
             var uses = p.Given.ToArray(); var fell = d.Falls.Select(f => (float)f.At).ToArray(); var had = d.Skills.Select(k => (k.Id, k.Damage)).ToArray();
             d.Given = () => { var (c, l) = (charged(), landed()); return LalaOverlay.Given.Sum(uses, fell, d.Series, d.Seconds, (a, b) => LalaOverlay.Given.Scythes(c, l, had, a, b)); };
         }
-        AddGear(m, u, d);
+        AddGear(m, u, d, test ? null : p, !test && fight.Saved != null);
         return d;
     }
 
@@ -580,22 +576,18 @@ public partial class App
         int id = GearOf(m, u).FirstOrDefault(g => g.Slot == 200).Id; if (id == 0 || !m.Gear.TryGetValue(id, out var x)) return default;
         var (level, more) = LevelOf(m, u, 200, id); return (level, more, x.Quality);
     }
-    /// <summary>What a player wears, as the game sent it; only for you, the last it sent when it has not said it yet since the app opened.</summary>
-    (int Slot, int Id)[] GearOf(Meter m, long u)
-    {
-        if (m.Persons.TryGetValue(u, out var k) && k.Gear.Length > 0) return k.Gear;
-        return u != 0 && u == world.Me && world.MyWorn.Gear is { } mine ? mine : Array.Empty<(int, int)>();
-    }
+    (int Slot, int Id)[] GearOf(Meter m, long u) => world.GearOf(m, u);
 
-    void AddGear(Meter m, long u, DetailData d)
+    /// <summary>Puts in a detail what the player wears: in a fight that has ended, what they wore then; in those saved without it, what is known of them now, and it says so.</summary>
+    void AddGear(Meter m, long u, DetailData d, Meter.Fighter then = null, bool saved = false)
     {
-        if (!m.Persons.TryGetValue(u, out var k)) return;
-        if (d.Season == 0) d.Season = k.Season;
-        foreach (var (slot, id) in k.Gear)
-        {
-            var (level, more) = LevelOf(m, u, slot, id); d.WeaponMore |= more;
-            d.Gear.Add(m.Gear.TryGetValue(id, out var g) ? (slot, g.Name, level, g.Quality, g.Basic, g.Advanced) : (slot, $"#{id}", 0, 0, "", ""));
-        }
+        void Add(int slot, int id, int level, bool more) { d.WeaponMore |= more; d.Gear.Add(m.Gear.TryGetValue(id, out var g) ? (slot, g.Name, level, g.Quality, g.Basic, g.Advanced) : (slot, $"#{id}", 0, 0, "", "")); }
+        if (then?.Worn is { } worn) { foreach (var (slot, id, level, more) in worn) Add(slot, id, level, more); return; }
+        if (saved) u = u == -1 ? world.Me : m.Persons.Values.Where(x => x.Name != "" && x.Name == then.Name && x.Class == then.Class).MaxBy(x => x.Seen)?.Uuid ?? 0;
+        m.Persons.TryGetValue(u, out var k); if (k != null && d.Season == 0 && !saved) d.Season = k.Season;
+        if (saved && k != null && k.Class != 0 && k.Class != then.Class) return; // another class now: that gear says nothing of this fight
+        foreach (var (slot, id) in GearOf(m, u)) { var (level, more) = LevelOf(m, u, slot, id); Add(slot, id, level, more); }
+        d.GearNow = saved && d.Gear.Count > 0; if (saved && k != null && d.Imagines.Count == 0) foreach (var (id, tier) in k.Imagines) if (m.Imagines.TryGetValue(id, out var im)) d.Imagines.Add((im.Icon, im.Name, tier, 0, 0));
     }
 
     // ---- The settings page: on the left a preview, on the right the tabs like the meter's own settings. ----
@@ -879,7 +871,7 @@ public partial class App
         {
             // Each ultimate of the recording, and the same from the fights as they were saved.
             string Ults(Meter m, Meter.Fight f, long u) => string.Join(" ", (app.Details(m, u, f)?.Ults?.Invoke() ?? Array.Empty<Sigils.Cast>()).Select(c => $"{c.At:0.0}s:{c.Count}{(c.AtLeast ? "+" : "")}:{c.Damage}:{c.Best}"));
-            w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ults.txt"), m.Past.Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<Meter.Fight>() : MeterHistory.List().Select(MeterHistory.Load).Where(f => f != null)).SelectMany(f => f.People.Where(q => q.Value.Pressed.Any(x => x.Skill == Sigils.Ult)).Select(q => $"{f.Start:0} {q.Key} {Ults(m, f, q.Key)}"))); return 0; });
+            w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ults.txt"), m.Past.Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<Meter.Fight>() : MeterHistory.List().Select(e => MeterHistory.Load(e)).Where(f => f != null)).SelectMany(f => f.People.Where(q => q.Value.Pressed.Any(x => x.Skill == Sigils.Ult)).Select(q => $"{f.Start:0} {q.Key} {Ults(m, f, q.Key)}"))); return 0; });
         }
         { var ar = Environment.GetCommandLineArgs(); if (Array.IndexOf(ar, "--width") is >= 0 and var wi && wi + 1 < ar.Length) MeterLook.Widths[0] = double.Parse(ar[wi + 1]); if (ar.Contains("--no-gear")) w.ReadMeter(m => { if (m.Persons.TryGetValue(w.Me, out var own)) { own.Gear = Array.Empty<(int, int)>(); own.WeaponLook = 0; } return 0; }); if (ar.Contains("--no-gear")) w.ReloadMine(); } var v = new MeterView(); w.ReadMeter(m => { app.Fill(m, v); return 0; });
         if (Environment.GetCommandLineArgs().Contains("--lost")) MeterDetail.LostOpen = true;
@@ -887,7 +879,7 @@ public partial class App
         {
             // What a Dissonance did in each fight of the recording, and the same from the fights as they were saved.
             string Waves(Meter m, Meter.Fight f, long u) => app.Details(m, u, f)?.Conditions?.Invoke() is not { Waves: { } k } c ? "-" : $"{k.Shots.Length} {k.Shots.Sum(x => x.Had)} {k.Shots.Sum(x => x.Damage)} beat {k.Shots.Count(x => x.By == Dissonance.Beat)} song {k.Shots.Count(x => x.By == Dissonance.Rhapsody)} | " + string.Join(" ", k.Stages.Select(x => $"{x.At:0.0}:{x.Damage}:{x.Waves:0.0}")) + $" out {k.Outside} | " + string.Join(" ", c.Needs.Select(n => $"{n.Met}/{n.Of}:{n.Damage}")) + " | " + string.Join(" ", c.Ups.Select(x => $"{x.Buff}:{x.Share:0.000}"));
-            w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ondas.txt"), m.Past.Select(f => ("now  ", f)).Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<(string, Meter.Fight)>() : MeterHistory.List().Select(MeterHistory.Load).Where(f => f != null).Select(f => ("saved", f))).SelectMany(q => q.Item2.People.Where(o => o.Value.Class == 13).Select(o => $"{q.Item1} {q.Item2.Total(0)} {Waves(m, q.Item2, o.Key)}")).OrderBy(x => x[6..])); return 0; });
+            w.ReadMeter(m => { File.WriteAllLines(Path.Combine(folder, "ondas.txt"), m.Past.Select(f => ("now  ", f)).Concat(MeterHistory.FolderOverride == null ? Enumerable.Empty<(string, Meter.Fight)>() : MeterHistory.List().Select(e => MeterHistory.Load(e)).Where(f => f != null).Select(f => ("saved", f))).SelectMany(q => q.Item2.People.Where(o => o.Value.Class == 13).Select(o => $"{q.Item1} {q.Item2.Total(0)} {Waves(m, q.Item2, o.Key)}")).OrderBy(x => x[6..])); return 0; });
         }
         // Ask for the icons first (they load in the background) and give them a moment.
         DetailData top = v.Rows.Count > 0 ? w.ReadMeter(m => app.Details(m, v.Rows[0].Uuid)) : null;

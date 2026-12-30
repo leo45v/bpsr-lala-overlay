@@ -47,7 +47,7 @@ public partial class App
     void StartReports()
     {
         Outbox.Changed += () => Dispatcher.BeginInvoke(() => { ShowAsk(); reportsChanged?.Invoke(); });
-        var t = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) }; t.Tick += (_, _) => Outbox.Send(); t.Start(); Task.Run(() => { Outbox.Clean(); Outbox.Send(); });
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) }; t.Tick += (_, _) => Outbox.Send(); t.Start(); Task.Run(() => { MeterHistory.Sweep(); Outbox.Clean(); Outbox.Send(); });
     }
 
     UIElement BuildReports()

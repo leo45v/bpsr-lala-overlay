@@ -11,7 +11,37 @@ public partial class World
     public bool MeterOn
     {
         get { lock (gate) return meter != null; }
-        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, LeftBy = WhoseBlow, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; foreach (var (pu, pp) in f.People) if (m.Talents.TryGetValue(pu, out var had) && LalaOverlay.Talents.Of(had.Spec)?.Class == pp.Class) pp.Talents = had; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+        set { lock (gate) { if (value && meter == null) { meter = new Meter { LifeOf = u => entities.TryGetValue(u, out var le) ? (le.Hp, le.MaxHp) : (0, 0), MonsterOf = u => entities.TryGetValue(u, out var oe) ? oe.Id : 0, LeftBy = WhoseBlow, IsMe = u => u == me && me != 0, InCombat = () => me != 0 && entities.TryGetValue(me, out var mine) && mine.Combat == true, StillThere = u => entities.TryGetValue(u, out var e) && e.Hp > 0 && (e.MaxHp == 0 || e.Hp < e.MaxHp) } /* alive and hurt: at full life it was reset (a wipe) */; var m = meter; meter.Ended = f => { f.Raid = team.Raid; Dress(m, f); foreach (var (pu, pp) in f.People) if (m.Talents.TryGetValue(pu, out var had) && LalaOverlay.Talents.Of(had.Spec)?.Class == pp.Class) pp.Talents = had; foreach (var p in f.People.Values) if (team.GroupOf(p.Uuid) is > 0 and var pg) p.Group = pg; /* who left the team before the fight was closed keeps the group they fought in */ f.BossLife = f.BossKilled ? 0 : f.BossUuid == 0 ? -1 : LifeLeft(f, entities.TryGetValue(f.BossUuid, out var be) && be.MaxHp > 0 ? Math.Clamp((double)be.Hp / be.MaxHp, 0, 1) : -1); if (SaveFights) { long who = me; if (SaveNow) MeterHistory.Save(m, f, who); else Task.Run(() => MeterHistory.Save(m, f, who)); } }; } else if (!value) { meter = null; hits.Clear(); hits.TrimExcess(); } } }
+    }
+
+    /// <summary>The level of a piece as the player has it: a weapon can be raised, which for others is only seen in how it looks (More: it may be higher).</summary>
+    public (int Level, bool More) LevelOf(Meter m, long who, int slot, int id)
+    {
+        if (!m.Gear.TryGetValue(id, out var x)) return (0, false);
+        var mine = who == Me ? MyBuild.Pieces?.FirstOrDefault(p => p.Slot == slot && p.Config == id) : null;
+        if (mine != null || !MyPiece.CanRise(slot, x.Gs)) return (MyPiece.Level(slot, x.Gs, mine?.Raised ?? 0), false);
+        int look = m.Persons.TryGetValue(who, out var k) ? k.WeaponLook : 0; if (look == 0 && who == Me) look = MyWorn.Look;
+        int seen = MyPiece.BreaksSeen(look);
+        return (MyPiece.Level(slot, x.Gs, seen), seen is 0 or 2);
+    }
+    /// <summary>What a player wears, as the game sent it; only for you, the last it sent when it has not said it yet since the app opened.</summary>
+    public (int Slot, int Id)[] GearOf(Meter m, long u)
+    {
+        if (m.Persons.TryGetValue(u, out var k) && k.Gear.Length > 0) return k.Gear;
+        return u != 0 && u == Me && MyWorn.Gear is { } mine ? mine : Array.Empty<(int, int)>();
+    }
+    /// <summary>A fight ends: what each one wore and carried stays with it, so it is still there when it is opened from the history.</summary>
+    void Dress(Meter m, Meter.Fight f)
+    {
+        foreach (var p in f.People.Values)
+        {
+            var worn = GearOf(m, p.Uuid); if (worn.Length > 0) p.Worn = worn.Select(g => { var (level, more) = LevelOf(m, p.Uuid, g.Slot, g.Id); return (g.Slot, g.Id, level, more); }).ToArray();
+            var has = new Dictionary<int, (int Tier, long Damage)>(); foreach (var i in p.Imagines.Values) has[i.Id] = (i.Tier, i.Damage);
+            void Tier(int id, int tier) { var was = has.GetValueOrDefault(id, (-1, 0)); has[id] = (tier >= 0 ? tier : was.Tier, was.Damage); }
+            if (m.Persons.TryGetValue(p.Uuid, out var k)) foreach (var (id, tier) in k.Imagines) Tier(id, tier);
+            if (m.Seen.TryGetValue(p.Uuid, out var seen)) foreach (var i in seen.Values) Tier(i.Id, i.Tier);
+            if (has.Count > 0) p.Carried = has.Select(x => (x.Key, x.Value.Tier, x.Value.Damage)).ToArray();
+        }
     }
 
     /// <summary>The life a boss was left with. After a wipe it is back to full (or gone) by the time the fight is closed, so the last one seen before that counts.</summary>

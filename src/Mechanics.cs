@@ -48,7 +48,7 @@ public static class Mechanics
             {
                 new("nightsun.copies", "Clones", "Copies", "Cuándo hacer parry a cada clon y cuánto falta para que explote.", "When to parry each copy and how long until it blows up.", new[] { "Clones:", "Copies:", "Clon: haz", "Copy: parry", "Explota el clon", "Copy blows", "El clon está", "The copy is" }),
                 new("nightsun.shared", "Stacks", "Stacks", "Los dos stacks, cada uno para un grupo distinto, y quiénes van a morir por entrar en los dos.", "The two stacks, each for a different group, and who is about to die for standing in both.", new[] { "Stack", "Vienen 2 stacks", "Two stacks" }, new[] { IconKind.Orbs }),
-                new("nightsun.orbs", "Orbes", "Orbs", "Cuál toca, si hay alguien en su punto y el golpe final.", "Which one is next, whether someone is on it, and the final hit.", new[] { "Orbe", "Orb", "Sky Awakening" }),
+                new("nightsun.orbs", "Orbes", "Orbs", "Cuál toca, quién lo tomó, cuál falta y si salió bien.", "Which one is next, who took it, which is missing and how it ended.", new[] { "Orbe", "Orb", "Sky Awakening", "Falta el orbe", "Faltan los orbes", "Faltó el orbe", "Faltaron los orbes", "Missing orb", "Missed orb" }),
                 new("nightsun.front", "Corte de frente y conos", "Cleave and cones", "Lo que golpea hacia delante y si te llega.", "What hits in front, and whether it reaches you.", new[] { "Corte de frente", "Frontal cleave", "Conos", "Cones" }),
                 new("nightsun.tank", "Golpe al tank", "Tank strike", "El golpe fuerte al tank y cuánto queda de Frágil.", "The heavy hit on the tank and how long Fragile lasts.", new[] { "Golpe al tank", "Tank strike", "Frágil", "Fragile" }),
                 new("nightsun.marks", "Marcas en ti", "Marks on you", "Cuando te marca a ti: zonas, clones y meteoritos.", "When it marks you: areas, copies and meteors.", new[] { "Marca: sale", "Mark: a copy", "Te marcó el jefe", "Marked by the boss", "Meteoritos", "Meteors" }),
@@ -136,7 +136,7 @@ public static class Mechanics
             new("denvel", "Denvel", "Denvel", r => r == "Denvel", new Mech[]
             {
                 new("denvel.decay", "Void Decay", "Void Decay", "A quién marca y cuánto falta para que explote.", "Who it marks and how long until it blows.", new[] { "Void Decay" }),
-                new("denvel.lines", "Líneas", "Lines", "Las ocho líneas de la fase de orbes.", "The eight lines of the orb phase.", new[] { "Líneas", "Lines", "Próximas líneas", "Next lines" }),
+                new("denvel.lines", "Líneas", "Lines", "Las líneas de la fase de orbes: cuatro, y ocho desde Master 16.", "The lines of the orb phase: four, and eight from Master 16.", new[] { "Líneas", "Lines", "Próximas líneas", "Next lines", "Primeras líneas", "First lines" }),
                 new("denvel.middle", "Centro y corrupción", "Middle and corruption", "Quién sostiene el centro y cuánta corrupción lleva.", "Who holds the middle and how much corruption they have.", new[] { "Nadie en el centro", "Nobody in the middle", "Corrupción", "Corruption" }),
                 new("denvel.marks", "Flechas, marcas y charcos", "Arrows, marks and puddles", "A quién le toca y cuánto falta.", "Whose turn it is and how long is left.", new[] { "Flecha", "Arrow mark", "Marca", "Mark", "Charco", "Puddle" }),
                 new("denvel.cross", "Línea del centro", "Middle line", "Cuántos faltan por cruzar.", "How many still have to cross.", new[] { "Explota la línea", "The line blows", "Crucen", "Cross the" }),
@@ -193,7 +193,7 @@ public static class Mechanics
         {
             if (r.Fallen > 0) return true;
             if (!IsOn(b.Key)) return false;
-            var m = b.Mechs.FirstOrDefault(m => r.Tank ? m.TankRows : r.Wheel ? m.WheelRows : m.Rows?.Contains(r.IconKind) == true);
+            var m = b.Mechs.FirstOrDefault(m => r.Orbs != null ? m.Key == "nightsun.orbs" : r.Tank ? m.TankRows : r.Wheel ? m.WheelRows : m.Rows?.Contains(r.IconKind) == true);
             return m == null || IsOn(m.Key);
         }
         return rows.Where(On).ToList();

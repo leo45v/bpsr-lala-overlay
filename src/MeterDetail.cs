@@ -33,6 +33,8 @@ public sealed class DetailData
     public Dictionary<int, long> Landed; public Func<Echoes.Summary> Echo; public Func<float[], float[]> Eaten;
     /// <summary>The name of the finished dummy test it shows, frozen as it ended ("": a fight).</summary>
     public string Test = "";
+    /// <summary>The enemy whose damage it shows, and only that ("": all of it).</summary>
+    public string Foe = ""; public bool FoeBoss;
     public readonly List<(string Name, long Amount)> Wounds = new();
     public readonly List<(string Icon, string Name, float T)> Casts = new();
     /// <summary>The role skills used, and when.</summary>
@@ -52,7 +54,7 @@ public sealed class DetailData
     public bool CanCompare;
     public long Level, SeasonLevel;
     /// <summary>Your own build: exact values, and per slot the refine, perfection, reforged and special stats and the sigil; the emblem's factors.</summary>
-    public bool ExactGear, WeaponMore;
+    public bool ExactGear, WeaponMore, GearNow; // GearNow: the fight was saved without it, this is what they wear now
     public readonly Dictionary<int, (int Refine, int Perfection, int MaxPerfection, string Reforged, string Special, string Sigil)> Extra = new();
     public readonly List<string> Emblem = new();
     public readonly List<(string Name, string Value, string Color)> MyStats = new();
@@ -110,6 +112,7 @@ public sealed partial class MeterDetail : Border
         line.Children.Add(new TextBlock { Text = d.Name, FontSize = 17, FontWeight = FontWeights.Bold, Foreground = cb });
         if (d.Me) line.Children.Add(new Border { Background = Hex(Styles.Accent, .25), CornerRadius = new CornerRadius(3), Padding = new Thickness(5, 0, 5, 1), Margin = new Thickness(8, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Txt(T("YO", "ME"), 10, Styles.Accent, FontWeights.Bold) });
         if (d.Test != "") line.Children.Add(new Border { Background = Hex("#F2C230", .18), CornerRadius = new CornerRadius(3), Padding = new Thickness(6, 0, 6, 1), Margin = new Thickness(6, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Txt(T($"{d.Test} · {MeterLook.Clock(d.Seconds)} · terminada", $"{d.Test} · {MeterLook.Clock(d.Seconds)} · finished"), 10, "#F2C230", FontWeights.Bold) });
+        if (d.Foe != "") { string fc = d.FoeBoss ? "#D9434E" : Styles.Accent; line.Children.Add(new Border { Background = Hex(fc, .28), CornerRadius = new CornerRadius(3), Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(8, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Txt(T("Daño a: ", "Damage to: ") + d.Foe, 11, Styles.Ink, FontWeights.SemiBold) }); }
         who.Children.Add(line);
         string cls = App.Classes.FirstOrDefault(x => x.Id == d.Class).Name ?? "?";
         var sub = new TextBlock { FontSize = 11.5, Foreground = Hex(Styles.Soft) };
@@ -133,7 +136,7 @@ public sealed partial class MeterDetail : Border
         // Four numbers (not for a player only seen around).
         if (!d.GearOnly) {
         var cards = new UniformGrid4(); cards.Margin = new Thickness(0, 12, 0, 10);
-        foreach (var (n, v, col) in new[] { ("DPS", MeterLook.Short(d.Dps), Styles.Ink), (T("Daño", "Damage"), MeterLook.Short(d.Damage), Styles.Ink), (T("Aporte", "Share"), Pct(d.Share), Styles.Ink), (T("Activo", "Active"), Pct(d.Active), Styles.Ink) })
+        foreach (var (n, v, col) in new[] { ("DPS", MeterLook.Short(d.Dps), Styles.Ink), (T("Daño", "Damage"), MeterLook.Short(d.Damage), Styles.Ink), (T("Aporte", "Share"), Pct(d.Share), Styles.Ink), (T("Activo", "Active"), (d.Foe != "" && d.Hits == 0 ? "–" : Pct(d.Active)), Styles.Ink) })
         {
             var s = new StackPanel(); s.Children.Add(Txt(n, 10.5, Styles.Soft)); s.Children.Add(Txt(v, 17, col, FontWeights.Bold));
             cards.Add(new Border { Child = s, Background = Hex("#FFFFFF", .045), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 6, 9, 7), Margin = new Thickness(0, 0, 6, 0) });
@@ -144,10 +147,10 @@ public sealed partial class MeterDetail : Border
         // Tabs.
         var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         string[] names = { T("Habilidades", "Skills"), T("Gráfica", "Graph"), T("Golpes", "Hits"), T("Defensa", "Defense"), T("Rotación", "Rotation"), T("Equipo", "Gear"), T("Muertes", "Deaths") + (d.Falls.Length > 0 ? $" · {d.Falls.Length}" : ""), "Buffs", T("Talentos", "Talents"), T("Emblema", "Emblem") };
-        if (d.GearOnly && Tab is not (8 or 9)) Tab = 5;
+        if (d.GearOnly && Tab is not (8 or 9)) Tab = 5; if (d.Foe != "" && !OfFoe(d, Tab)) Tab = 0;
         foreach (int i in new[] { 0, 1, 2, 3, 4, 5, 8, 9, 6, 7 }) // talents and emblem next to the gear
         {
-            if (d.GearOnly && i is not (5 or 8 or 9)) continue;
+            if (d.GearOnly && i is not (5 or 8 or 9) || d.Foe != "" && !OfFoe(d, i)) continue;
             int k = i; bool on = i == Tab;
             var t = new Border { Padding = new Thickness(0, 4, 0, 5), Margin = new Thickness(0, 0, 16, 0), BorderBrush = on ? Hex(Styles.Accent) : Brushes.Transparent, BorderThickness = new Thickness(0, 0, 0, 2), Cursor = Cursors.Hand, Background = Brushes.Transparent, Child = Txt(names[i], 12.5, on ? Styles.Ink : Styles.Soft, on ? FontWeights.SemiBold : FontWeights.Normal) };
             t.MouseLeftButtonUp += (_, e) => { Tab = k; Set(last); e.Handled = true; };
@@ -183,11 +186,14 @@ public sealed partial class MeterDetail : Border
                 break;
             case 7: if (d.Buffs != null) content.Children.Add(Card(App.FoodOfOne(d.Buffs))); if (d.Buffs != null) content.Children.Add(App.BuffTable(d.Buffs, false, 90, true)); break;
             case 1: content.Children.Add(Txt(T($"DPS en pelea {MeterLook.Short(d.Dps)} · DPS activo {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}", $"Fight DPS {MeterLook.Short(d.Dps)} · active DPS {MeterLook.Short(d.Damage / Math.Max(1, d.Active * d.Seconds))}"), 11.5, Styles.Soft)); (graph.Parent as Panel)?.Children.Remove(graph); graph.Show(d, c); content.Children.Add(graph); Imagines(content, d); break;
-            case 2: Hits(content, d); EachHit(content, d); break;
+            case 2: Hits(content, d); if (d.Foe == "") EachHit(content, d); break;
             case 3: Defense(content, d); break;
             default: Rotation(content, d); break;
         }
     }
+
+    /// <summary>With one enemy chosen: the pages that say something of it, and what the player wears. An old fight did not keep its hits nor its graph.</summary>
+    static bool OfFoe(DetailData d, int tab) => tab is 0 or 5 or 8 or 9 || tab == 1 && d.Series.Length > 1 || tab == 2 && d.Hits > 0;
 
     internal static Grid Row(params (UIElement E, double W)[] cols)
     {
@@ -232,7 +238,7 @@ public sealed partial class MeterDetail : Border
         {
             long v = s.Damage > 0 ? s.Damage : s.Heal, low = d.SkillMore.TryGetValue(s.Id, out var more) ? more.Min : 0;
             var name = new StackPanel { Orientation = Orientation.Horizontal }; name.Children.Add(Icon(s.Icon, s.Name, 22)); name.Children.Add(Txt(s.Name, 12, s.Damage > 0 ? Styles.Ink : "#5BE08A"));
-            var r = Row((name, 0), (Txt(MeterLook.Short(v), 12, Styles.Ink, FontWeights.SemiBold, TextAlignment.Right), 64), (Txt(MeterLook.Short(v / Math.Max(1, d.Seconds)), 12, Styles.Soft, al: TextAlignment.Right), 56), (Txt((s.Hits + d.Strikes.GetValueOrDefault(s.Id)).ToString("N0"), 12, Styles.Ink, al: TextAlignment.Right), 52), (Txt(s.Hits > 0 ? Pct((double)s.Crits / s.Hits) : "-", 12, Styles.Soft, al: TextAlignment.Right), 50), (LuckyCell(s.Hits, s.Lucky), 92), (Txt(low > 0 && low < long.MaxValue ? MeterLook.Short(low) : "-", 12, Styles.Soft, al: TextAlignment.Right), 54), (Txt(s.Max > 0 ? MeterLook.Short(s.Max) : "-", 12, Styles.Ink, al: TextAlignment.Right), 54));
+            var r = Row((name, 0), (Txt(MeterLook.Short(v), 12, Styles.Ink, FontWeights.SemiBold, TextAlignment.Right), 64), (Txt(MeterLook.Short(v / Math.Max(1, d.Seconds)), 12, Styles.Soft, al: TextAlignment.Right), 56), (Txt((d.Foe != "" && s.Hits == 0 ? "-" : (s.Hits + d.Strikes.GetValueOrDefault(s.Id)).ToString("N0")), 12, Styles.Ink, al: TextAlignment.Right), 52), (Txt(s.Hits > 0 ? Pct((double)s.Crits / s.Hits) : "-", 12, Styles.Soft, al: TextAlignment.Right), 50), (LuckyCell(s.Hits, s.Lucky), 92), (Txt(low > 0 && low < long.MaxValue ? MeterLook.Short(low) : "-", 12, Styles.Soft, al: TextAlignment.Right), 54), (Txt(s.Max > 0 ? MeterLook.Short(s.Max) : "-", 12, Styles.Ink, al: TextAlignment.Right), 54));
             var bar = new Border { Background = Hex(s.Damage > 0 ? Styles.Accent : "#5BE08A", .16), CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left };
             var cell = new Grid { Margin = new Thickness(0, 2, 0, 0), Height = 28 };
             cell.Children.Add(bar); cell.Children.Add(r); r.Margin = new Thickness(3, 0, 6, 0);
@@ -397,7 +403,8 @@ public sealed partial class MeterDetail : Border
             foreach (var f in d.Emblem) wrap.Children.Add(new Border { Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(5), Background = Hex("#7AA2FF", .14), BorderBrush = Hex("#7AA2FF", .35), BorderThickness = new Thickness(1), Child = Txt(f, 11.5, "#C9D7FF", FontWeights.SemiBold) });
             p.Children.Add(Card(wrap)); ((FrameworkElement)p.Children[^1]).Margin = new Thickness(0, 4, 0, 12);
         }
-        if (d.Gear.Count == 0) { p.Children.Add(Txt(T("Todavía no llegó su equipo. Llega cuando el jugador está cerca.", "Their gear has not arrived yet. It comes when the player is near."), 12, Styles.Soft)); return; }
+        if (d.Gear.Count == 0) { p.Children.Add(Txt(d.When is { } day && DateTime.Now - day > TimeSpan.FromHours(3) ? T("Esta pelea se guardó sin el equipo.", "This fight was saved without the gear.") : T("Todavía no llegó su equipo. Llega cuando el jugador está cerca.", "Their gear has not arrived yet. It comes when the player is near."), 12, Styles.Soft)); return; }
+        if (d.GearNow) { var now = Txt(T("Esta pelea se guardó sin el equipo: este es el último que se conoce, no el de ese día.", "This fight was saved without the gear: this is the latest known, not the one of that day."), 12, "#F2C230"); now.TextWrapping = TextWrapping.Wrap; now.Margin = new Thickness(0, 0, 0, 10); p.Children.Add(now); }
         // A summary first: what all the pieces add up to (a range, because the game does not send the exact rolls of others).
         var all = d.Gear.SelectMany(g => Parse(g.Advanced)).GroupBy(x => x.Name).Select(x => (x.Key, x.Sum(y => y.Lo), x.Sum(y => y.Hi), x.First().Pct)).OrderByDescending(x => x.Item3).ToList();
         var basic = d.Gear.SelectMany(g => Parse(g.Basic)).GroupBy(x => x.Name).Select(x => (x.Key, x.Sum(y => y.Lo), x.Sum(y => y.Hi), x.First().Pct)).OrderByDescending(x => x.Item3).ToList();
@@ -758,6 +765,11 @@ public sealed partial class MeterDetail : Border
             p.Children.Add(kinds);
         }
         string Total(string name, long all, long only) => $"{name}:  {N(all)}" + (known && both > 0 ? $"   ({N(only)} + {N(both)})" : "");
+        if (d.Foe != "")
+        {
+            Bars(p, new[] { (Total(T("Críticos en total", "Crits in total"), d.Crits, 0), d.Crits / h, "#4A9BE8"), (Total(T("Suerte en total", "Lucky in total"), d.Lucky, 0), d.Lucky / h, "#3CCB94") });
+            Pairs(p, new[] { (T("Golpe máximo", "Biggest hit"), MeterLook.Short(d.Max)), (T("Tiempo activo", "Active time"), MeterLook.Clock(d.Active * d.Seconds)) }); return;
+        }
         Bars(p, new[] { (Total(T("Críticos en total", "Crits in total"), d.Crits, onlyCrit), d.Crits / h, "#4A9BE8"), (Total(T("Suerte en total", "Lucky in total"), d.Lucky, onlyLucky), d.Lucky / h, "#3CCB94"), (T("Fallados", "Missed") + $":  {N(d.Misses)}", d.Misses / h, "#EE6B6B") });
         Pairs(p, new[] { ("Lucky Strikes", d.Strikes.Count == 0 && d.Lucky > 0 ? "-" : d.Strikes.Values.Sum().ToString("N0")), (T("Golpe máximo", "Biggest hit"), MeterLook.Short(d.Max)), (T("Daño de suerte", "Lucky damage"), MeterLook.Short(d.LuckyDamage)), (T("Enemigos derrotados", "Kills"), d.Kills.ToString()), (T("Curación hecha", "Healing done"), MeterLook.Short(d.Heal)), (T("Tiempo activo", "Active time"), MeterLook.Clock(d.Active * d.Seconds)) });
     }
