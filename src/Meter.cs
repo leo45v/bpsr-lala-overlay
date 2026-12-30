@@ -281,12 +281,19 @@ public sealed class Meter
         if (Dummy.Running && !Dummy.Fresh) return false;
         if (t > Now.EndsAt) return Because(T("el jefe cayó", "the boss fell"));
         if (Opening(Now)) return t - Now.Last > OpeningPause && Because(T($"{OpeningPause:0} s sin daño, esperando al jefe", $"{OpeningPause:0} s without damage, waiting for the boss"));
+        if (OnTheWay(Now)) return t - Now.Last > WayPause && Because(T($"{WayPause / 60:0} min sin daño", $"{WayPause / 60:0} min without damage"));
         // Between two phases a boss can be gone or back at full life, and the game can say you left combat: with most of the group standing, it is not over yet. Only for bosses the table does not know: with the others the attempts are told apart well already.
         bool phase = Unnamed(Now) && !Now.Wiped && (!Now.BossKilled || Now.EndsAt < double.MaxValue);
         if (!phase && CombatBy == 0 && Now.OutAt >= Now.Last - .05 && t - Now.Last > 1.5) return Because(T("el juego dijo que saliste de combate", "the game said you left combat"));
         double wait = Now.BossUuid != 0 && StillThere?.Invoke(Now.BossUuid) == true ? BossPause : phase ? PhasePause : Pause;
         return t - (CombatBy == 1 && !double.IsNaN(Now.LastMine) ? Now.LastMine : Now.Last) > Math.Max(wait, Pause) && Because(T($"{Math.Max(wait, Pause):0} s sin daño", $"{Math.Max(wait, Pause):0} s without damage"));
     }
+    /// <summary>In a dungeon, everything from one boss to the next is a single fight: set from the meter's settings.</summary>
+    public static bool OneWay = true;
+    /// <summary>On the way to a boss of a dungeon. The game says you left combat after each group of monsters, but it is still the same fight, until the boss, another place, or half the group down.</summary>
+    bool OnTheWay(Fight f) => OneWay && f.BossUuid == 0 && !f.Wiped && f.Scene is int s && Scenes.TryGetValue(s, out var place) && place.Dungeon && !World.IsRaid(s) && !EventScenes.ContainsKey(s) && !Opening(f);
+    /// <summary>How long it waits for the next group; walks longer than <see cref="Walk"/> do not count in the DPS; and a boss hit this soon after its helpers is the same fight as them.</summary>
+    const double WayPause = 600, Walk = 3, WithHelpers = 10;
     bool Because(string why) { Now.Closed = why; return true; }
     bool BySilence(Fight f) => f.Last > 0 && asked - f.Last >= BossPause && f.Closed != "";
     Trouble.Before before; double asked;
@@ -489,14 +496,17 @@ public sealed class Meter
     /// <summary>The fight that is going on, or a new one.</summary>
     Fight Current(double t, int? scene, long target, int id)
     {
+        if (Now is { Ended: false } way && OnTheWay(way) && !Dummy.Running && t - way.Start > WithHelpers && KindOf(id, target) == 2) { Because(T("llegaste al jefe", "you got to the boss")); End(); }
         if (Now != null && !Now.Ended && (Over(t) || t - Now.Last > (Now.BossKilled ? 1.5 : Pause) && !(Dummy.Running && !Dummy.Fresh) && !SameFight(Now, target, id) || scene != null && Now.Scene != null && scene != Now.Scene)) { if (Now.Closed == "") Because(scene != null && Now.Scene != null && scene != Now.Scene ? T("cambiaste de lugar", "you changed place") : T("empezaste con otro enemigo", "you started on another enemy")); End(); } // another place: another fight
         if (Now == null || Now.Ended) { Now = new Fight { Start = t, Last = t, Scene = scene, Master = Master }; Trouble.Note(Now, t, T("Empieza la pelea: ", "The fight begins: ") + (id == 0 ? "?" : MonsterName(id))); }
         return Now;
     }
+    /// <summary>Where you are became known after the fight began (the app was opened halfway through).</summary>
+    public void PlaceKnown(int scene) { if (Now is { Ended: false, Scene: null }) Now.Scene = scene; }
     /// <summary>You are back in the same copy of the dungeon: whether the fight goes on (its boss was alive and the group standing).</summary>
     public bool Reentered(double t)
     {
-        if (Now is not { Ended: false, BossUuid: not 0, BossKilled: false, Wiped: false } || Dummy.Running) return false;
+        if (Now is not { Ended: false, BossKilled: false, Wiped: false } || Now.BossUuid == 0 && !OnTheWay(Now) || Dummy.Running) return false;
         Trouble.Note(Now, t, T("Vuelves a entrar al mismo lugar: la pelea sigue", "You are back in the same place: the fight goes on")); Version++; return true;
     }
     /// <summary>Closes the fight and keeps it in the list of past ones.</summary>
@@ -707,7 +717,7 @@ public sealed class Meter
             long tested = IsMe?.Invoke(h.Attacker) == true && Dummy.Has(0) ? 0 : h.Attacker; bool testing = Dummy.Has(tested) && (IsDummy(h.TargetId) || h.TargetId == 0 && (h.Target & 0xFFFF) == 64);
             // Somebody else's hits may not have been kept until now: their test starts a fight of its own, so its detail is whole.
             if (testing && Dummy.Fresh && Now is { Ended: false } && (Dummy.Party.Count > 1 ? Now.People.Values.Any(p => p.Hits > 0) : tested != 0 && Now.People.TryGetValue(h.Attacker, out var before) && before.Hits > 0)) End();
-            var fight = Current(t, scene, h.Target, h.TargetId); fight.Wiped = false; if (t - fight.Last > Pause) { fight.Idle += t - fight.Last; Trouble.Note(fight, t, T($"Vuelve el daño tras {t - fight.Last:0} s sin golpes", $"Damage again after {t - fight.Last:0} s without hits")); } fight.Last = t;
+            var fight = Current(t, scene, h.Target, h.TargetId); fight.Wiped = false; if (t - fight.Last > (OnTheWay(fight) ? Math.Min(Walk, Pause) : Pause)) { fight.Idle += t - fight.Last; Trouble.Note(fight, t, T($"Vuelve el daño tras {t - fight.Last:0} s sin golpes", $"Damage again after {t - fight.Last:0} s without hits")); } fight.Last = t;
             bool mine = IsMe?.Invoke(h.Attacker) == true, fell = false;
             if (mine) fight.LastMine = t;
             if (testing) Dummy.Hit(h.Skill, SkillName(h.Skill, h.Buff), h.Value, h.Crit, h.Lucky, t, h.LuckyOnly, tested);

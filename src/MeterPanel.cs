@@ -11,7 +11,7 @@ namespace LalaOverlay;
 /// <summary>How the damage meter looks and counts. Saved in medidor.txt.</summary>
 public static class MeterLook
 {
-    public static bool On, Locked, Folded, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers;
+    public static bool On, Locked, Folded, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers, OneWay = true;
     public static int Targets = Meter.All, Whose = 2, Keep = 4, Between = 0, Style = 0, Rows = 10, Refresh = 2;
     public static bool ShowPower = true, ShowSeason = true, ShowDeaths = true, ShowDps = true, ShowHps = true, ShowShare = true, ShowTotal = true;
     public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, ShowWeapon = true, RaidAll = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowFps = true, ShowAim = true, ShowCast = true, ShowBreak = true;
@@ -42,7 +42,7 @@ public static class MeterLook
     /// <summary>Combat detection: what keeps you in combat (see <see cref="Meter.CombatBy"/>) and how long after the last hit.</summary>
     public static int Combat, After = 1;
     public static readonly double[] AfterSeconds = { 5, 8, 10, 20, 30, 60 };
-    static void ApplyCombat() { Meter.CombatBy = Combat; Meter.Pause = AfterSeconds[Math.Clamp(After, 0, AfterSeconds.Length - 1)]; }
+    static void ApplyCombat() { Meter.CombatBy = Combat; Meter.OneWay = OneWay; Meter.Pause = AfterSeconds[Math.Clamp(After, 0, AfterSeconds.Length - 1)]; }
     public static readonly double[] KeepSeconds = { 10, 30, 60, 120, double.MaxValue };
     public static int Version;
 
@@ -61,7 +61,7 @@ public static class MeterLook
                 bool B() => v == "1"; int I() => int.TryParse(v, out int x) ? x : 0; double D() => double.TryParse(v, NumberStyles.Float, Inv, out double x) ? x : double.NaN;
                 switch (k)
                 {
-                    case "on": On = B(); break; case "locked": Locked = B(); break; case "folded": Folded = B(); break; case "solo": SoloSkills = B(); break; case "clear": ClearOnZone = B(); break; case "save": SaveFights = B(); break; case "players": KeepPlayers = B(); break;
+                    case "on": On = B(); break; case "locked": Locked = B(); break; case "folded": Folded = B(); break; case "solo": SoloSkills = B(); break; case "clear": ClearOnZone = B(); break; case "save": SaveFights = B(); break; case "players": KeepPlayers = B(); break; case "oneway": OneWay = B(); break;
                     case "targets": Targets = Math.Clamp(I(), 0, 2); break; case "whose": Whose = Math.Clamp(I(), 0, 2); break; case "keep": Keep = Math.Clamp(I(), 0, 4); break;
                     case "between": Between = Math.Clamp(I(), 0, 1); break; case "style": Style = Math.Clamp(I(), 0, 3); break; case "rows": Rows = Math.Clamp(I(), 3, 24); break; case "refresh": Refresh = Math.Clamp(I(), 0, 4); break;
                     case "power": ShowPower = B(); break; case "season": ShowSeason = B(); break; case "deaths": ShowDeaths = B(); break; case "dps": ShowDps = B(); break; case "hps": ShowHps = B(); break; case "share": ShowShare = B(); break; case "total": ShowTotal = B(); break;
@@ -96,7 +96,7 @@ public static class MeterLook
             Directory.CreateDirectory(Path.GetDirectoryName(File));
             System.IO.File.WriteAllLines(File, new[]
             {
-                "on=" + B(On), "locked=" + B(Locked), "folded=" + B(Folded), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
+                "on=" + B(On), "locked=" + B(Locked), "folded=" + B(Folded), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "oneway=" + B(OneWay), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
                 "power=" + B(ShowPower), "season=" + B(ShowSeason), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
                 "aim=" + B(ShowAim), "weapon=" + B(ShowWeapon), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodtells=" + (FoodTells ? 1 : 0), "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),

@@ -12,7 +12,7 @@ public partial class World
         SplitMark = 881618, FloorMark = 881693, CrossedLine = 881638, DenvelCombo = 170101, DenvelCombo2 = 170201, Decimation = 170210;
     // The lines: eight, one each 45 degrees, new ones every 5 s, always aimed another way. Who was hit stood within .8 m of the middle of one.
     // Up to Master 15 it is another one: only four, in a cross, and they take twice as long (one run in Master 6; from 16 on there are more).
-    const double CrossLinesLand = 4, FirstCross = 6.1, LinesLand = 2.05, LinesEvery = 5, FirstLines = 8, VoidLineReach = 26, VoidLineSide = 1, SplitLands = 6.9, FloorLands = 5.9, LineBlows = 1.6, ShieldLasts = 11, PuddleRadius = 4;
+    const double CrossLinesLand = 4, FirstCross = 6.1, LinesLand = 2.05, LinesEvery = 5, FirstLines = 8, VoidLineReach = 26, VoidLineSide = 1, SplitLands = 6.9, FloorLands = 5.9, LineBlows = 1.6, LineStays = 11.8, ShieldLasts = 11, ShieldBlows = 10.2, PuddleRadius = 4;
     static readonly double[] ComboHits = { 1.4, 2.8, 3.7 }, ComboHits2 = { 1, 2.4, 3.9, 5.4 };
 
     double linesAt = double.MinValue; // when the last ones came out: they are gone before the next ones
@@ -59,7 +59,7 @@ public partial class World
             if (next > -1) bars.Add(new(first ? T("Primeras líneas", "First lines") : T("Próximas líneas", "Next lines"), Math.Max(.05, next), first ? wait : LinesEvery - lands, Tone.Alert, first ? T("Salen del centro", "From the middle") : T("Cambian de lugar", "They move"), next < 2, IconKind.Slashes));
         }
 
-        if (Held(n, VoidShield) is >= 0 and < ShieldLasts and var shield) bars.Add(new(T("Escudo del jefe", "Boss shield"), ShieldLasts - shield, ShieldLasts, Tone.Alert, T("¡Rómpanlo!", "Break it!"), true, IconKind.Shield));
+        if (Held(n, VoidShield) is >= 0 and < ShieldLasts and var shield) bars.Add(new(T("Escudo del jefe", "Boss shield"), Math.Max(.05, ShieldBlows - shield), ShieldBlows, shield > ShieldBlows - 4 ? Tone.Danger : Tone.Alert, shield > ShieldBlows - 4 ? T("Va a pegar: ¡defensa!", "It is about to hit: defensive!") : T("¡Rómpanlo antes de 0!", "Break it before 0!"), true, IconKind.Shield));
         if (alive && n.Aim != 0 && n.Aim == me)
             foreach (var (skill, hits) in new[] { (DenvelCombo, ComboHits), (DenvelCombo2, ComboHits2) })
                 if (Array.FindIndex(hits, x => x > SinceCast(skill)) is >= 0 and var i) bars.Add(new(T($"Golpe al tank {i + 1}/{hits.Length}", $"Tank hit {i + 1}/{hits.Length}"), hits[i] - SinceCast(skill), i == 0 ? hits[0] : hits[i] - hits[i - 1], Tone.Own, i == hits.Length - 1 ? T("El último es el más fuerte", "The last one is the strongest") : null, true, IconKind.Shield));
@@ -84,13 +84,13 @@ public partial class World
             bool inside = alive && (p.X - o.X) * (p.X - o.X) + (p.Z - o.Z) * (p.Z - o.Z) < PuddleRadius * PuddleRadius; risk |= inside; zones.Add(new(o.X, o.Z, PuddleRadius, false, true));
         }
 
-        // The line in the middle: it blows, and then everybody has to cross it.
+        // The line in the middle: the first one to cross makes it blow on everybody (1.6 s after the cast one time, 5.6 s the other), and the rest have to follow. It stays 11.8 s.
         double line = SinceCast(Decimation);
-        if (line < LineBlows) bars.Add(new(T("Explota la línea", "The line blows"), LineBlows - line, LineBlows, Tone.Danger, T("¡Prepárate para cruzar!", "Get ready to cross!"), true, IconKind.Half));
-        else if (line < LineBlows + 8)
+        if (line < LineStays)
         {
-            int missing = players.Count(e => Held(e, CrossedLine) < 0); bool done = Held(p, CrossedLine) >= 0;
-            if (missing > 0 || line < LineBlows + 4) bars.Add(new(T($"Crucen la línea · faltan {missing}", $"Cross the line · {missing} left"), 0, 1, done ? Tone.Good : Tone.Danger, done ? T("Ya cruzaste: no vuelvas", "You crossed: do not go back") : T("¡Cruza ya!", "Cross now!"), true, IconKind.Half, 1));
+            bool Crossed(Entity e) => Held(e, CrossedLine) is >= 0 and var x && x <= line; int missing = players.Count(e => !Crossed(e)); bool done = Crossed(p);
+            if (missing == players.Count) bars.Add(new(T("Línea del centro", "Middle line"), LineStays - line, LineStays, Tone.Danger, T("¡Crucen todos juntos!", "Cross all together!"), true, IconKind.Half));
+            else if (missing > 0 || line < LineBlows + 4) bars.Add(new(T($"Crucen la línea · faltan {missing}", $"Cross the line · {missing} left"), LineStays - line, LineStays, done ? Tone.Good : Tone.Danger, done ? T("Ya cruzaste: no vuelvas", "You crossed: do not go back") : T("¡Cruza ya!", "Cross now!"), true, IconKind.Half));
         }
         return risk;
     }

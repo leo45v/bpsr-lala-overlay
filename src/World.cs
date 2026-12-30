@@ -560,7 +560,7 @@ public partial class World
                         while (c.Next())
                         {
                             if (c.Field == 3 && meter != null && e.Buffs.TryGetValue(instance, out int again) && Given.Counts(again) && IsPlayer(e.Uuid)) meter.Came(e.Uuid, again, Clock()); // put on again while it was still on
-                            if (c.Field is 2 or 3 && e.Eaten != null && e.Eaten.TryGetValue(instance, out var ate)) e.Eaten[instance] = c.Field == 2 ? ate with { Duration = (int)c.Num } : ate with { Created = c.Num };
+                            if (c.Field is 2 or 3) LongerFood(e, instance, c.Field, c.Num);
                             if (mk != null) { if (c.Field == 2) mk.Total = c.Num > 0 ? c.Num / 1000.0 : 0; else if (c.Field == 3) mk.Created = c.Num; }
                             if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int cycle) && Cycles.Counts(cycle) && IsPlayer(e.Uuid)) meter.Cycle(e.Uuid, cycle, e.Stacks.GetValueOrDefault(instance), (int)c.Num, false, Clock());
                             if (c.Field == 1 && meter != null && e.Buffs.TryGetValue(instance, out int told) && Conditions.Counts(told)) { if (told != Conditions.Curse) { if (IsPlayer(e.Uuid)) meter.Sign(e.Uuid, told, (int)c.Num, Clock()); } else if (e.CursedBy != null && e.CursedBy.TryGetValue(instance, out long hand)) meter.Sign(hand, told, (int)c.Num, Clock()); }
@@ -576,7 +576,7 @@ public partial class World
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int spent) && Charges.Counts(spent) && IsPlayer(u)) meter.Charge(u, spent, e.Stacks.GetValueOrDefault(instance), 0, Clock());
             if (kind == 2 && meter != null && e.Buffs.TryGetValue(instance, out int over) && over != Conditions.Curse && Conditions.Counts(over) && IsPlayer(u) && !e.Buffs.Any(b => b.Value == over && b.Key != instance)) meter.Sign(u, over, 0, Clock()); // another one of the same is still on
             if (kind == 2 && IsPlayer(u) && e.Buffs.GetValueOrDefault(instance) == NsCold) coldEnded[u] = Clock();
-            if (kind == 2) { if (instance == e.Release && instance != 0) { e.EnragedAt = double.NaN; e.EnrageAt = double.NaN; e.Release = 0; } else if (instance == e.Seal && Clock() < e.EnrageAt - 2) e.SealBroken = true; /* taken away before its time: that enrage does not come */ e.CursedBy?.Remove(instance); DropNode(e, instance); e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Mine?.Remove(instance); e.Marks?.Remove(instance); e.Eaten?.Remove(instance); if (eatenBefore.TryGetValue(u, out var ate)) ate.RemoveAll(x => x.Instance == instance); buffsVersion++; }
+            if (kind == 2) { if (instance == e.Release && instance != 0) { e.EnragedAt = double.NaN; e.EnrageAt = double.NaN; e.Release = 0; } else if (instance == e.Seal && Clock() < e.EnrageAt - 2) e.SealBroken = true; /* taken away before its time: that enrage does not come */ e.CursedBy?.Remove(instance); DropNode(e, instance); e.Buffs.Remove(instance); e.Stacks.Remove(instance); e.Timing?.Remove(instance); e.Mine?.Remove(instance); e.Marks?.Remove(instance); e.Eaten?.Remove(instance); eatenLonger.Remove((e.Uuid, instance)); if (eatenBefore.TryGetValue(u, out var ate)) ate.RemoveAll(x => x.Instance == instance); buffsVersion++; }
         }
     }
 

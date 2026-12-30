@@ -122,5 +122,13 @@ public partial class World
     public string TeamReport { get { lock (gate) return team.Report; } }
 
     void OnTeam(uint method, ReadOnlySpan<byte> d) => team.Read(method, d, me >> 16);
-    void OnProfile(ReadOnlySpan<byte> d) { var r = new Pb(d); while (r.Next()) if (r.Field == 1) team.Profile(r.Payload, me >> 16); }
+    void OnProfile(ReadOnlySpan<byte> d) { var r = new Pb(d); while (r.Next()) if (r.Field == 1) { team.Profile(r.Payload, me >> 16); if (scene == null) PlaceSaid(r.Payload); } }
+    /// <summary>Opened halfway through a dungeon, the app missed the message of entering it. Your profile, sent every ten seconds or so, says where you are too.</summary>
+    void PlaceSaid(ReadOnlySpan<byte> d)
+    {
+        long who = 0; int at = 0; var r = new Pb(d);
+        while (r.Next()) if (r.Field == 1) who = r.Num; else if (r.Field == 10) { var p = new Pb(r.Payload); while (p.Next()) if (p.Field == 6) at = (int)p.Num; }
+        if (at <= 0 || me == 0 || who != me >> 16) return;
+        scene = lastScene = at; meter?.PlaceKnown(at);
+    }
 }

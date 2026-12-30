@@ -90,8 +90,8 @@ public partial class World
     }
 
     const int PairMark = 884659; const double PairEnds = 25.5;
-    const int Denvel = 1708, DenvelRoar = 170107, DenvelCleave = 170109, DenvelWaning = 170212, DecayDark = 881622, DecayLight = 881672, VoidDecay = 881692;
-    const double RoarLands = 2.9, CleaveLands = 10.9, WaningLands = 6.3, VoidDecayLands = 15;
+    const int Denvel = 1708, DenvelRoar = 170107, DenvelCleave = 170109, DenvelWaning = 170212, DecayDark = 881622, DecayLight = 881672, VoidDecay = 881692, DenvelLethal = 170205;
+    const double RoarLands = 2.9, CleaveLands = 10.9, WaningLands = 6.3, VoidDecayLands = 15, DecayTouch = 2.5, LethalLands = 2.2;
 
     View LookDenvel(Entity p, bool hasMe)
     {
@@ -105,13 +105,20 @@ public partial class World
         Coming(DenvelRoar, RoarLands, heal); 
         double cleave = SinceCast(DenvelCleave); // 10.9 s after the cast one time and 12.7 s the other
         if (cleave < 12.9) bars.Add(new(hits, Math.Max(.05, CleaveLands - cleave), CleaveLands, Tone.Danger, cleave > CleaveLands - 2 ? T("Cae en cualquier momento", "It lands any moment") : heal, cleave > CleaveLands - 4, IconKind.Hit));
-        Coming(DenvelWaning, WaningLands, heal);
-        // Two players get marked. It blew up 15 s later on them and on whoever was next to them, for up to 5 million; only seen once.
-        foreach (var (u, e) in entities)
+        Coming(DenvelWaning, WaningLands, heal); Coming(DenvelLethal, LethalLands, heal);
+        // Two players get marked. If those two touch, it blows, and the later the weaker (what the game says of it); if the time runs out, it kills everybody.
+        // Recorded: touching at once and at 0 killed all, and with 1.7 s left it took 155 thousand twice. A meter apart was not touching.
+        var pair = entities.Where(x => IsPlayer(x.Key) && x.Value.State != Dead && Held(x.Value, VoidDecay) is >= 0 and < VoidDecayLands).Select(x => x.Value).ToList();
+        if (pair.Count > 0)
         {
-            if (!IsPlayer(u) || e.State == Dead || Held(e, VoidDecay) is not (>= 0 and < VoidDecayLands and var held)) continue;
-            bool mine = e == p; double left = VoidDecayLands - held; if (e.HasPosition && !mine) ms.Add(new(MarkerKind.Bomb, e.X, e.Z, e.Label ?? "", true));
-            bars.Add(new(mine ? T("Void Decay en ti", "Void Decay on you") : "Void Decay · " + (string.IsNullOrEmpty(e.Label) ? "?" : e.Label), left, VoidDecayLands, mine ? Tone.Own : Tone.Alert, mine ? T("Explota y mata: ¡defensa!", "It blows and kills: defensive!") : T("Explota y mata", "It blows and kills"), mine || left < 6, IconKind.Dark));
+            string Who(Entity e) => string.IsNullOrEmpty(e.Label) ? "?" : e.Label;
+            bool mine = pair.Contains(p); double left = VoidDecayLands - pair.Max(e => Held(e, VoidDecay)); var other = pair.FirstOrDefault(e => e != p); bool touch = left < DecayTouch;
+            foreach (var e in pair) if (e != p && e.HasPosition) ms.Add(new(MarkerKind.Bomb, e.X, e.Z, Who(e), true));
+            double apart = mine && other is { HasPosition: true } ? Math.Sqrt((p.X - other.X) * (p.X - other.X) + (p.Z - other.Z) * (p.Z - other.Z)) : -1;
+            string what = pair.Count == 1 ? mine ? T("Estás sin pareja: ¡defensa!", "No partner left: defensive!") : T("Está sin pareja: ¡defensa!", "No partner left: defensive!")
+                : mine ? touch ? T($"¡Toca a {Who(other)} YA!", $"Touch {Who(other)} NOW!") : apart is >= 0 and < 2 ? T($"¡Sepárate de {Who(other)}, aún no!", $"Off {Who(other)}, not yet!") : left < 7 && apart > 5 ? T($"Acércate a {Who(other)} sin tocar", $"Get near {Who(other)}, no touching") : T("Cerca, pero sin tocarse", "Stay near, do not touch")
+                : p.ClassId == 12 && left is < 9 and > 4 ? T("Radiant Infusion con todos cerca", "Radiant Infusion, everyone close") : left < 6 ? T("Van a tocarse: ¡vida y escudos!", "About to touch: health and shields!") : T("Se tocan al final", "They touch at the end");
+            bars.Add(new(mine ? T("Void Decay en ti", "Void Decay on you") + (other != null ? T(" y en ", " and ") + Who(other) : "") : "Void Decay · " + string.Join(" + ", pair.Select(Who)), left, VoidDecayLands, mine ? Tone.Own : left < 6 ? Tone.Danger : Tone.Alert, what, true, IconKind.Dark));
         }
         foreach (var c in Teammates(p)) if (Held(c, VoidDecay) < 0) ms.Add(new(c.State == Dead ? MarkerKind.Bad : MarkerKind.Neutral, c.X, c.Z, "", false, true));
         var zones = new List<Zone>(); var lanes = new List<Lane>(); bool risk = DenvelPhase(p, n, t, bars, ms, zones, lanes);

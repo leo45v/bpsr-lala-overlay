@@ -1563,59 +1563,6 @@ public partial class App : Application
         return all;
     }
 
-    /// <summary>One section per raid or dungeon, one per boss, and a switch for each mechanic with what it warns about.</summary>
-    UIElement BuildMechanics()
-    {
-        var list = new StackPanel { MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left };
-        list.Children.Add(Heading(T("Jefes y mecánicas", "Bosses and mechanics")));
-        list.Children.Add(new TextBlock { Text = T("Apaga lo que no quieras ver. Lo que te mató siempre se muestra.", "Turn off what you do not want to see. What killed you is always shown."), FontSize = 12.5, Foreground = Hex("#9A9EA6"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) });
-        var marks = new CheckBox { IsChecked = Mechanics.IsOn(TeamMark.Key), Margin = new Thickness(2, 0, 0, 4), Content = new TextBlock { Text = T("Mostrar en el mapa las marcas del grupo (números del piso y símbolos)", "Show the group's marks on the map (ground numbers and symbols)"), FontSize = 13, TextWrapping = TextWrapping.Wrap } };
-        marks.Click += (_, _) => Mechanics.Set(TeamMark.Key, marks.IsChecked == true); list.Children.Add(marks);
-        foreach (var place in Mechanics.All)
-        {
-            list.Children.Add(new TextBlock { Text = place.Name.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Soft), Margin = new Thickness(2, 12, 0, 8) });
-            foreach (var boss in place.Bosses)
-            {
-                var items = new StackPanel { Margin = new Thickness(0, 6, 0, 2) };
-                foreach (var m in boss.Mechs)
-                {
-                    var c = new CheckBox { IsChecked = Mechanics.IsOn(m.Key), Margin = new Thickness(0, 5, 0, 5) };
-                    var words = new StackPanel();
-                    words.Children.Add(new TextBlock { Text = m.Name, FontSize = 13, Foreground = Hex(Styles.Ink) });
-                    words.Children.Add(new TextBlock { Text = m.What, FontSize = 11.5, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 1, 0, 0) });
-                    c.Content = words; System.Windows.Automation.AutomationProperties.SetName(c, m.Name);
-                    var key = m.Key; c.Click += (_, _) => Mechanics.Set(key, c.IsChecked == true);
-                    items.Children.Add(c);
-                }
-                var all = new CheckBox { IsChecked = Mechanics.IsOn(boss.Key), VerticalAlignment = VerticalAlignment.Center, ToolTip = T("Activar o apagar todo este jefe", "Turn this whole boss on or off") };
-                System.Windows.Automation.AutomationProperties.SetName(all, boss.Name);
-                int count = boss.Mechs.Length;
-                var chevron = new TextBlock { FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Foreground = Hex(Styles.Soft), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-                var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                title.Children.Add(new TextBlock { Text = boss.Name, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
-                var sub = new TextBlock { FontSize = 11.5, Foreground = Hex(Styles.Soft) }; title.Children.Add(sub);
-                void Count() { int on = boss.Mechs.Count(x => Mechanics.IsOn(x.Key)); sub.Text = !Mechanics.IsOn(boss.Key) ? T("Apagado", "Off") : T($"{on} de {count} avisos activos", $"{on} of {count} alerts on"); }
-                foreach (CheckBox c in items.Children) c.Click += (_, _) => Count();
-                var head = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
-                head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); head.ColumnDefinitions.Add(new ColumnDefinition()); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                Grid.SetColumn(title, 1); Grid.SetColumn(all, 2);
-                head.Children.Add(chevron); head.Children.Add(title); head.Children.Add(all);
-                var body = new Border { Child = items, BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(22, 4, 0, 0) };
-                bool open = startArgs?.Contains("--options") == true && boss == place.Bosses[0];
-                void Show() { body.Visibility = open ? Visibility.Visible : Visibility.Collapsed; chevron.Text = open ? "\uE70D" : "\uE76C"; }
-                head.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is DependencyObject d && IsInside(d, all)) return; open = !open; Show(); };
-                void Dim() { items.IsEnabled = all.IsChecked == true; items.Opacity = items.IsEnabled ? 1 : .45; Count(); }
-                var bossKey = boss.Key; all.Click += (_, _) => { Mechanics.Set(bossKey, all.IsChecked == true); Dim(); };
-                Dim(); Show();
-                var stack = new StackPanel(); stack.Children.Add(head); stack.Children.Add(body);
-                var card = new Border { Child = stack, Background = Hex(Styles.Card), BorderBrush = Hex(Styles.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8) };
-                card.MouseEnter += (_, _) => card.BorderBrush = Hex("#34363C"); card.MouseLeave += (_, _) => card.BorderBrush = Hex(Styles.Line);
-                list.Children.Add(card);
-            }
-        }
-        return list;
-    }
-
     bool listing; string savedNetwork = "";
     void ListNetworks()
     {

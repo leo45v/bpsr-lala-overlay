@@ -56,8 +56,33 @@ public partial class World
     void NoteFood(Entity e, long instance, int id, long created, int duration)
     {
         if (created > 0) { double gap = Clock() * 1000 - created; if (double.IsNaN(foodGap) || gap < foodGap) foodGap = gap; }
-        if (Food.Of(id) is { } f) (e.Eaten ??= new())[instance] = (id, created, duration > 0 ? duration : f.Seconds * 1000, Clock());
+        if (Food.Of(id) is { } f)
+        {
+            int lasts = duration > 0 ? duration : f.Seconds * 1000;
+            // Eating more of the same makes it last longer, but when they come back into sight the game tells the first length again: the longest one told goes on.
+            if (created > 0 && eatenLonger.TryGetValue((e.Uuid, instance), out var b) && b.Created == created && b.Duration > lasts) lasts = b.Duration;
+            (e.Eaten ??= new())[instance] = (id, created, lasts, Clock());
+        }
         else e.Eaten?.Remove(instance);
+    }
+    readonly Dictionary<(long Who, long Instance), (long Created, int Duration)> eatenLonger = new();
+    /// <summary>The game changed one that was on: how long it lasts (field 2) or since when (field 3).</summary>
+    void LongerFood(Entity e, long instance, int field, long value)
+    {
+        if (e.Eaten == null || !e.Eaten.TryGetValue(instance, out var ate)) return;
+        ate = field == 2 ? ate with { Duration = (int)value } : ate with { Created = value };
+        e.Eaten[instance] = ate; if (ate.Created > 0) eatenLonger[(e.Uuid, instance)] = (ate.Created, ate.Duration);
+    }
+    /// <summary>In sight and not taken away although its time is over: they ate more of it before this app could see it, so it is counted one portion longer.</summary>
+    void StillOn(Entity e)
+    {
+        if (!e.Known || e.Eaten == null) return;
+        foreach (var (i, v) in e.Eaten.ToList())
+        {
+            if (Food.Of(v.Id) is not { Seconds: > 60 } f || v.Created <= 0 || double.IsNaN(foodGap)) continue;
+            int lasts = v.Duration; double on = Clock() * 1000 - v.Created - foodGap; while (on > lasts + 5000 && lasts < 7_200_000) lasts += f.Seconds * 1000;
+            if (lasts != v.Duration) e.Eaten[i] = v with { Duration = lasts };
+        }
     }
     double FoodEnds((int Id, long Created, int Duration, double At) x) => x.Created > 0 && !double.IsNaN(foodGap) ? Math.Min(Clock() * 1000 + x.Duration, x.Created + foodGap + x.Duration) / 1000 : x.At + x.Duration / 1000.0;
 
@@ -72,7 +97,7 @@ public partial class World
     /// <summary>The foods on someone now: what the game said and, when it has not said everything, what is remembered.</summary>
     List<(long Instance, int Id, double Ends)> FoodOf(Entity e)
     {
-        var l = new List<(long, int, double)>(); double t = Clock() - 5;
+        StillOn(e); var l = new List<(long, int, double)>(); double t = Clock() - 5;
         if (e.Eaten != null) foreach (var (i, v) in e.Eaten) if (FoodEnds(v) is var ends && ends > t) l.Add((i, v.Id, ends));
         if (!e.Known && eatenBefore.TryGetValue(e.Uuid, out var b)) foreach (var x in b) if (x.Ends > t && !(e.Eaten?.ContainsKey(x.Instance) ?? false)) l.Add(x);
         foreach (var x in l) switch (Food.Of(x.Item2)?.Kind) { case 'F': e.HadFood = true; break; case 'S': e.HadSerum = true; break; }

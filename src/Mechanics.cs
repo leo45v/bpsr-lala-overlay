@@ -135,12 +135,12 @@ public static class Mechanics
         {
             new("denvel", "Denvel", "Denvel", r => r == "Denvel", new Mech[]
             {
-                new("denvel.decay", "Void Decay", "Void Decay", "A quién marca y cuánto falta para que explote.", "Who it marks and how long until it blows.", new[] { "Void Decay" }),
+                new("denvel.decay", "Void Decay", "Void Decay", "Marca a dos: tienen que tocarse al final, con 1 o 2 segundos. Si llega a 0, mata a todos.", "It marks two: they must touch at the end, with 1 or 2 seconds left. At 0 it kills everybody.", new[] { "Void Decay" }),
                 new("denvel.lines", "Líneas", "Lines", "Las líneas de la fase de orbes: cuatro, y ocho desde Master 16.", "The lines of the orb phase: four, and eight from Master 16.", new[] { "Líneas", "Lines", "Próximas líneas", "Next lines", "Primeras líneas", "First lines" }),
                 new("denvel.middle", "Centro y corrupción", "Middle and corruption", "Quién sostiene el centro y cuánta corrupción lleva.", "Who holds the middle and how much corruption they have.", new[] { "Nadie en el centro", "Nobody in the middle", "Corrupción", "Corruption" }),
                 new("denvel.marks", "Flechas, marcas y charcos", "Arrows, marks and puddles", "A quién le toca y cuánto falta.", "Whose turn it is and how long is left.", new[] { "Flecha", "Arrow mark", "Marca", "Mark", "Charco", "Puddle" }),
-                new("denvel.cross", "Línea del centro", "Middle line", "Cuántos faltan por cruzar.", "How many still have to cross.", new[] { "Explota la línea", "The line blows", "Crucen", "Cross the" }),
-                new("denvel.tank", "Golpes al tank y escudo", "Tank hits and shield", "Los golpes seguidos si te mira a ti, y su escudo.", "The hits in a row if it looks at you, and its shield.", new[] { "Golpe al tank", "Tank hit", "Escudo del jefe", "Boss shield" }),
+                new("denvel.cross", "Línea del centro", "Middle line", "El primero que cruza la hace explotar: crucen todos juntos.", "The first one to cross makes it blow: cross all together.", new[] { "Línea del centro", "Middle line", "Explota la línea", "The line blows", "Crucen", "Cross the" }),
+                new("denvel.tank", "Golpes al tank y escudo", "Tank hits and shield", "Los golpes seguidos si te mira a ti, y su escudo: si no lo rompen, pega a los 10 segundos.", "The hits in a row if it looks at you, and its shield: unbroken, it hits after 10 seconds.", new[] { "Golpe al tank", "Tank hit", "Escudo del jefe", "Boss shield" }),
                 new("denvel.all", "Daño a todos", "Hits everyone", "Los golpes a todo el grupo.", "The hits on the whole group.", new[] { "Daño a todos", "Hits everyone" }),
                 new("denvel.void", "Void Corruption", "Void Corruption", "Las cargas que dejan las bolas negras: cada una hace que recibas 1% más de daño.", "The stacks the black orbs leave: each one makes you take 1% more damage.", Array.Empty<string>()),
             }),
