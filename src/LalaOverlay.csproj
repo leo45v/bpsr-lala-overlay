@@ -29,6 +29,7 @@
   </PropertyGroup>
   <ItemGroup><Resource Include="nappo-window.ico" /></ItemGroup>
   <ItemGroup><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Votos.png" LogicalName="Votos.png" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="icons\*.png" LogicalName="icons.%(Filename).png" /></ItemGroup>
   <!-- The tables go packed: pack.mjs makes them again when one changes. -->
   <ItemGroup><Table Include="*.dat" /><EmbeddedResource Include="@(Table->'packed\%(Filename).dat.br')" LogicalName="%(Filename)%(Extension)" /></ItemGroup>

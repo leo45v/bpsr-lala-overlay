@@ -59,7 +59,7 @@ public partial class App
     {
         var a = PlacingScreen(); void At(Overlay w, double x, double y) { if (w == null) return; w.Left = a.X + x; w.Top = a.Y + y; }
         At(overlay, a.Width - 340, 260); At(smallWindow, a.Width - 325, Math.Min(575, a.Height - 230)); At(big, a.Width / 2 - 194, a.Height * .1); At(statsWindow, 20, a.Height * .1); At(alertWindow, a.Width / 2 - 210, a.Height * .2);
-        At(partyWindow, 20, a.Height * .32); At(lifeWin, a.Width - 560, a.Height * .12); At(foodWin, a.Width - 300, a.Height * .42); At(noticeWin, a.Width / 2 + 190, a.Height * .45); At(meterWin, 24, a.Height * .32);
+        At(partyWindow, 20, a.Height * .32); At(lifeWin, a.Width - 560, a.Height * .12); At(foodWin, a.Width - 300, a.Height * .42); At(vowWin, 250, a.Height * .3); At(noticeWin, a.Width / 2 + 190, a.Height * .45); At(meterWin, 24, a.Height * .32);
         double left = a.Width / 2 - 160, top = a.Height * .55, wide = 0;
         for (int k = 0; k < barWins.Count && k < PlayingBars.Count; k++)
         {
@@ -71,7 +71,7 @@ public partial class App
     /// <summary>With the grid on, what is dropped goes to the nearest line, by the edge that is seen.</summary>
     void ToGrid(Overlay w)
     {
-        if (!snap || !moving) return; var mid = new Point(w.Left + w.Box.Width / 2, w.Top + w.Box.Height / 2); var all = Screens(); int i = all.FindIndex(r => r.Contains(mid)); if (i < 0) return;
+        if (!snap || !moving || w == vowWin) return; /* the vows line up with the list of the game */ var mid = new Point(w.Left + w.Box.Width / 2, w.Top + w.Box.Height / 2); var all = Screens(); int i = all.FindIndex(r => r.Contains(mid)); if (i < 0) return;
         var a = all[i]; double step = a.Width / GridCells[gridSize];
         w.Left = a.X + Math.Round((w.Left + w.Seen.X - a.X) / step) * step - w.Seen.X; w.Top = a.Y + Math.Round((w.Top + w.Seen.Y - a.Y) / step) * step - w.Seen.Y;
     }

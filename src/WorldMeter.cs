@@ -39,7 +39,7 @@ public partial class World
             var has = new Dictionary<int, (int Tier, long Damage)>(); foreach (var i in p.Imagines.Values) has[i.Id] = (i.Tier, i.Damage);
             void Tier(int id, int tier) { var was = has.GetValueOrDefault(id, (-1, 0)); has[id] = (tier >= 0 ? tier : was.Tier, was.Damage); }
             if (m.Persons.TryGetValue(p.Uuid, out var k)) foreach (var (id, tier) in k.Imagines) Tier(id, tier);
-            if (m.Seen.TryGetValue(p.Uuid, out var seen)) foreach (var i in seen.Values) Tier(i.Id, i.Tier);
+            foreach (var i in m.Worn(p.Uuid)) Tier(i.Id, i.Tier);
             if (has.Count > 0) p.Carried = has.Select(x => (x.Key, x.Value.Tier, x.Value.Damage)).ToArray();
         }
     }
@@ -58,6 +58,8 @@ public partial class World
     public void ChangeMeter(Action<Meter> change) { lock (gate) if (meter != null) change(meter); }
     public double Now => Clock();
     public static string RawGear, RawSkills;
+    /// <summary>Test: tells each time the imagines a player carries change.</summary>
+    public static Action<string> Swaps; readonly Dictionary<long, string> swapsWas = new(); readonly Dictionary<long, (string, string)> shownWas = new();
     /// <summary>Test: the gear and imagines read from the players around.</summary>
     public string GearReport()
     {
@@ -98,10 +100,21 @@ public partial class World
     void SeePlayer(long u, Entity e)
     {
         if (e.ClassId == 0 && classId * (u == me ? 1 : 0) == 0) { e.ClassId = Meter.ClassOfSkills(e.SkillList); if (e.ClassId == 0) e.ClassId = KnownClass(u); KeepClass(u, e); } // came into view transformed: the game does not say their class
+        if (Swaps != null && e.SkillList != null)
+        {
+            string now = string.Join("+", e.SkillList.Where(k => meter.ImagineOf.GetValueOrDefault(k.Skill) > 0).Select(k => meter.Imagines[meter.ImagineOf[k.Skill]].Name + " T" + k.Tier).Distinct());
+            if (now != swapsWas.GetValueOrDefault(u)) { Swaps($"{Clock():0.0} {(u == me ? "YO " : "")}{e.Label}: {swapsWas.GetValueOrDefault(u)} -> {now} ({e.SkillList.Length} skills)"); swapsWas[u] = now; }
+        }
+        if (e.SkillList != null) meter.Wears(u, e.SkillList);
         if (e.SkillList != null)
             foreach (var (sk, _, tier) in e.SkillList)
                 if (meter.ImagineOf.TryGetValue(sk, out int img) && img > 0) meter.Know(u, img, tier);
         if (KeepPlayers || u == me) { meter.SeePlayer(u, e.Label, e.ClassId, e.Power, e.Season, e.Gear, e.SkillList); meter.Levels(u, e.Level, e.SeasonLevel); meter.Weapon(u, e.WeaponLook); }
+        if (Swaps != null && e.SkillList != null)
+        {
+            string on = string.Join("+", e.SkillList.Select(k => meter.ImagineOf.GetValueOrDefault(k.Skill)).Where(i => i > 0).Distinct().Order()), shown = string.Join("+", meter.Worn(u).Select(i => i.Id).Order()), before = string.Join("+", meter.Seen.GetValueOrDefault(u)?.Values.Take(2).Select(i => i.Id).Order() ?? Enumerable.Empty<int>());
+            if ((on, shown) != shownWas.GetValueOrDefault(u)) { Swaps($"{(on == shown ? "BIEN" : "MAL")} {(before == on ? "igual" : "antes-mal")}"); shownWas[u] = (on, shown); }
+        }
         if (u == me) KeepWorn(e);
     }
 
@@ -180,7 +193,7 @@ public partial class World
         double t = Clock();
         foreach (var told in hits)
         {
-            var h = told;
+            var h = told; if (h.Skill is > 852500 and < 852900) { h = h with { Skill = meter.ImprintHit(h.Attacker, h.Skill) }; Swaps?.Invoke($"IMPRINT {h.Attacker} {told.Skill} -> {meter.SkillName(h.Skill, h.Buff)}"); }
             // Which imagine a hit belongs to: the summon that hit says it (its skill and tier), or the hit is the imagine's own skill.
             int img = 0, tier = 0;
             if (h.Source != h.Attacker && entities.TryGetValue(h.Source, out var s) && meter.Imagines.ContainsKey(s.Using)) { img = s.Using; tier = s.Remodel; }

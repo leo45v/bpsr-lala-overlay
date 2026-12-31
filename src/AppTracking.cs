@@ -122,7 +122,7 @@ public partial class App
         if (bars.Any(b => b.Tracks == 3 && b.Visible && b.Items.Any(i => Sigils.Ours(i.Id)))) world.PartySigils(partySigils); else partySigils.Clear();
         alerted.Clear();
         bool fighting = world.SinceFight < 10, anyCooling = false;
-        var all = new List<TrackPanel.Cell>[bars.Count];
+        var all = new List<TrackPanel.Cell>[bars.Count]; var cooling = new bool[bars.Count]; // each bar waits only for its own skills: a hidden one, or one of only buffs, does not keep the rest
         for (int k = 0; k < bars.Count; k++)
         {
             var b = bars[k]; var cells = all[k] = new();
@@ -190,7 +190,7 @@ public partial class App
                 {
                     bool known = world.TryCooldown(it.Id, out var c); int most = Tracking.ChargesNow(it.Id, it.Charges, buffNow.ContainsKey, c), ready = Math.Max(1, most); double left = 0, each = 0;
                     if (known) (ready, left, each) = Tracking.Cooldown(c, most, now, cdReduction, cdBoost, 0);
-                    if (left > 0) anyCooling = true;
+                    if (left > 0) { cooling[k] = true; if (b.Visible) anyCooling = true; }
                     if (first)
                     {
                         int before = readyBefore.GetValueOrDefault(it.Id, ready);
@@ -204,10 +204,10 @@ public partial class App
         }
         coolingNow = anyCooling;
         // When: always, only in fights, or in fights and while a skill comes back.
-        bool when = Tracking.During switch { 1 => fighting, 2 => fighting || anyCooling, _ => true };
         for (int k = 0; k < barWins.Count; k++)
         {
             var (p, w) = barWins[k];
+            bool when = Tracking.During switch { 1 => fighting, 2 => fighting || k < bars.Count && cooling[k], _ => true };
             bool show = k < bars.Count && front && when && bars[k].Visible && all[k].Count > 0;
             if (show && (!light || !w.IsVisible || n % 15 == 0 || bars[k].Ending != 0 || bars[k].Rings || bars[k].Bars)) p.Set(all[k]);
             if (show && !w.IsVisible) w.Show(); else if (!show && w.IsVisible) w.Hide();

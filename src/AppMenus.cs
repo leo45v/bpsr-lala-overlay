@@ -48,21 +48,22 @@ public partial class App
     static bool PointerNear(Window w, int x, int y) => GetWindowRect(new System.Windows.Interop.WindowInteropHelper(w).Handle, out var e) && x >= e.Left - MeterNear && x < e.Right + MeterNear && y >= e.Top - MeterNear && y < e.Bottom + MeterNear;
 
     void LoadMenus() { try { foreach (var k in File.ReadAllText(MenusFile).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) hiddenInMenus.Add(k); } catch { } }
-    void SaveMenus() { try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(MenusFile, string.Join(",", hiddenInMenus)); } catch { } }
+    void SaveMenus() { if (NoSaving) return; try { Directory.CreateDirectory(SettingsFolder); File.WriteAllText(MenusFile, string.Join(",", hiddenInMenus)); } catch { } }
 
     IEnumerable<(string Key, Overlay W)> MenuPanels()
     {
         yield return ("map", overlay); yield return ("now", big); yield return ("next", smallWindow); yield return ("party", partyWindow); yield return ("arrow", arrow); yield return ("stats", statsWindow);
-        yield return ("tracking", alertWindow); yield return ("meter", meterWin); yield return ("life", lifeWin); yield return ("alerts", noticeWin); yield return ("food", foodWin);
+        yield return ("tracking", alertWindow); yield return ("meter", meterWin); yield return ("life", lifeWin); yield return ("alerts", noticeWin); yield return ("food", foodWin); yield return ("vows", vowWin);
         foreach (var (_, w) in barWins) yield return ("bars", w);
     }
 
     /// <summary>Called by the app's clock: takes the chosen panels away while a menu is open, and brings them back when it closes.</summary>
     void VeilInMenus()
     {
-        if (hiddenInMenus.Count == 0 && !veiled) return;
+        // The vows go with the list of the game, which is not there in a menu.
+        bool any = hiddenInMenus.Count > 0 || MeterLook.VowList && vowWin is { IsVisible: true }; if (!any && !veiled) return;
         bool menu = false; int x = 0, y = 0; double now = Environment.TickCount64 / 1000.0;
-        if (!moving && hiddenInMenus.Count > 0)
+        if (!moving && any)
         {
             var p = new PointerInfo { Size = Marshal.SizeOf<PointerInfo>() }; bool pointer = GetCursorInfo(ref p) && (p.Flags & 1) != 0; (x, y) = pointerTest ?? (p.X, p.Y);
             GetWindowThreadProcessId(GetForegroundWindow(), out uint front);
@@ -70,7 +71,7 @@ public partial class App
         }
         if (menu && !veiled) veiledSince = now;
         veiled = menu;
-        foreach (var (key, w) in MenuPanels()) if (w != null) w.Veiled = menu && hiddenInMenus.Contains(key) && (key != "meter" || now - veiledSince >= MeterWait && !PointerNear(w, x, y));
+        foreach (var (key, w) in MenuPanels()) if (w != null) w.Veiled = menu && (key == "vows" || hiddenInMenus.Contains(key)) && (key != "meter" || now - veiledSince >= MeterWait && !PointerNear(w, x, y));
     }
 
     /// <summary>The choice in the panel editor: a button per panel.</summary>

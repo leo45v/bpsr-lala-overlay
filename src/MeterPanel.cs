@@ -14,7 +14,7 @@ public static class MeterLook
     public static bool On, Locked, Folded, SoloSkills, ClearOnZone = true, SaveFights = true, KeepPlayers, OneWay = true;
     public static int Targets = Meter.All, Whose = 2, Keep = 4, Between = 0, Style = 0, Rows = 10, Refresh = 2;
     public static bool ShowPower = true, ShowSeason = true, ShowDeaths = true, ShowDps = true, ShowHps = true, ShowShare = true, ShowTotal = true;
-    public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, ShowWeapon = true, RaidAll = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowFps = true, ShowAim = true, ShowCast = true, ShowBreak = true;
+    public static bool ShowIcon = true, ShowTimer = true, ShowBoss = true, ShowFooter = true, ShowImagines = true, ShowRank = true, ShowWeapon = true, RaidAll = true, ShowVow, VowList, VowNames = true, ShowCrit, ShowLuck, ShowRecap = true, ShowPing = true, ShowFps = true, ShowAim = true, ShowCast = true, ShowBreak = true;
     /// <summary>The team's life over the game: 0 off, 1 in raids, 2 in parties too. And the alerts of the fight: a debuff on several, what killed you, a new record.</summary>
     public static int Life = 1;
     /// <summary>Who has food and serum, over the game: 0 off, 1 out of combat, 2 always.</summary>
@@ -25,7 +25,7 @@ public static class MeterLook
     /// <summary>Whether its own window shows. Hidden, it still counts, for the history and the panels that need it.</summary>
     public static bool Shown = true;
     /// <summary>Where those two panels are (left, top, size; NaN: not placed yet).</summary>
-    public static readonly double[] LifeAt = { double.NaN, double.NaN, 1 }, NoticeAt = { double.NaN, double.NaN, 1 };
+    public static readonly double[] LifeAt = { double.NaN, double.NaN, 1 }, NoticeAt = { double.NaN, double.NaN, 1 }, VowAt = { double.NaN, double.NaN, 1 }; public static double VowGap; // 0: the one of the game
     /// <summary>The columns of a row, from left to right; each one can be moved and hidden.</summary>
     public static readonly string[] AllColumns = { "power", "season", "deaths", "dps", "hps", "crit", "luck", "share", "total" };
     public static readonly List<string> Order = new(AllColumns);
@@ -67,10 +67,10 @@ public static class MeterLook
                     case "power": ShowPower = B(); break; case "season": ShowSeason = B(); break; case "deaths": ShowDeaths = B(); break; case "dps": ShowDps = B(); break; case "hps": ShowHps = B(); break; case "share": ShowShare = B(); break; case "total": ShowTotal = B(); break;
                     case "icon": ShowIcon = B(); break; case "timer": ShowTimer = B(); break; case "boss": ShowBoss = B(); break; case "footer": ShowFooter = B(); break; case "imagines": ShowImagines = B(); break;
                     case "layout": Layout = Math.Clamp(I(), 0, 5); break; case "raidlayout": RaidLayout = Math.Clamp(I(), 0, 5); break; case "rank": ShowRank = B(); break; case "raidall": RaidAll = B(); break;
-                    case "crit": ShowCrit = B(); break; case "luck": ShowLuck = B(); break; case "recap": ShowRecap = B(); break; case "ping": ShowPing = B(); break; case "fps": ShowFps = B(); break; case "aim": ShowAim = B(); break; case "weapon": ShowWeapon = B(); break; case "cast": ShowCast = B(); break; case "break": ShowBreak = B(); break;
+                    case "crit": ShowCrit = B(); break; case "luck": ShowLuck = B(); break; case "recap": ShowRecap = B(); break; case "ping": ShowPing = B(); break; case "fps": ShowFps = B(); break; case "aim": ShowAim = B(); break; case "weapon": ShowWeapon = B(); break; case "vows": ShowVow = B(); break; case "vowlist": VowList = B(); break; case "vownames": VowNames = B(); break; case "vowgap": if (D() is >= 0 and <= 120 and var vg) VowGap = vg; break; case "cast": ShowCast = B(); break; case "break": ShowBreak = B(); break;
                     case "life": Life = Math.Clamp(I(), 0, 2); break; case "shared": WarnShared = B(); break; case "death": WarnDeath = B(); break; case "record": WarnRecord = B(); break;
                     case "food": Food = Math.Clamp(I(), 0, 3); break; case "foodtells": FoodTells = v == "1"; break; case "foodstyle": FoodStyle = Math.Clamp(I(), 0, 2); break; case "foodback": if (D() is >= 0 and <= 1 and var fb) FoodBack = fb; break;
-                    case "lifeat": case "noticeat": case "foodat": { var q = v.Split(','); var to = k == "lifeat" ? LifeAt : k == "foodat" ? FoodAt : NoticeAt; if (q.Length == 3 && q.All(z => double.TryParse(z, NumberStyles.Float, Inv, out _))) for (int n = 0; n < 3; n++) to[n] = double.Parse(q[n], Inv); break; }
+                    case "lifeat": case "noticeat": case "foodat": case "vowat": { var q = v.Split(','); var to = k == "lifeat" ? LifeAt : k == "foodat" ? FoodAt : k == "vowat" ? VowAt : NoticeAt; if (q.Length == 3 && q.All(z => double.TryParse(z, NumberStyles.Float, Inv, out _))) for (int n = 0; n < 3; n++) to[n] = double.Parse(q[n], Inv); break; }
                     case "shown": Shown = B(); break; case "marks": BossMarks = B(); break; case "burst": Burst = B(); break; case "mechanics": Mechanics = B(); break;
                     case "pulls": Pulls = Math.Clamp(I(), 0, 2); break;
                     case "order": { var q = v.Split(',').Where(AllColumns.Contains).Distinct().ToList(); if (!q.Contains("season")) q.Insert(q.IndexOf("power") + 1, "season"); /* saved before it existed: next to the ability score */ q.AddRange(AllColumns.Except(q)); Order.Clear(); Order.AddRange(q); break; }
@@ -98,7 +98,7 @@ public static class MeterLook
             {
                 "on=" + B(On), "locked=" + B(Locked), "folded=" + B(Folded), "solo=" + B(SoloSkills), "clear=" + B(ClearOnZone), "save=" + B(SaveFights), "players=" + B(KeepPlayers), "oneway=" + B(OneWay), "targets=" + Targets, "whose=" + Whose, "keep=" + Keep, "between=" + Between, "style=" + Style, "rows=" + Rows, "refresh=" + Refresh, "combat=" + Combat, "after=" + After,
                 "power=" + B(ShowPower), "season=" + B(ShowSeason), "deaths=" + B(ShowDeaths), "dps=" + B(ShowDps), "hps=" + B(ShowHps), "share=" + B(ShowShare), "total=" + B(ShowTotal),
-                "aim=" + B(ShowAim), "weapon=" + B(ShowWeapon), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodtells=" + (FoodTells ? 1 : 0), "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
+                "aim=" + B(ShowAim), "weapon=" + B(ShowWeapon), "vows=" + B(ShowVow), "vowlist=" + B(VowList), "vownames=" + B(VowNames), "vowgap=" + D(VowGap), "vowat=" + string.Join(",", VowAt.Select(D)), "cast=" + B(ShowCast), "break=" + B(ShowBreak), "life=" + Life, "food=" + Food, "foodtells=" + (FoodTells ? 1 : 0), "foodstyle=" + FoodStyle, "foodback=" + D(FoodBack), "foodat=" + string.Join(",", FoodAt.Select(D)), "shared=" + B(WarnShared), "death=" + B(WarnDeath), "record=" + B(WarnRecord), "shown=" + B(Shown), "marks=" + B(BossMarks), "burst=" + B(Burst), "mechanics=" + B(Mechanics), "lifeat=" + string.Join(",", LifeAt.Select(D)), "noticeat=" + string.Join(",", NoticeAt.Select(D)),
                 "icon=" + B(ShowIcon), "timer=" + B(ShowTimer), "boss=" + B(ShowBoss), "footer=" + B(ShowFooter), "imagines=" + B(ShowImagines),
                 "scale=" + D(Scale), "width=" + D(Widths[0]), "widths=" + string.Join(",", Widths.Select(D)), "layout=" + Layout, "raidlayout=" + RaidLayout, "raidrow=" + D(RaidRowHeight), "rank=" + B(ShowRank), "raidall=" + B(RaidAll), "crit=" + B(ShowCrit), "luck=" + B(ShowLuck), "recap=" + B(ShowRecap), "ping=" + B(ShowPing), "fps=" + B(ShowFps), "pulls=" + Pulls, "order=" + string.Join(",", Order), "bar=" + D(Bar), "back=" + D(Back), "text=" + D(TextSize), "corner=" + D(Corner), "opacity=" + D(Opacity), "row=" + D(RowHeight), "left=" + D(Left), "top=" + D(Top), "dleft=" + D(DetailLeft), "dtop=" + D(DetailTop),
             });
@@ -121,7 +121,9 @@ public static class MeterLook
 /// <summary>What the meter shows at one moment, copied out of the fight so it can be drawn without holding anything.</summary>
 public sealed class MeterView
 {
-    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false, bool Turned = false) { public (int Level, bool More, int Quality) Weapon { get; init; } /* Season Strength, the one of the season */ public long Season { get; init; } }
+    public record struct Row(long Uuid, string Name, int Class, long Power, long Deaths, double Dps, double Hps, double Share, long Total, bool Me, bool Skill, string Icon, (string Icon, string Name, double Left, int Tier)[] Imagines = null, int Group = 0, double Crit = 0, double Luck = 0, int Bad = 0, bool Down = false, bool Turned = false) { public (int Level, bool More, int Quality) Weapon { get; init; } /* Season Strength, the one of the season */ public long Season { get; init; } /* the vow of the Oath Trial (0: none) */ public int Vow { get; init; } }
+    /// <summary>Someone of the list has a vow.</summary>
+    public bool Vowed => MeterLook.ShowVow && Rows.Any(r => Vows.Is(r.Vow));
     // A small sword, point up to the right, in a square of 16.
     internal static readonly Geometry Sword = Frozen("M14.8,1.2 L14.4,4.6 L7.2,11.8 L4.2,8.8 L11.4,1.6 Z M2.6,8.2 L3.7,7.1 L8.9,12.3 L7.8,13.4 L5.9,11.5 L3.4,14 A1.3,1.3 0 1 1 2,12.6 L4.5,10.1 Z");
     static Geometry Frozen(string path) { var g = Geometry.Parse(path); g.Freeze(); return g; }
@@ -164,7 +166,7 @@ public sealed class MeterView
     public int Stamp()
     {
         var h = new HashCode(); void Of<TX>(TX x) => h.Add(x);
-        Of(Raid); Of(Missing); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
+        Of(Raid); Of(MeterLook.ShowVow); Of(Missing); Of(BossKill); Of(BossEnrage); Of(BossLifeAtEnrage); Of(BossEnrageTotal); Of(BossEnraged); Of(Doing); Of(CastName); Of(Pull); Of(Wipes); Of(Kills); Of(Won); Of(Boss); Of(BossLife); Of(Seconds); Of(Dps); Of(LiveDps); Of(Nearby); Of(Total); Of(Live); Of(Old); Of(Empty); Of(Card); Of(Fight);
         Of(Bosses); Of(Fights); Of(BestDps); Of(InCombat); Of(MyName); Of(MyClass); Of(MyPower); Of(MyLevel); Of(MySeason); Of(MyGs); Of(Ping); Of(Fps); Of(ShowHistory); Of(PastOpen); Of(Lit); Of(Test); foreach (var x in Tests) Of(x); Of(IconStore.Version);
         foreach (var x in Marks) Of(x); foreach (var x in Dodge) Of(x); foreach (var x in Recap) Of(x); foreach (var x in History) Of(x);
         foreach (var r in Rows) { Of(r with { Imagines = null }); if (r.Imagines != null) foreach (var i in r.Imagines) Of(i); }
@@ -561,6 +563,7 @@ public sealed partial class MeterPanel : FrameworkElement
                 long nu = row.Uuid; spots.Add((box, () => RowClicked?.Invoke(nu)));
                 y += rh; continue;
             }
+            cx += DrawVow(d, row, cx, box.Y, box.Height);
             // Columns in the chosen order, from the right; when it is too narrow for the name, the least needed ones are left out.
             var shown = Columns(rx - cx - 60, wide, false);
             double blank = 0;
@@ -720,7 +723,7 @@ public sealed partial class MeterPanel : FrameworkElement
             3 => new[] { ("dutyskill/skill_aoyi_skill_icon_017.png", "Flame Roar", 0.0, 5) },
             _ => null,
         }));
-        double sum = dps.Sum(); for (int i = 0; i < v.Rows.Count; i++) v.Rows[i] = v.Rows[i] with { Season = 4576 - i * 131, Share = dps[i] / sum, Crit = .61 - i * .04, Luck = .34 + i % 3 * .04, Weapon = (380 - i * 10, i == 2, i == 4 ? 4 : 5) };
+        double sum = dps.Sum(); for (int i = 0; i < v.Rows.Count; i++) v.Rows[i] = v.Rows[i] with { Season = 4576 - i * 131, Vow = i switch { 0 => Vows.Haste, 1 => Vows.Luck, 2 => Vows.Crit, 3 => Vows.Mastery, 4 => Vows.Versatility, _ => 0 }, Share = dps[i] / sum, Crit = .61 - i * .04, Luck = .34 + i % 3 * .04, Weapon = (380 - i * 10, i == 2, i == 4 ? 4 : 5) };
         v.Dps = sum; v.Total = (long)(sum * 222);
         Extras(v, ("Nappo", 1), ("Kuro", 2));
         return v;

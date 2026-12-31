@@ -407,7 +407,7 @@ public partial class TrackPanel : FrameworkElement
     public record Cell(string Icon, string Name, string Corner, string Below, double Fill, bool Warn, bool Dim, bool Ready, bool Skill, string Who = null, Color? WhoColor = null, double Left = -1, double Total = 0, int Last = 0, string Main = null, string Tone = null, bool Wide = false);
     static readonly Typeface Face = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
     static SolidColorBrush B(byte a, byte r, byte g, byte b) { var s = new SolidColorBrush(Color.FromArgb(a, r, g, b)); s.Freeze(); return s; }
-    static readonly Brush Shade = B(0xB0, 0, 0, 0), Ink = B(255, 255, 255, 255), Red = B(255, 255, 96, 88), Gold = B(255, 255, 209, 72), Green = B(255, 110, 231, 160), Gray = B(255, 60, 63, 70),
+    static readonly Brush Shade = B(0xB0, 0, 0, 0), Ink = B(255, 255, 255, 255), Red = B(255, 255, 96, 88), Gold = B(255, 255, 209, 72), Green = B(255, 110, 231, 160), Gray = B(255, 60, 63, 70), Faded = B(255, 150, 154, 163),
         Track = B(0xE0, 0x1A, 0x1C, 0x21), BuffFill = B(0xF0, 0x2F, 0x7D, 0x5B), CdFill = B(0xF0, 0x4A, 0x4D, 0x55), ReadyFill = B(0xF0, 0x2F, 0x7D, 0x5B), WarnFill = B(0xF0, 0x9C, 0x3A, 0x30);
     static readonly Pen Outline = new(B(235, 8, 10, 16), 3) { LineJoin = PenLineJoin.Round }, Edge = new(B(0xFF, 0x2E, 0x30, 0x36), 1);
     List<Cell> cells = new(); string drawn = "";
@@ -512,12 +512,13 @@ public partial class TrackPanel : FrameworkElement
                 // The bar beside the icon: a buff empties as its time runs out; a skill fills while it comes back.
                 var r = new Rect(x + s + 4, y, s * 5.2 - 4, s);
                 d.DrawRoundedRectangle(Track, Edge, r, 4, 4);
-                double part = c.Skill ? (c.Ready ? 1 : 1 - c.Fill) : c.Fill <= 0 ? 1 : c.Fill;
+                // One that is not on you is an empty bar, not a full one; what is missing on the enemy stays full, in red.
+                bool off = c.Dim && !c.Warn && !c.Skill; double part = c.Skill ? (c.Ready ? 1 : 1 - c.Fill) : off ? 0 : c.Fill <= 0 && c.Total <= 0 ? 1 : c.Fill;
                 if (part > 0) d.DrawRoundedRectangle(tone != null ? MeterDetail.Hex(c.Tone, .5) : c.Warn ? WarnFill : c.Skill ? (c.Ready ? ReadyFill : CdFill) : c.Ready ? ReadyFill : BuffFill, null, new Rect(r.X, r.Y, r.Width * Math.Clamp(part, 0, 1), r.Height), 4, 4);
                 var right = (c.Below + (c.Corner != "" ? (c.Below != "" ? "  " : "") + "×" + c.Corner : "")).Trim();
                 double size = Math.Max(10, s * .34);
                 var rt = new FormattedText(right, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size, c.Warn ? Red : Ink, dpi);
-                var nt = new FormattedText(c.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size, Ink, dpi) { MaxTextWidth = Math.Max(10, r.Width - rt.Width - 20), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+                var nt = new FormattedText(c.Name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size, off ? Faded : Ink, dpi) { MaxTextWidth = Math.Max(10, r.Width - rt.Width - 20), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
                 d.DrawText(nt, new Point(r.X + 8, r.Y + (s - nt.Height) / 2));
                 if (right != "") d.DrawText(rt, new Point(r.Right - 8 - rt.Width, r.Y + (s - rt.Height) / 2));
                 y += s + gap;

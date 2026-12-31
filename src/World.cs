@@ -235,7 +235,7 @@ public partial class World
         var e = new Pb(d);
         while (e.Next()) if (e.Field == 1) { var c = new Pb(e.Payload); while (c.Next()) if (c.Field == 2) { ReadAttribute(c.Payload, out int id, out var v); if (id == 0x156) instance = (long)Pb.Varint(v); else if (id == 0x155) now = (int)Pb.Varint(v); } }
         lastScene = now; bool back = instance != 0 && instance == was && now != null && now == before;
-        if (!back) groundMarks.Clear(); KeepFood(); entities.Clear(); lost = null; scene = null; master = 0; ResetRaid();
+        if (!back) { groundMarks.Clear(); vows.Clear(); } KeepFood(); entities.Clear(); lost = null; scene = null; master = 0; ResetRaid();
         if (meter != null && !(back && meter.Reentered(Clock()))) { meter.End(); if (MeterClearsOnZone) meter.Clear(); }
         var r = new Pb(d);
         while (r.Next())
@@ -330,15 +330,19 @@ public partial class World
     public double SinceFight { get { lock (gate) return Clock() - fightAt; } }
     /// <summary>Something besides the bars needs to know whether you fight.</summary>
     public bool FollowFight;
+    const int Healing = 2; // the kind of a hit that heals
     void NoteFight(long target, ReadOnlySpan<byte> d)
     {
-        if (target == me) { fightAt = Clock(); return; }
+        // Being healed (or healing) is not a fight by itself: in town too, food and other players do it. It only counts while the game says you are in combat.
+        bool busy = entities.TryGetValue(me, out var own) && own.Combat == true;
         var r = new Pb(d);
         while (r.Next())
         {
             if (r.Field != 2) continue;
-            var q = new Pb(r.Payload);
-            while (q.Next()) if (q.Field == 11 && q.Num == me) { fightAt = Clock(); NoteTarget(target); return; }
+            var q = new Pb(r.Payload); long kind = 0; bool mine = false;
+            while (q.Next()) if (q.Field == 4) kind = q.Num; else if (q.Field == 11) mine = q.Num == me;
+            if (!mine && target != me || kind == Healing && !busy) continue;
+            fightAt = Clock(); if (mine && target != me) NoteTarget(target); return;
         }
     }
     /// <summary>A skill's cooldown as the game sent it last: how long without reductions, the kind (1 = charges), how much had passed and when it came.</summary>
@@ -449,9 +453,10 @@ public partial class World
 
     void Buff(Entity e, ReadOnlySpan<byte> d, long instance = 0)
     {
-        int id = 0, stacks = 1, duration = 0; long created = 0, by = 0;
+        int id = 0, stacks = 1, duration = 0, level = 0; long created = 0, by = 0;
         var r = new Pb(d);
-        while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num; else if (r.Field == 6) created = r.Num; else if (r.Field == 11) duration = (int)r.Num; else if (r.Field == 7) by = r.Num;
+        while (r.Next()) if (r.Field == 1 && instance == 0) instance = r.Num; else if (r.Field == 2) id = (int)r.Num; else if (r.Field == 8) stacks = (int)r.Num; else if (r.Field == 6) created = r.Num; else if (r.Field == 11) duration = (int)r.Num; else if (r.Field == 7) by = r.Num; else if (r.Field == 3) level = (int)r.Num;
+        if (id is > 852500 and < 852900 && meter != null && IsPlayer(by)) meter.SawImprint(by, id, level);
         // A boss's hard enrage timer ("Power Seal"): when it runs out the boss gets "Power Release".
         // In the harder event fights it is a buff the table does not have: there, any long countdown the boss carries that no player put on it.
         bool eventEnrage = id != 0 && duration is >= 150_000 and <= 900_000 && meter != null && !IsPlayer(e.Uuid) && !IsPlayer(by) && meter.IsEventBoss(e.Id, Math.Max(e.Hp, e.MaxHp));
@@ -476,6 +481,24 @@ public partial class World
         ChangedAt(c, 1);
     }
 
+    /// <summary>The first hit of an imprint can come together with the effect that tells its level: the effect is looked at before.</summary>
+    void LevelsFirst(ReadOnlySpan<byte> bf)
+    {
+        var b = new Pb(bf);
+        while (b.Next())
+        {
+            if (b.Field != 2) continue; var q = new Pb(b.Payload);
+            while (q.Next())
+            {
+                if (q.Field != 5) continue; long k = 0; ReadOnlySpan<byte> v = default; var w = new Pb(q.Payload);
+                while (w.Next()) if (w.Field == 1) k = w.Num; else if (w.Field == 2) v = w.Payload;
+                if (k != 18) continue; int id = 0, level = 0; long by = 0; var r = new Pb(v);
+                while (r.Next()) if (r.Field == 2) id = (int)r.Num; else if (r.Field == 3) level = (int)r.Num; else if (r.Field == 7) by = r.Num;
+                if (id is > 852500 and < 852900 && IsPlayer(by)) meter.SawImprint(by, id, level);
+            }
+        }
+    }
+
     void ChangedAt(ReadOnlySpan<byte> d, int own)
     {
         long u = 0;
@@ -487,6 +510,7 @@ public partial class World
         if (dm.Length > 0 && IsPlayer(u)) OnDamage(u, dm);
         if (dm.Length > 0 && (tracking || FollowFight)) NoteFight(u, dm);
         if (dm.Length > 0 && tracking) NoteUltHits(dm);
+        if (dm.Length > 0 && bf.Length > 0 && meter != null && !IsPlayer(u)) LevelsFirst(bf);
         if (dm.Length > 0 && meter != null) Measure(u, dm);
         if (at.Length > 0)
         {

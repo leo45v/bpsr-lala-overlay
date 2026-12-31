@@ -417,6 +417,7 @@ public sealed partial class MeterDetail : Border
         p.Children.Add(Txt(d.ExactGear ? T("ⓘ Valores exactos de tu equipo", "ⓘ Exact values of your gear") : T("ⓘ Rangos de las tablas del juego · la tirada real no se conoce", "ⓘ Game-table ranges · actual rolls unknown"), 10.5, d.ExactGear ? "#5BE08A" : Styles.Soft));
         ((TextBlock)p.Children[^1]).TextWrapping = TextWrapping.Wrap; ((TextBlock)p.Children[^1]).Margin = new Thickness(2, 0, 0, 12);
 
+        if (d.Talents == null && d.Gear.Any(g => g.Gs > 0 && g.Advanced == "")) { var why = Txt(T("El arma y las piezas de raid dan stats distintos en cada spec, y todavía no llegaron sus talentos.", "The weapon and the raid pieces give different stats to each spec, and their talents have not arrived yet."), 12, "#F2C230"); why.TextWrapping = TextWrapping.Wrap; why.Margin = new Thickness(2, 0, 0, 12); p.Children.Add(why); }
         // The pieces, as a list (one line each, open for the detail) or as cards.
         var bar = new Grid { Margin = new Thickness(0, 4, 0, 6) };
         bar.ColumnDefinitions.Add(new ColumnDefinition()); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

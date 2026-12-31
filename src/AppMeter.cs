@@ -259,11 +259,11 @@ public partial class App
         {
             (string, string, double, int)[] imgs = null;
             // The imagines in the order they were first seen, so each one keeps its place.
-            if (fight.Saved == null && m.Seen.TryGetValue(p.Uuid, out var seen) && seen.Count > 0)
-                imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
+            if (fight.Saved == null && m.Worn(p.Uuid) is { Count: > 0 } seen)
+                imgs = seen.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - now, 0, 300), i.Tier)).ToArray();
             else if (p.Imagines.Count > 0)
                 imgs = p.Imagines.Values.Where(i => m.Imagines.ContainsKey(i.Id)).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, 0.0, i.Tier)).ToArray();
-            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)) { Season = p.Season, Weapon = fight.Saved == null && MeterLook.ShowWeapon ? WeaponOf(m, p.Uuid == -1 ? me : p.Uuid) : default });
+            v.Rows.Add(new(p.Uuid, p.Name, p.Class, p.Power, p.Deaths, p.Damage[w] / v.Seconds, p.Heal / fight.Seconds(Meter.All, now), (double)p.Damage[w] / Math.Max(1, total), p.Damage[w], p.Uuid == me || p.Uuid == -1, false, "", imgs, p.Group, p.Hits > 0 ? (double)p.Crits / p.Hits : 0, p.Hits > 0 ? (double)p.Lucky / p.Hits : 0, BadHits(p, v), world.IsFallen(fight, p), !fight.Ended && world.IsTurned(p.Uuid)) { Season = p.Season, Vow = v.Fight == -1 && fight.Saved == null ? world.VowOf(p.Uuid == -1 ? me : p.Uuid) : Vows.In(p), Weapon = fight.Saved == null && MeterLook.ShowWeapon ? WeaponOf(m, p.Uuid == -1 ? me : p.Uuid) : default });
         }
     }
 
@@ -319,7 +319,6 @@ public partial class App
     static string HitName(Meter m, int id, bool buff, int by = 0)
     {
         if (id == 3395159 && !buff) return "Pizza"; // as in the warnings: the table calls it after something else
-        if (id == 852745) return T("Efecto propio que quita vida", "Own effect that costs life"); // 20 s, an eighth of the life each second; the game has no name for it
         string s = m == null ? "#" : m.SkillName(id, buff); if (!s.StartsWith('#')) return s;
         if (by == Meter.Self) return T("Efecto propio", "Own effect");
         if (!buff && World.MidnightName(id, by) is { } known) return known;
@@ -470,7 +469,7 @@ public partial class App
         if (p.Log.Count > 0) d.Echo = () => Echoes.Sum(log(), pressed());
         if (test && !testMine) u = testOf; // what is known of them: imagines and gear
         var seenBy = m.Seen.GetValueOrDefault(u);
-        var ids = p.Imagines.Keys.Concat(seenBy?.Keys ?? Enumerable.Empty<int>()).Distinct().Where(m.Imagines.ContainsKey);
+        var ids = p.Imagines.Keys.Concat(m.Worn(u).Select(i => i.Id)).Distinct().Where(m.Imagines.ContainsKey);
         foreach (var id in ids)
         {
             var hit = p.Imagines.GetValueOrDefault(id); var s = seenBy?.GetValueOrDefault(id);
@@ -502,8 +501,8 @@ public partial class App
         foreach (var k in people)
         {
             (string, string, double, int)[] imgs = null;
-            if (m.Seen.TryGetValue(k.Uuid, out var seen) && seen.Count > 0)
-                imgs = seen.Values.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - world.Now, 0, 300), i.Tier)).ToArray();
+            if (m.Worn(k.Uuid) is { Count: > 0 } seen)
+                imgs = seen.OrderByDescending(i => i.Tier >= 0).Take(2).Select(i => (m.Imagines[i.Id].Icon, m.Imagines[i.Id].Name, Math.Clamp(i.Ready - world.Now, 0, 300), i.Tier)).ToArray();
             var worn = GearOf(m, k.Uuid); long gs = worn.Length == 0 ? 0 : (long)worn.Average(g => PieceLevel(m, k.Uuid, g.Slot, g.Id));
             v.Rows.Add(new(k.Uuid, k.Name, k.Class, k.Power, 0, 0, 0, 0, gs, k.Uuid == me, false, "", imgs) { Season = k.Season, Weapon = WeaponOf(m, k.Uuid) });
         }
@@ -535,7 +534,7 @@ public partial class App
     {
         if (!m.Persons.TryGetValue(u, out var k)) return null;
         var d = new DetailData { Uuid = u, Name = k.Name, Class = k.Class, Power = k.Power, Season = k.Season, Level = k.Level, SeasonLevel = k.SeasonLevel, Me = u == world.Me, GearOnly = true, CanTest = u != world.Me, Rank = 0 };
-        AddGear(m, u, d); d.Talents = TalentsOf(m, u, null, k.Class);
+        d.Talents = TalentsOf(m, u, null, k.Class); AddGear(m, u, d); // the talents first: what the pieces give goes by the spec
         foreach (var (id, tier) in k.Imagines) if (m.Imagines.TryGetValue(id, out var im)) d.Imagines.Add((im.Icon, im.Name, tier, 0, 0));
         return d;
     }
@@ -594,7 +593,7 @@ public partial class App
     /// <summary>Puts in a detail what the player wears: in a fight that has ended, what they wore then; in those saved without it, what is known of them now, and it says so.</summary>
     void AddGear(Meter m, long u, DetailData d, Meter.Fighter then = null, bool saved = false)
     {
-        void Add(int slot, int id, int level, bool more) { d.WeaponMore |= more; d.Gear.Add(m.Gear.TryGetValue(id, out var g) ? (slot, g.Name, level, g.Quality, g.Basic, g.Advanced) : (slot, $"#{id}", 0, 0, "", "")); }
+        void Add(int slot, int id, int level, bool more) { d.WeaponMore |= more; d.Gear.Add(m.Gear.TryGetValue(id, out var g) ? (slot, g.Name, level, g.Quality, g.Basic, m.AdvancedOf(id, d.Talents?.Spec ?? 0)) : (slot, $"#{id}", 0, 0, "", "")); }
         if (then?.Worn is { } worn) { foreach (var (slot, id, level, more) in worn) Add(slot, id, level, more); return; }
         if (saved) u = u == -1 ? world.Me : m.Persons.Values.Where(x => x.Name != "" && x.Name == then.Name && x.Class == then.Class).MaxBy(x => x.Seen)?.Uuid ?? 0;
         m.Persons.TryGetValue(u, out var k); if (k != null && d.Season == 0 && !saved) d.Season = k.Season;
@@ -617,9 +616,11 @@ public partial class App
         return host;
     }
 
+    /// <summary>A setting of the meter changed: it is kept and seen at once.</summary>
+    void MeterSaved() { MeterLook.Save(); World.MeterClearsOnZone = MeterLook.ClearOnZone; World.KeepPlayers = MeterLook.KeepPlayers; foreach (var en in new[] { false, true }) previews.Remove((9, en)); DrawMeter(true); if (meterWin != null) { meterWin.Zoom = MeterLook.Scale; meterWin.Clickable = !MeterLook.Locked; } }
     UIElement MeterSettings(Action again)
     {
-        void Saved() { MeterLook.Save(); World.MeterClearsOnZone = MeterLook.ClearOnZone; World.KeepPlayers = MeterLook.KeepPlayers; again(); DrawMeter(true); if (meterWin != null) { meterWin.Zoom = MeterLook.Scale; meterWin.Clickable = !MeterLook.Locked; } }
+        void Saved() { MeterSaved(); again(); }
         var page = new StackPanel { Width = 900, HorizontalAlignment = HorizontalAlignment.Left };
         var titles = new StackPanel();
         titles.Children.Add(new TextBlock { Text = T("Medidor de daño", "Damage meter"), FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Hex(Styles.Ink) });
@@ -666,7 +667,6 @@ public partial class App
             g.Children.Add(n); Grid.SetColumn(control, 1); g.Children.Add(control);
             return g;
         }
-        UIElement Flag(bool v, Action<bool> set) => Switch(v, x => { set(x); Saved(); });
         UIElement Slide(double min, double max, double value, Func<double, string> text, Action<double> set)
         {
             var label = new TextBlock { Text = text(value), FontSize = 12, Foreground = Hex(Styles.Accent), Width = 50, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -675,7 +675,17 @@ public partial class App
             s.PreviewMouseLeftButtonUp += (_, _) => Saved();
             var g = new StackPanel { Orientation = Orientation.Horizontal }; g.Children.Add(s); g.Children.Add(label); return g;
         }
-        switch (meterTab)
+        MeterTab(box, meterTab, again, Saved, (n, c, h, b) => Line(n, c, h, b), Slide);
+        page.Children.Add(cols); cols.Children.Add(right);
+        return page;
+    }
+
+    /// <summary>What one tab of the meter's settings has.</summary>
+    void MeterTab(StackPanel box, int tab, Action again, Action Saved, Func<string, UIElement, string, bool, Grid> line, Func<double, double, double, Func<double, string>, Action<double>, UIElement> Slide)
+    {
+        Grid Line(string name, UIElement control, string help = null, bool below = false) => line(name, control, help, below);
+        UIElement Flag(bool v, Action<bool> set) => Switch(v, x => { set(x); Saved(); });
+        switch (tab)
         {
             case 0:
                 box.Children.Add(Line(T("Objetivos", "Targets"), Segmented(new[] { T("Todo", "All"), T("Jefes + élites", "Bosses + elites"), T("Jefes", "Bosses") }, MeterLook.Targets, i => { MeterLook.Targets = i; Saved(); }), T("Qué daño cuenta. Con jefes, el tiempo es el de la pelea con el jefe.", "Which damage counts. With bosses, the time is that of the boss fight.")));
@@ -709,6 +719,7 @@ public partial class App
                 }
                 box.Children.Add(new Border { Height = 1, Background = Hex(Styles.Line), Margin = new Thickness(0, 4, 0, 4) });
                 box.Children.Add(Line(T("Imagines y su enfriamiento", "Imagines and their cooldown"), Flag(MeterLook.ShowImagines, x => MeterLook.ShowImagines = x)));
+                box.Children.Add(Line(T("Voto del Oath Trial", "Oath Trial vow"), Flag(MeterLook.ShowVow, x => MeterLook.ShowVow = x), T("Al lado del nombre, qué atributo eligió cada uno: Crit, Haste, Mastery, Luck o Versatility.", "Next to the name, the attribute each one picked: Crit, Haste, Mastery, Luck or Versatility.")));
                 box.Children.Add(Line(T("Nivel del arma en pelea", "Weapon level in a fight"), Flag(MeterLook.ShowWeapon, x => MeterLook.ShowWeapon = x), T("En la lista, al lado del nombre, solo si hay espacio.", "In the list, next to the name, only if there is room.")));
                 box.Children.Add(Line(T("Puesto (1, 2, 3…) en raid", "Rank (1, 2, 3…) in raids"), Flag(MeterLook.ShowRank, x => MeterLook.ShowRank = x)));
                 break;
@@ -754,8 +765,6 @@ public partial class App
             case 9: ExtrasTab(box, (n, c, h, b) => Line(n, c, h, b), Saved); break;
             default: PlayersTab(box, again); break;
         }
-        page.Children.Add(cols); cols.Children.Add(right);
-        return page;
     }
 
     bool previewRaid;

@@ -118,7 +118,7 @@ public static class Stats
     }
     public static void Save()
     {
-        Version++;
+        Version++; if (App.NoSaving) return;
         var o = new List<string> { Sets[0].Size.ToString(CultureInfo.InvariantCulture) }; o.AddRange(Sets[0].Rows.Select(r => $"{r.Id};{r.Color}"));
         foreach (var x in Sets.Where(x => x.Spec != 0 || x.When != 0)) { o.Add($"S;{x.Spec};{x.Size.ToString(CultureInfo.InvariantCulture)};{x.When}"); if (x.Spec != 0) o.AddRange(x.Rows.Select(r => $"R;{r.Id};{r.Color}")); }
         o.AddRange(Sets.Where(x => x.Fit).Select(x => $"F;{x.Spec}")); // after its S line; older versions skip it

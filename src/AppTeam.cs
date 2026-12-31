@@ -8,7 +8,7 @@ namespace LalaOverlay;
 /// <summary>The team's life and the alerts of the fight, over the game. Both use what the meter reads, so they need it on.</summary>
 public partial class App
 {
-    readonly LifePanel lifePanel = new(); Overlay lifeWin; readonly NoticePanel notices = new(); Overlay noticeWin;
+    readonly LifePanel lifePanel = new(); Overlay lifeWin; readonly NoticePanel notices = new(); Overlay noticeWin; readonly VowPanel vowPanel = new(); Overlay vowWin;
 
     void MakeTeamWindows()
     {
@@ -17,12 +17,13 @@ public partial class App
             new(e, title, SaveTeamPlaces, () => T(es, en)) { Left = double.IsNaN(at[0]) ? left : at[0], Top = double.IsNaN(at[1]) ? top : at[1], Zoom = at[2] };
         lifeWin = Make(lifePanel, "Lala team life (overlay)", "Vida del grupo y la raid", "Party and raid life", MeterLook.LifeAt, sw - 560, sh * .12);
         foodWin = Make(foodPanel, "Lala food and serums (overlay)", "Comida y serums", "Food and serums", MeterLook.FoodAt, sw - 300, sh * .42);
+        vowWin = Make(vowPanel, "Lala party vows (overlay)", "Votos del grupo", "Party vows", MeterLook.VowAt, 250, sh * .3); VowPanel.Scale = () => vowWin?.Drawn ?? 1;
         noticeWin = Make(notices, "Lala fight alerts (overlay)", "Avisos de la pelea", "Fight alerts", MeterLook.NoticeAt, sw / 2 + 190, sh * .45);
     }
     void SaveTeamPlaces()
     {
-        if (lifeWin == null || noticeWin == null || foodWin == null) return;
-        foreach (var (w, at) in new[] { (lifeWin, MeterLook.LifeAt), (noticeWin, MeterLook.NoticeAt), (foodWin, MeterLook.FoodAt) }) { at[0] = w.Left; at[1] = w.Top; at[2] = w.Zoom; }
+        if (lifeWin == null || noticeWin == null || foodWin == null || vowWin == null) return;
+        foreach (var (w, at) in new[] { (lifeWin, MeterLook.LifeAt), (noticeWin, MeterLook.NoticeAt), (foodWin, MeterLook.FoodAt), (vowWin, MeterLook.VowAt) }) { at[0] = w.Left; at[1] = w.Top; at[2] = w.Zoom; }
         MeterLook.Save();
     }
     static bool AnyNotice { get => MeterLook.WarnShared || MeterLook.WarnDeath || MeterLook.WarnRecord; set => MeterLook.WarnShared = MeterLook.WarnDeath = MeterLook.WarnRecord = value; }
@@ -32,13 +33,16 @@ public partial class App
     {
         if (moving)
         {
+            vowPanel.Set(VowPanel.Sample);
             if (!teamShown) { teamShown = true; lifePanel.Set(LifePanel.Sample(true)); foodPanel.Set(FoodPanel.Sample(false), 0); notices.ShowSample(true); }
-            foreach (var (w, s) in new[] { (lifeWin, MeterLook.On && MeterLook.Life > 0), (noticeWin, MeterLook.On && AnyNotice), (foodWin, MeterLook.Food > 0) }) if (s && !w.IsVisible) w.Show(); else if (!s && w.IsVisible) w.Hide();
+            foreach (var (w, s) in new[] { (lifeWin, MeterLook.On && MeterLook.Life > 0), (noticeWin, MeterLook.On && AnyNotice), (foodWin, MeterLook.Food > 0), (vowWin, MeterLook.VowList) }) if (s && !w.IsVisible) w.Show(); else if (!s && w.IsVisible) w.Hide();
             return;
         }
         if (teamShown) { teamShown = false; notices.ShowSample(false); }
         PulseFood(n);
         if (n % (light ? 30 : 6) != 0) return; // five times a second is enough
+        bool vowed = false; if (MeterLook.VowList && world.Reading && GameInFront()) { var l = world.PartyVows(); vowed = l.Count > 0; if (vowed) vowPanel.Set(l); }
+        if (vowed && !vowWin.IsVisible) vowWin.Show(); else if (!vowed && vowWin.IsVisible) vowWin.Hide(); if (vowed && n % 60 == 0) vowWin.BringToFront();
         bool on = MeterLook.On && world.Reading && GameInFront(), life = false;
         if (MeterLook.On && world.Reading && (MeterLook.Life > 0 || MeterLook.WarnShared))
         {
@@ -114,15 +118,18 @@ public partial class App
     }
 
     /// <summary>The settings of both, in a tab of the meter.</summary>
-    void TeamTab(StackPanel box, Func<string, UIElement, string, bool, Grid> line, Action saved)
+    /// <param name="only">0: all, with pictures; 1: the life; 2: the alerts.</param>
+    void TeamTab(StackPanel box, Func<string, UIElement, string, bool, Grid> line, Action saved, int only = 0)
     {
         UIElement Flag(bool v, Action<bool> set) => Switch(v, x => { set(x); saved(); });
-        box.Children.Add(line(T("Vida de tu grupo sobre el juego", "Your team's life over the game"), Segmented(new[] { T("No", "Off"), T("En raid", "In raids"), T("Siempre", "Always") }, MeterLook.Life, i => { MeterLook.Life = i; saved(); }), T("Un panel aparte con la vida de cada uno, a quién apunta el jefe, quién cayó y los debuffs de la pelea.", "Its own panel with everyone's life, who the boss is on, who is down and the debuffs of the fight."), false));
-        box.Children.Add(new Border { Child = new Viewbox { Child = Sample(new LifePanel(), p => p.Set(LifePanel.Sample(MeterLook.Life != 2))), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = 210, HorizontalAlignment = HorizontalAlignment.Left }, Margin = new Thickness(0, 2, 0, 8), Opacity = MeterLook.Life == 0 ? .35 : 1 });
-        box.Children.Add(Caption(T("Avisos de la pelea", "Fight alerts"), 10));
+        if (only != 2) box.Children.Add(line(T("Vida de tu grupo sobre el juego", "Your team's life over the game"), Segmented(new[] { T("No", "Off"), T("En raid", "In raids"), T("Siempre", "Always") }, MeterLook.Life, i => { MeterLook.Life = i; saved(); }), T("Un panel aparte con la vida de cada uno, a quién apunta el jefe, quién cayó y los debuffs de la pelea.", "Its own panel with everyone's life, who the boss is on, who is down and the debuffs of the fight."), false));
+        if (only == 1) return;
+        if (only == 0) box.Children.Add(new Border { Child = new Viewbox { Child = Sample(new LifePanel(), p => p.Set(LifePanel.Sample(MeterLook.Life != 2))), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = 210, HorizontalAlignment = HorizontalAlignment.Left }, Margin = new Thickness(0, 2, 0, 8), Opacity = MeterLook.Life == 0 ? .35 : 1 });
+        if (only == 0) box.Children.Add(Caption(T("Avisos de la pelea", "Fight alerts"), 10));
         box.Children.Add(line(T("Un debuff se acumula en varios", "A debuff piles up on several"), Flag(MeterLook.WarnShared, x => MeterLook.WarnShared = x), T("Con 3 cargas o más en 3 de la raid, o en 2 del grupo. Lo que le cae a casi toda la raid no se avisa.", "With 3 stacks or more on 3 of the raid, or 2 of the party. What falls on most of the raid is not told."), false));
         box.Children.Add(line(T("Qué te mató", "What killed you"), Flag(MeterLook.WarnDeath, x => MeterLook.WarnDeath = x), T("Al caer: los últimos golpes y cuánta vida te dejó cada uno.", "When you fall: the last hits and the life each one left you."), false));
         box.Children.Add(line(T("Nuevo récord contra un jefe", "New record against a boss"), Flag(MeterLook.WarnRecord, x => MeterLook.WarnRecord = x), T("Al matarlo con más DPS que en tus peleas guardadas.", "When you kill it with more DPS than in your saved fights."), false));
+        if (only != 0) return;
         box.Children.Add(new Viewbox { Child = Sample(new NoticePanel(), p => p.ShowSample(true)), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = 230, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 6), Opacity = AnyNotice ? 1 : .35 });
         box.Children.Add(new TextBlock { Text = T("Para moverlos o cambiarles el tamaño: página Editor de paneles, o Ctrl+Shift+M sobre el juego.", "To move or resize them: Panel editor page, or Ctrl+Shift+M over the game."), FontSize = 11, Foreground = Hex(Styles.Soft), TextWrapping = TextWrapping.Wrap });
         static E Sample<E>(E e, Action<E> fill) { fill(e); return e; }

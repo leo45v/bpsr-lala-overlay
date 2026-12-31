@@ -154,6 +154,7 @@ public sealed partial class MeterPanel
         if (row.Me) d.DrawRoundedRectangle(null, new Pen(B(Styles.Parse(Styles.Accent), .9), 1), box, 4, 4);
         double x = box.X + 4, rx = box.Right - 6;
         if (MeterLook.ShowIcon) { double s = Math.Min(16, box.Height - 5); RowIcon(d, row, x, box.Y + (box.Height - s) / 2, s); x += s + 5; }
+        x += DrawVow(d, row, x, box.Y, box.Height);
         if (share) { Say(Percent(row.Share), fs - .5, soft, rx, Semi, true); rx -= 42 * wide; }
         Say(MeterLook.Short(row.Dps), fs, ink, rx, Bold, true); rx -= 48 * wide;
         if (MeterLook.ShowDeaths && row.Deaths > 0) { var red = B(over ? "#FFFFFF" : "#FF8A8A"); if (over) d.DrawRoundedRectangle(B("#B3262E", .95), null, new Rect(rx - 24, box.Y + 2, 27, box.Height - 4), 3, 3); Say(row.Deaths.ToString(), fs - 1, red, rx, Bold, true); Put(d, "\u2620", fs, red, rx - 9, box.Y, box.Height, Symbols, right: true); rx -= 24; }
@@ -241,6 +242,7 @@ public sealed partial class MeterPanel
             double x = box.X + 7;
             if (MeterLook.ShowRank && View.Raid) { Put(d, (i + scroll + 1).ToString(), fs - 1.5, soft, x + 13, y, rh, Semi, right: true); x += 18; }
             if (MeterLook.ShowIcon) { double s = Math.Min(16, rh - 6); RowIcon(d, row, x, y + (rh - s) / 2, s); x += s + 5; }
+            x += DrawVow(d, row, x, y, rh);
             rx = W - 10;
             for (int k = cols.Count - 1; k >= 0; k--) { string key = cols[k].Key, v = Cell(key, row, true); Put(d, v, fs, v == "–" ? B("#6E737C") : key switch { "dps" => ink, "hps" => B(Lit(row, "#5BE08A")), "deaths" => B("#EE6B6B"), _ => soft }, rx, y, rh, key == "dps" ? Bold : Semi, right: true); rx -= cols[k].Width; }
             Put(d, row.Name == "" ? "?" : row.Name, fs, B(Lighter(c, 60)), x, y, rh, Semi, max: Math.Max(20, rx - x - BadRoom(row))); Bad(d, row, fs, x, rx, y, rh);
@@ -256,6 +258,7 @@ public sealed partial class MeterPanel
             var row = View.Rows[i + scroll]; var c = ColorOf(row); var box = new Rect(6, y, W - 12, rh - 2); double th = rh - 8, x = box.X + 4, rx = box.Right - 4; if (row.Down) d.PushOpacity(Faint);
             if (MeterLook.Style == 2) d.DrawRoundedRectangle(B("#121418", .78), null, box, 4, 4);
             if (MeterLook.ShowIcon) { double s = Math.Min(16, th - 2); RowIcon(d, row, x, y + (th - s) / 2, s); x += s + 5; }
+            x += DrawVow(d, row, x, y, th);
             if (MeterLook.ShowTotal) { Put(d, MeterLook.Short(row.Total), 11, soft, rx, y, th, Semi, right: true); rx -= 48; }
             if (MeterLook.ShowShare) { Put(d, Percent(row.Share), 11, soft, rx, y, th, Semi, right: true); rx -= 44; }
             Put(d, MeterLook.Short(row.Dps), 12, ink, rx, y, th, Bold, right: true); rx -= 50;

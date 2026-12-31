@@ -310,6 +310,19 @@ public sealed class Meter
     public Fight Now;
     /// <summary>Each player's imagines across fights (their cooldown does not care about fights), in the order first seen.</summary>
     public readonly Dictionary<long, Dictionary<int, Imagine>> Seen = new();
+    // The two each player has on, from the last skill list the game sent: it comes again when they change them.
+    readonly Dictionary<long, (object List, int[] Ids)> wearing = new();
+    public void Wears(long u, (int Skill, int Level, int Tier)[] skills)
+    {
+        if (wearing.TryGetValue(u, out var w) && ReferenceEquals(w.List, skills)) return;
+        var ids = skills.Select(k => ImagineOf.GetValueOrDefault(k.Skill)).Where(i => i > 0).Distinct().ToArray(); if (ids.Length > 0) { wearing[u] = (skills, ids); Version++; }
+    }
+    /// <summary>The imagines a player has on now, in the order first seen: the ones they took off are left out, though their cooldown is kept in case they come back.</summary>
+    public List<Imagine> Worn(long u)
+    {
+        if (!Seen.TryGetValue(u, out var all)) return new();
+        return wearing.TryGetValue(u, out var w) ? all.Values.Where(i => w.Ids.Contains(i.Id)).ToList() : all.Values.ToList();
+    }
 
     /// <summary>A player used an imagine: the game says so in the skill the player is using, or its hits show it.</summary>
     public void Cast(long u, int imagine, int tier, double t)
@@ -338,6 +351,15 @@ public sealed class Meter
     public readonly Dictionary<int, (string Name, string Icon, double Cd)> Imagines = new();
     /// <summary>Gear pieces: slot (200 weapon .. 210 charm), level (GS), quality (1 white .. 6 red) and name.</summary>
     public readonly Dictionary<int, (int Slot, int Gs, int Quality, string Name, string Basic, string Advanced)> Gear = new();
+    /// <summary>Weapons and raid pieces give other advanced stats to each spec: piece → what each one gets ("101=Crit…|102=Haste…").</summary>
+    readonly Dictionary<int, string> gearBySpec = new();
+    /// <summary>The advanced stats of a piece for a spec. Empty when they depend on the spec and it is not known: saying those of another would be wrong.</summary>
+    public string AdvancedOf(int piece, int spec)
+    {
+        if (!gearBySpec.TryGetValue(piece, out var all)) return Gear.TryGetValue(piece, out var g) ? g.Advanced : "";
+        if (spec != 0) foreach (var part in all.Split('|')) { int eq = part.IndexOf('='); if (eq > 0 && part[..eq].Split(',').Contains(spec.ToString())) return Same(part[(eq + 1)..]); }
+        return "";
+    }
     /// <summary>The ranges of each gear attribute id (plain and by school) and the names of sigils and emblem factors, for your own exact build.</summary>
     public readonly Dictionary<int, string> Libs = new(), SchoolLibs = new(), ItemNames = new();
     // Many pieces share the same stats: one copy of each text.
@@ -404,10 +426,13 @@ public sealed class Meter
                 case "L": Libs[id] = Same(p.Length > 2 ? p[2] : ""); break;
                 case "S": SchoolLibs[id] = Same(p.Length > 2 ? p[2] : ""); break;
                 case "N": ItemNames[id] = p.Length > 2 ? p[2] : ""; break;
+                case "Y": gearBySpec[id] = Same(p[2]); break;
                 case "G": if (p.Length > 5 && int.TryParse(p[2], out int gp) && int.TryParse(p[3], out int gs) && int.TryParse(p[4], out int gq)) Gear[id] = (gp, gs, gq, p[5], Same(p.Length > 6 ? p[6] : ""), Same(p.Length > 7 ? p[7] : "")); break;
             }
         }
         foreach (var (id, name, icon, cd) in Newer) { SkillNames[id] = (name, icon); if (cd >= 0) Imagines[id] = (name, icon, cd); }
+        foreach (var (name, icon, ids) in Imprints) for (int l = 0; l < ids.Length; l++) { string full = ids.Length == 3 ? $"{name} Lv.{l + 1} (Imprint)" : $"{name} (Imprint)"; SkillNames[ids[l]] = (full, $"imprint/{icon + l:00}.png"); BuffNames[ids[l]] = full; }
+        SkillNames.TryAdd(270101, ("Rimuru - Magisteel Swordsmanship - Stage 1", Sword + "atk.png")); SkillNames.TryAdd(2031112, ("Lucky Strike (Rimuru)", Slime + "1.png"));
         // The hits of an imagine come with skills of their own ("Stunt! Blaze Purge (Active)"): they go by name to the imagine.
         // The "(Passive)" ones add damage but are not a use.
         var byName = new Dictionary<string, int>();
@@ -437,6 +462,31 @@ public sealed class Meter
         (2708, "Body Double - Blackflame Rush", Sword + "skill01.png", -1), (2709, "Body Double - Solarshine Torrent", Sword + "exskill01.png", -1),
         (2710, "Body Double - Magisteel Swordsmanship - Stage 1", Sword + "atk.png", -1), (2711, "Body Double - Magisteel Swordsmanship - Stage 2", Sword + "atk.png", -1), (2712, "Body Double - Magisteel Swordsmanship - Stage 3", Sword + "atk.png", -1)
     };
+    /// <summary>The Skill Imprints: things used from the backpack that let you do what a monster does. The public tables have no name for them; these are the game's: the name, the picture of its first level, and its numbers (one for each level, or one that does not say which).</summary>
+    static readonly (string Name, int Icon, int[] Ids)[] Imprints =
+    {
+        ("Unyielding Wall", 1, new[] { 852700, 852701, 852702 }), ("Resolute Will", 4, new[] { 852777, 852778, 852779 }), ("Overlord's Roar", 7, new[] { 852703, 852704, 852705 }),
+        ("Overlord's Roar", 7, new[] { 852706 }), ("Vitality Ward", 10, new[] { 852707, 852708, 852709 }), ("Vitality Ward", 10, new[] { 852764 }),
+        ("Hyper Regeneration", 13, new[] { 852710, 852711, 852712 }), ("Infinite Stamina", 16, new[] { 852767, 852768, 852769 }), ("Infinite Stamina", 16, new[] { 852770, 852771, 852772 }),
+        ("Tactical Retreat", 19, new[] { 852713, 852714, 852715 }), ("Tactical Retreat", 19, new[] { 852780, 852781, 852782 }), ("Magic Shield", 22, new[] { 852716, 852717, 852718 }),
+        ("Healing Field", 25, new[] { 852719, 852720, 852721 }), ("Absolute Defensive Barrier", 28, new[] { 852722, 852723, 852724 }), ("Absolute Defensive Barrier", 28, new[] { 852725 }),
+        ("Potential Unleashed", 31, new[] { 852727, 852728, 852729 }), ("Potential Release", 31, new[] { 852730, 852731, 852732 }), ("Super Purification", 34, new[] { 852783, 852784, 852785 }),
+        ("Phantasm Haste", 37, new[] { 852733, 852734, 852735 }), ("Toxic Diffusion", 40, new[] { 852736, 852737, 852738 }), ("Toxic Diffusion", 40, new[] { 852739 }),
+        ("Lightning Burst", 43, new[] { 852740, 852741, 852742 }), ("Lightning Burst", 43, new[] { 852743 }), ("Life Burn Arcana", 46, new[] { 852744, 852745, 852746 }),
+        ("Retaliation", 49, new[] { 852747, 852786, 852787 }), ("Flame of Life", 52, new[] { 852748, 852788, 852789 }), ("Sandstone Impact", 55, new[] { 852749, 852790, 852791 }),
+        ("Rapid Lightning Volley", 58, new[] { 852773, 852774, 852775 }), ("Frost Barrage", 61, new[] { 852751, 852752, 852753 }), ("Cabbage Assembly II", 64, new[] { 852755, 852792, 852793 }),
+        ("Cabbage Assembly II", 64, new[] { 852756 }), ("Rapid Lightning Volley", 58, new[] { 852763 }), ("Rapid Lightning Volley", 58, new[] { 852750 }), ("Healing Field", 25, new[] { 852765 }), ("Frost Spear", 67, new[] { 852588, 852589, 852590 }), ("Frost Spear", 67, new[] { 852757 }),
+        ("Frost Spear", 67, new[] { 852758 }), ("Cabbage Assembly I", 70, new[] { 852591, 852592, 852593 }), ("Cabbage Assembly I", 70, new[] { 852759 }),
+        ("Rock Spike", 73, new[] { 852585, 852586, 852587 }), ("Focused Sweep", 76, new[] { 852761, 852796, 852797 })
+    };
+    // Some imprints hit with the same number at every level. The level comes in the effect they leave: in its number, or beside it when that is shared too.
+    static readonly Dictionary<int, (string Name, int Level)> imprintOf = Imprints.SelectMany(x => x.Ids.Select((id, l) => (id, x.Name, Level: x.Ids.Length == 3 ? l + 1 : 0))).ToDictionary(x => x.id, x => (x.Name, x.Level));
+    static readonly Dictionary<string, int[]> imprintLevels = Imprints.Where(x => x.Ids.Length == 3).GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().Ids);
+    readonly Dictionary<(long Who, string Name), int> imprintUsed = new();
+    /// <summary>An effect of an imprint appeared, put by <paramref name="who"/>.</summary>
+    public void SawImprint(long who, int buff, int level) { if (imprintOf.TryGetValue(buff, out var x) && (x.Level > 0 ? x.Level : level) is >= 1 and <= 3 and var l) imprintUsed[(who, x.Name)] = l; }
+    /// <summary>The number of an imprint's hit at the level its user has; the same number if it is not one, or the level is not known.</summary>
+    public int ImprintHit(long who, int skill) => imprintOf.TryGetValue(skill, out var x) && x.Level == 0 && imprintUsed.TryGetValue((who, x.Name), out int l) && imprintLevels.TryGetValue(x.Name, out var ids) ? ids[l - 1] : skill;
     /// <summary>A class people play. The others the game gives are of a transformation (14 Lucy, 15 Natsu, 16 Rimuru): whoever is in one is still of their own class.</summary>
     public static bool IsClass(int id) => id is 1 or 2 or 3 or 4 or 5 or 9 or 11 or 12 or 13;
     /// <summary>The class of a player by the skills they carry: the one most of them are of (a few are shared or left from another class). 0: not clear.</summary>
@@ -473,7 +523,7 @@ public sealed class Meter
         _ => null,
     };
     /// <summary>A boss the tables do not have.</summary>
-    public bool IsEventBoss(int monster, long life) => !Monsters.ContainsKey(monster) && (EventBosses.ContainsKey(monster) || life >= BossLifeFrom);
+    public bool IsEventBoss(int monster, long life) => !Monsters.ContainsKey(monster) && !NotBosses.Contains(monster) && (EventBosses.ContainsKey(monster) || life >= BossLifeFrom);
     /// <summary>Which boss of the event casts this skill (0: none of them).</summary>
     public int BossBySkill(int monster, int skill)
     {
@@ -485,9 +535,12 @@ public sealed class Meter
     static readonly Dictionary<int, string> EventScenes = new() { [9406] = "Subjugation: Ultimate Cabbage Blaster", [9407] = "Subjugation: Muku Commander", [9408] = "Subjugation: Icefire Goblin Mage" };
     /// <summary>Monsters the table does not have (a new event) with the life of a boss: they count as one, without its name.</summary>
     readonly HashSet<int> unnamed = new(); readonly HashSet<long> big = new(); const long BossLifeFrom = 100_000_000;
+    /// <summary>The big ones on the way to Boyce (Mirror Judgment). The table has no name for them and they have the life of a boss, but they come in groups before it: strong enemies, not the boss.</summary>
+    static readonly HashSet<int> NotBosses = new() { 34016, 34017, 34018, 34019 };
     int KindOf(int monster, long uuid)
     {
         if (Monsters.TryGetValue(monster, out var m)) return m.Kind;
+        if (NotBosses.Contains(monster)) return 1;
         if (Now is { Ended: false, BossUuid: not 0 } && !Unnamed(Now)) return 0; // with a boss it knows, the others are its helpers
         if (EventBosses.ContainsKey(monster) || big.Contains(uuid) || LifeOf?.Invoke(uuid) is { } l && Math.Max(l.Hp, l.Max) >= BossLifeFrom) { unnamed.Add(monster); big.Add(uuid); return 2; } // once a boss, always one, however little life it has left
         return 0;
@@ -758,11 +811,13 @@ public sealed class Meter
             fight.Targets[h.Target] = (h.TargetId, kind, tg.Item3 + h.Value);
             // It had fallen, but it is back for another phase (what still ticks on it right after does not count).
             if (kind == 2 && !h.Killed && fight.BossKilled && t - fight.FellAt > 1.5 && (h.Target == fight.BossUuid || h.TargetId != 0 && fight.Targets[fight.BossUuid].Id == h.TargetId)) { fight.Fallen.Remove(fight.BossUuid); fight.Fallen.Remove(h.Target); fight.BossUuid = h.Target; fight.EndsAt = double.MaxValue; }
+            // Several without a name together: with one down, the next one that is hit alive is the boss now, and the wait for the first one to come back is over.
+            if (kind == 2 && !h.Killed && fight.BossKilled && !fight.Fallen.Contains(h.Target) && unnamed.Contains(h.TargetId) && Unnamed(fight)) { fight.BossUuid = h.Target; fight.EndsAt = double.MaxValue; }
             if (kind == 2 && !fight.Fallen.Contains(h.Target) && (fight.BossUuid == 0 || fight.Targets[h.Target].Item3 > fight.Targets.GetValueOrDefault(fight.BossUuid).Item3)) fight.BossUuid = h.Target;
             if (h.Target == fight.BossUuid && fight.BossUuid != 0 && fight.LifeMarks.Count < 400 && (fight.LifeMarks.Count == 0 || t - fight.LifeMarks[^1].T >= 10) && Life(h.Target) is > 0 and var leftNow) fight.LifeMarks.Add((t, leftNow, fight.Targets[h.Target].Damage));
             if (fight.FirstLife < 0 && fight.BossUuid != 0) { double left = Life(fight.BossUuid); fight.FirstLife = Math.Max(0, left); fight.BossMax = LifeOf?.Invoke(fight.BossUuid).Max ?? 0; Trouble.Note(fight, t, T("Primer golpe al jefe: ", "First hit on the boss: ") + MonsterName(fight.Targets[fight.BossUuid].Id) + (left < 0 ? "" : $" ({left * 100:0.0} %)")); }
             // A boss fell: with another one still alive (two bosses together) the fight goes on with that one; if not, what comes after is another fight.
-            if (fell) { long next = OtherBoss(fight); if (next != 0) fight.BossUuid = next; else { if (fight.BossUuid == 0) fight.BossUuid = h.Target; fight.FellAt = t; fight.EndsAt = t + (unnamed.Contains(h.TargetId) ? PhasePause : 1.5); } } // one the table does not know may come back for another phase
+            if (fell) { long next = OtherBoss(fight); if (next != 0) { fight.BossUuid = next; fight.EndsAt = double.MaxValue; } else { if (fight.BossUuid == 0) fight.BossUuid = h.Target; fight.FellAt = t; fight.EndsAt = t + (unnamed.Contains(h.TargetId) ? PhasePause : 1.5); } } // one the table does not know may come back for another phase
             Version++; return;
         }
         if (fromPlayer && !h.Heal && h.TargetIsPlayer) // an effect of their own that costs life, once a second: without it they seem to die of nothing

@@ -110,9 +110,9 @@ public partial class App
     }
 
     /// <summary>The panel, and who has what right now.</summary>
-    void FoodTab(StackPanel box, Func<string, UIElement, string, bool, Grid> line, Func<double, double, double, Func<double, string>, Action<double>, UIElement> slide, Action saved)
+    void FoodTab(StackPanel box, Func<string, UIElement, string, bool, Grid> line, Func<double, double, double, Func<double, string>, Action<double>, UIElement> slide, Action saved, bool bare = false)
     {
-        box.Children.Add(line(T("Panel sobre el juego", "Panel over the game"), Segmented(new[] { T("No", "Off"), T("Fuera de peleas", "Out of fights"), T("En peleas", "In fights"), T("Siempre", "Always") }, MeterLook.Food switch { 0 => 0, 1 => 1, 3 => 2, _ => 3 }, i => { MeterLook.Food = i switch { 0 => 0, 1 => 1, 2 => 3, _ => 2 }; saved(); }), T("Su lugar y su tamaño se cambian en el Editor de paneles.", "Its place and size are changed in the Panel editor."), false));
+        box.Children.Add(line(T("Panel sobre el juego", "Panel over the game"), Segmented(new[] { T("No", "Off"), T("Fuera de peleas", "Out of fights"), T("En peleas", "In fights"), T("Siempre", "Always") }, MeterLook.Food switch { 0 => 0, 1 => 1, 3 => 2, _ => 3 }, i => { MeterLook.Food = i switch { 0 => 0, 1 => 1, 2 => 3, _ => 2 }; saved(); }), bare ? null : T("Su lugar y su tamaño se cambian en el Editor de paneles.", "Its place and size are changed in the Panel editor."), false));
         var pic = new FoodPanel(); pic.Set(FoodPanel.Sample(false), 0);
         if (MeterLook.Food > 0)
         {
@@ -120,6 +120,7 @@ public partial class App
             box.Children.Add(line(T("Estilo", "Style"), Segmented(new[] { T("Oscuro", "Dark"), T("Negro", "Black"), T("Flotante", "Floating") }, MeterLook.FoodStyle, i => { MeterLook.FoodStyle = i; saved(); }), null, false));
             box.Children.Add(line(T("Fondo", "Background"), slide(0, 100, MeterLook.FoodBack * 100, v => $"{v:0}%", v => { MeterLook.FoodBack = v / 100; pic.Set(FoodPanel.Sample(false), 0); }), T("100 %: nada de lo que hay detrás se ve.", "100%: nothing behind it shows through."), false));
         }
+        if (bare) return;
         box.Children.Add(new Border { Child = new Viewbox { Child = pic, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = 190, HorizontalAlignment = HorizontalAlignment.Left }, Margin = new Thickness(0, 2, 0, 8), Opacity = MeterLook.Food == 0 ? .35 : 1 });
         box.Children.Add(Caption(T("Ahora mismo", "Right now"), 10)); var now = new Border { Margin = new Thickness(0, 8, 0, 0) }; box.Children.Add(now);
         void Fill()
